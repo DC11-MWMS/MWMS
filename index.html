@@ -620,7 +620,7 @@
           <h1>MAERSK Mini SCE</h1>
         </div>
       </div>
-      <div class="login-sub">DC11-1 Manual Operation & Multi-Storer Execution Portal</div>
+      <div class="login-sub">DC11-1 Manual Operation &amp; Multi-Storer Execution Portal</div>
     </div>
     <div class="login-body">
       <form id="login-form" onsubmit="handleLogin(event)">
@@ -1025,7 +1025,6 @@
       state.activeStorer = allowedCodeList[0] || '';
     }
 
-    const existing = window.loadSceSession();
     const keepPersistent = rememberFlag !== undefined ? rememberFlag : !!localStorage.getItem(window.SCE_SESSION_KEY);
     window.saveSceSession({
       login_id: state.user.login_id,
@@ -1111,7 +1110,7 @@
         if (it.disabled) {
           html += '<button class="dd-item disabled" disabled><span>' + escHtml(it.label) + '</span>' + tag + '</button>';
         } else {
-          html += '<button class="dd-item" onclick="navigate('' + it.id + '')"><span>' + escHtml(it.label) + '</span>' + tag + '</button>';
+          html += `<button class="dd-item" onclick="navigate('${it.id}')"><span>${escHtml(it.label)}</span>${tag}</button>`;
         }
       }
       html += '</div></div>';
@@ -1156,10 +1155,10 @@
     ).join('');
 
     const adminBtns = u.role === 'ADMIN'
-      ? '<div style="display:flex;gap:8px;">' +
-          '<button class="btn btn-primary" onclick="navigate('SETTINGS_USERS')">사용자 및 권한 관리</button>' +
-          '<button class="btn btn-outline" onclick="navigate('SETTINGS_STORERS')">브랜드(StorerKey) 관리</button>' +
-        '</div>'
+      ? `<div style="display:flex;gap:8px;">
+           <button class="btn btn-primary" onclick="navigate('SETTINGS_USERS')">사용자 및 권한 관리</button>
+           <button class="btn btn-outline" onclick="navigate('SETTINGS_STORERS')">브랜드(StorerKey) 관리</button>
+         </div>`
       : '';
 
     document.getElementById('workspace').innerHTML = `
