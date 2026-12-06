@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>Mini SCE - 관리자 포털</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', sans-serif; }
+  body { display: flex; height: 100vh; background: #f1f5f9; color: #0f172a; }
+  .sidebar { width: 230px; background: #0f172a; color: #e2e8f0; display: flex; flex-direction: column; padding: 20px 14px; }
+  .brand { font-size: 18px; font-weight: 700; color: #38bdf8; margin-bottom: 24px; padding-left: 8px; }
+  .menu-btn { background: transparent; border: none; color: #cbd5e1; text-align: left; padding: 12px 14px; border-radius: 8px; cursor: pointer; font-size: 14px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .menu-btn:hover { background: #1e293b; color: #fff; }
+  .menu-btn.active { background: #0284c7; color: #fff; font-weight: 700; }
+  .badge { background: #334155; color: #f8fafc; font-size: 11px; padding: 2px 7px; border-radius: 10px; }
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar { background: #fff; padding: 16px 24px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; }
+  .actions { display: flex; gap: 8px; align-items: center; }
+  .actions input { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; width: 200px; }
+  .btn { padding: 8px 14px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .btn-primary { background: #0284c7; color: #fff; }
+  .btn-green { background: #10b981; color: #fff; }
+  .btn-amber { background: #f59e0b; color: #fff; }
+  .btn-red { background: #ef4444; color: #fff; padding: 4px 8px; font-size: 12px; }
+  .content { padding: 20px 24px; overflow-y: auto; flex: 1; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 20px; }
+  .card { background: #fff; padding: 16px; border-radius: 10px; border: 1px solid #e2e8f0; }
+  .card .label { font-size: 12px; color: #64748b; margin-bottom: 6px; }
+  .card .val { font-size: 24px; font-weight: 700; }
+  .table-wrap { background: #fff; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 11px 14px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+  th { background: #f8fafc; color: #475569; font-weight: 700; }
+  .st-PENDING { color: #dc2626; font-weight: 700; }
+  .st-DONE { color: #16a34a; font-weight: 700; }
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">Mini SCE (Cloud)</div>
+    <button class="menu-btn active" onclick="selectCat('ALL', this)">전체 현황 <span class="badge" id="cnt-ALL">0</span></button>
+    <button class="menu-btn" onclick="selectCat('ATTENDANCE', this)">작업자 타각 <span class="badge" id="cnt-ATTENDANCE">0</span></button>
+    <button class="menu-btn" onclick="selectCat('PTL_PICK', this)">PTL / 피킹 스캔 <span class="badge" id="cnt-PTL_PICK">0</span></button>
+    <button class="menu-btn" onclick="selectCat('RDT_QUEUE', this)">RDT 전산 대기열 <span class="badge" id="cnt-RDT_QUEUE">0</span></button>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <h2 id="page-title">전체 현황 (실시간 3초 갱신)</h2>
+      <div class="actions">
+        <input type="text" id="search-box" placeholder="작업자·바코드 검색" oninput="render()">
+        <button class="btn btn-amber" id="btn-rdt" style="display:none;" onclick="doneAllRdt()">대기열 일괄 완료</button>
+        <button class="btn btn-green" onclick="exportCsv()">CSV 다운로드</button>
+        <button class="btn btn-primary" onclick="fetchAll()">새로고침</button>
+      </div>
+    </header>
+
+    <section class="content">
+      <div class="cards">
+        <div class="card"><div class="label">전체 누적</div><div class="val" id="c-ALL">0</div></div>
+        <div class="card"><div class="label">작업자 타각</div><div class="val" id="c-ATTENDANCE">0</div></div>
+        <div class="card"><div class="label">PTL / 피킹</div><div class="val" id="c-PTL_PICK">0</div></div>
+        <div class="card"><div class="label">RDT 전산대기</div><div class="val" id="c-RDT_PENDING" style="color:#dc2626;">0</div></div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>카테고리</th><th>작업자</th><th>바코드</th><th>상세</th><th>수량</th><th>상태</th><th>시간</th><th>삭제</th></tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+<script>
+  const SUPABASE_URL = 'https://wbfcyjnibglmmotuwnso.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR';
+
+  // admin.html용
+const headers = {
+  'apikey': SUPABASE_ANON_KEY,
+  'Content-Type': 'application/json'
+};
+if (!SUPABASE_ANON_KEY.startsWith('sb_')) {
+  headers['Authorization'] = 'Bearer ' + SUPABASE_ANON_KEY;
+}
+
+  let allRows = [];
+  let currentCat = 'ALL';
+  const catNames = { ALL: '전체 현황', ATTENDANCE: '작업자 타각', PTL_PICK: 'PTL / 피킹 스캔', RDT_QUEUE: 'RDT 전산 대기열' };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function selectCat(cat, btn) {
+    currentCat = cat;
+    document.querySelectorAll('.menu-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('page-title').textContent = catNames[cat] + ' (실시간 3초 갱신)';
+    document.getElementById('btn-rdt').style.display = (cat === 'RDT_QUEUE') ? 'inline-block' : 'none';
+    render();
+  }
+
+  async function fetchAll() {
+    const res = await fetch(SUPABASE_URL + '/rest/v1/work_logs?select=*&order=id.desc&limit=500', { headers });
+    if (!res.ok) return;
+    allRows = await res.json();
+    render();
+  }
+
+  function render() {
+    const counts = { ALL: allRows.length, ATTENDANCE: 0, PTL_PICK: 0, RDT_QUEUE: 0, RDT_PENDING: 0 };
+    for (const r of allRows) {
+      if (counts[r.category] !== undefined) counts[r.category]++;
+      if (r.category === 'RDT_QUEUE' && r.status === 'PENDING') counts.RDT_PENDING++;
+    }
+    for (const k of ['ALL', 'ATTENDANCE', 'PTL_PICK', 'RDT_QUEUE']) {
+      const el = document.getElementById('cnt-' + k);
+      if (el) el.textContent = counts[k];
+    }
+    document.getElementById('c-ALL').textContent = counts.ALL;
+    document.getElementById('c-ATTENDANCE').textContent = counts.ATTENDANCE;
+    document.getElementById('c-PTL_PICK').textContent = counts.PTL_PICK;
+    document.getElementById('c-RDT_PENDING').textContent = counts.RDT_PENDING;
+
+    const q = document.getElementById('search-box').value.trim().toLowerCase();
+    const rows = allRows.filter(r => {
+      if (currentCat !== 'ALL' && r.category !== currentCat) return false;
+      if (!q) return true;
+      return (r.worker + ' ' + r.barcode + ' ' + r.sub_info).toLowerCase().includes(q);
+    });
+
+    const tbody = document.getElementById('tbody');
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#94a3b8;padding:28px;">표시할 데이터가 없습니다.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.map(r =>
+      '<tr>' +
+      '<td>' + r.id + '</td>' +
+      '<td>' + esc(catNames[r.category] || r.category) + '</td>' +
+      '<td>' + esc(r.worker) + '</td>' +
+      '<td><strong>' + esc(r.barcode) + '</strong></td>' +
+      '<td>' + esc(r.sub_info) + '</td>' +
+      '<td>' + r.qty + '</td>' +
+      '<td class="st-' + esc(r.status) + '">' + (r.status === 'PENDING' ? '전산대기' : '완료') + '</td>' +
+      '<td>' + esc(r.created_at) + '</td>' +
+      '<td><button class="btn btn-red" onclick="delRow(' + r.id + ')">삭제</button></td>' +
+      '</tr>'
+    ).join('');
+  }
+
+  async function delRow(id) {
+    if (!confirm('ID ' + id + ' 기록을 삭제할까요?')) return;
+    await fetch(SUPABASE_URL + '/rest/v1/work_logs?id=eq.' + id, { method: 'DELETE', headers });
+    fetchAll();
+  }
+
+  async function doneAllRdt() {
+    await fetch(SUPABASE_URL + '/rest/v1/work_logs?category=eq.RDT_QUEUE&status=eq.PENDING', {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ status: 'DONE' })
+    });
+    fetchAll();
+  }
+
+  function exportCsv() {
+    const rows = currentCat === 'ALL' ? allRows : allRows.filter(r => r.category === currentCat);
+    const lines = [['ID','카테고리','작업자','바코드','상세','수량','상태','시간'].join(',')];
+    for (const r of rows) {
+      lines.push([r.id, r.category, r.worker, r.barcode, r.sub_info, r.qty, r.status, r.created_at]
+        .map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','));
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'mini_sce_logs.csv';
+    a.click();
+  }
+
+  fetchAll();
+  setInterval(fetchAll, 3000);
+</script>
+</body>
+</html>

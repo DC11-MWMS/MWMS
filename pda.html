@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Mini SCE - PDA 스캔</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', sans-serif; }
+  body { background: #1e293b; display: flex; justify-content: center; min-height: 100vh; padding: 12px; }
+  .pda { width: 100%; max-width: 400px; background: #f8fafc; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .hdr { background: #0f172a; color: #fff; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; }
+  .hdr strong { color: #38bdf8; font-size: 16px; }
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: #e2e8f0; }
+  .tab { border: none; padding: 12px 4px; font-size: 13px; font-weight: 700; color: #475569; background: transparent; cursor: pointer; border-bottom: 3px solid transparent; }
+  .tab.active { background: #fff; color: #0284c7; border-bottom-color: #0284c7; }
+  .body { padding: 16px; flex: 1; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 4px; }
+  .field input { width: 100%; padding: 12px; font-size: 16px; border: 2px solid #cbd5e1; border-radius: 8px; }
+  .row { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+  .submit-btn { width: 100%; padding: 14px; background: #0284c7; color: #fff; border: none; border-radius: 8px; font-size: 16px; font-weight: 700; cursor: pointer; }
+  .toast { margin-top: 10px; padding: 10px; border-radius: 8px; font-size: 13px; font-weight: 700; text-align: center; display: none; }
+  .toast.ok { display: block; background: #dcfce7; color: #166534; }
+  .toast.err { display: block; background: #fee2e2; color: #991b1b; }
+  .recent { margin-top: 16px; }
+  .recent h4 { font-size: 12px; color: #64748b; margin-bottom: 6px; }
+  .recent-item { background: #fff; border: 1px solid #e2e8f0; padding: 8px 10px; border-radius: 6px; margin-bottom: 6px; font-size: 12px; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+  <div class="pda">
+    <div class="hdr">
+      <strong>PDA 작업 단말</strong>
+      <label style="font-size:12px;"><input type="checkbox" id="tts-on" checked> 음성안내</label>
+    </div>
+    <div class="tabs">
+      <button class="tab active" onclick="setMode('ATTENDANCE', this)">작업자 타각</button>
+      <button class="tab" onclick="setMode('PTL_PICK', this)">PTL/피킹</button>
+      <button class="tab" onclick="setMode('RDT_QUEUE', this)">RDT 전산요청</button>
+    </div>
+    <div class="body">
+      <div class="field"><label>작업자 이름 / 사번</label><input type="text" id="worker" value="홍길동"></div>
+      <div class="row">
+        <div class="field"><label id="sub-label">투입 공정</label><input type="text" id="sub-info" value="PTL 분류"></div>
+        <div class="field"><label>수량</label><input type="number" id="qty" value="1" min="1"></div>
+      </div>
+      <div class="field"><label id="bc-label">사번 바코드 스캔</label><input type="text" id="barcode" placeholder="스캔 후 Enter" autofocus></div>
+      <button class="submit-btn" onclick="submitScan()">스캔 등록</button>
+      <div id="toast" class="toast"></div>
+      <div class="recent"><h4>최근 스캔 내역</h4><div id="recent-list"></div></div>
+    </div>
+  </div>
+
+<script>
+  const SUPABASE_URL = 'https://wbfcyjnibglmmotuwnso.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR';
+
+  // pda.html용
+const headers = {
+  'apikey': SUPABASE_ANON_KEY,
+  'Content-Type': 'application/json',
+  'Prefer': 'return=representation'
+};
+if (!SUPABASE_ANON_KEY.startsWith('sb_')) {
+  headers['Authorization'] = 'Bearer ' + SUPABASE_ANON_KEY;
+}
+
+  let mode = 'ATTENDANCE';
+  const cfg = {
+    ATTENDANCE: { subLabel: '투입 공정', subDefault: 'PTL 분류', bcLabel: '사번 바코드 스캔' },
+    PTL_PICK:   { subLabel: '존 / 로케이션', subDefault: 'ZONE-1', bcLabel: '상품(SKU) 바코드 스캔' },
+    RDT_QUEUE:  { subLabel: 'RDT 메뉴/대상', subDefault: 'OSO 피킹전산', bcLabel: '전산 처리할 오더/바코드' }
+  };
+
+  function nowStr() {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
+  function speak(txt) {
+    if (!document.getElementById('tts-on').checked || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(txt);
+    u.lang = 'ko-KR'; u.rate = 1.2;
+    window.speechSynthesis.speak(u);
+  }
+
+  function setMode(m, btn) {
+    mode = m;
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('sub-label').textContent = cfg[m].subLabel;
+    document.getElementById('sub-info').value = cfg[m].subDefault;
+    document.getElementById('bc-label').textContent = cfg[m].bcLabel;
+    document.getElementById('barcode').focus();
+    loadRecent();
+  }
+
+  async function submitScan() {
+    const worker = document.getElementById('worker').value.trim();
+    const barcode = document.getElementById('barcode').value.trim();
+    const subInfo = document.getElementById('sub-info').value.trim();
+    const qty = parseInt(document.getElementById('qty').value, 10) || 1;
+    const toast = document.getElementById('toast');
+    if (!worker || !barcode) return;
+
+    const res = await fetch(SUPABASE_URL + '/rest/v1/work_logs', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        category: mode, worker, barcode, sub_info: subInfo, qty,
+        status: mode === 'RDT_QUEUE' ? 'PENDING' : 'DONE',
+        created_at: nowStr()
+      })
+    });
+
+    if (res.ok) {
+      speak(subInfo + ' 등록 완료');
+      toast.className = 'toast ok';
+      toast.textContent = '저장 완료: ' + barcode;
+      document.getElementById('barcode').value = '';
+      document.getElementById('barcode').focus();
+      loadRecent();
+    } else {
+      toast.className = 'toast err';
+      toast.textContent = '저장 오류 (' + res.status + ')';
+    }
+  }
+
+  async function loadRecent() {
+    const res = await fetch(SUPABASE_URL + '/rest/v1/work_logs?category=eq.' + mode + '&order=id.desc&limit=5', { headers });
+    if (!res.ok) return;
+    const rows = await res.json();
+    document.getElementById('recent-list').innerHTML = rows.map(r =>
+      '<div class="recent-item"><span><strong>' + esc(r.barcode) + '</strong> (' + esc(r.sub_info) + ')</span><span>' + esc(r.created_at.slice(11)) + '</span></div>'
+    ).join('');
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  document.getElementById('barcode').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); submitScan(); }
+  });
+
+  loadRecent();
+</script>
+</body>
+</html>
