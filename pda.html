@@ -279,6 +279,12 @@
 </div>
 
 <script>
+  const escHtml = window.escHtml || function(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  };
+
   // 추후 오토핫키 PDA 모듈을 하나씩 이식할 때 여기에 등록합니다.
   const PDA_MODULES = [
     { id: 'PDA_SLOT_1', title: 'Manual PTL / Picking (이식 대기)', desc: '오토핫키 로직 이식 시 자동 활성화됩니다.', storers: ['HMOMNI'], disabled: true },
@@ -288,9 +294,21 @@
 
   const pState = { user: null, storers: [], allowedStorers: [], activeStorer: '' };
 
-  async function bootPda() {
+  function checkPdaConfig() {
+    if (!window.SCE_CONFIG || typeof window.isSceConfigured !== 'function' || typeof window.sceFetch !== 'function') {
+      showPdaErr('config.js 파일이 정상 로드되지 않았습니다. GitHub에 최신 config.js를 업로드했는지 확인해 주세요.');
+      return false;
+    }
     if (!window.isSceConfigured()) {
       showPdaErr('config.js에 SUPABASE_ANON_KEY를 먼저 입력해 주세요.');
+      return false;
+    }
+    return true;
+  }
+
+  async function bootPda() {
+    if (!checkPdaConfig()) {
+      showPdaLogin();
       return;
     }
     const saved = window.loadSceSession();
@@ -318,6 +336,8 @@
 
   async function pdaLogin(e) {
     e.preventDefault();
+    if (!checkPdaConfig()) return;
+
     const id = document.getElementById('pl-id').value.trim();
     const pw = document.getElementById('pl-pw').value;
     const rem = document.getElementById('pl-rem').checked;

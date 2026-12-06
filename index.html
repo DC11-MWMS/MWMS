@@ -678,7 +678,7 @@
   <main class="workspace" id="workspace"></main>
 
   <footer class="app-footer">
-    Maersk Mini SCE · <span id="footer-center">DC11-1</span> · Version <span id="footer-ver">1.0.0</span>
+    Maersk Mini SCE · <span id="footer-center">DC11-1</span> · Version <span id="footer-ver">1.0.1</span>
   </footer>
 </div>
 
@@ -843,6 +843,13 @@
 <div id="toast" class="toast"></div>
 
 <script>
+  // config.js 로드 실패 대비 안전장치
+  const escHtml = window.escHtml || function(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  };
+
   // =========================================================
   // 확장형 메뉴 레지스트리
   // 추후 오토핫키 기능을 하나씩 이식할 때 이 배열에 메뉴를 추가합니다.
@@ -885,9 +892,9 @@
   // 전역 상태
   const state = {
     user: null,
-    storers: [],          // 전체 storer_masters
-    allowedStorers: [],   // 현재 유저에게 허용된 활성 storer 객체 목록
-    activeStorer: '',     // 선택된 storerkey (또는 'ALL')
+    storers: [],
+    allowedStorers: [],
+    activeStorer: '',
     currentPage: 'HOME',
     usersCache: []
   };
@@ -923,20 +930,35 @@
     return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
 
+  function checkConfigLoaded() {
+    if (!window.SCE_CONFIG || typeof window.isSceConfigured !== 'function' || typeof window.sceFetch !== 'function') {
+      showLoginAlert('config.js 파일이 정상 로드되지 않았습니다. GitHub에 최신 config.js 파일이 올라가 있는지 확인해 주세요.', 'err');
+      return false;
+    }
+    if (!window.isSceConfigured()) {
+      showLoginAlert('아직 config.js 파일에 SUPABASE_ANON_KEY가 입력되지 않았습니다. config.js를 수정해 주세요.', 'warn');
+      return false;
+    }
+    return true;
+  }
+
   // ================= 초기 진입 =================
   async function boot() {
-    document.getElementById('footer-center').textContent = window.SCE_CONFIG.CENTER_NAME || 'DC11-1';
-    document.getElementById('footer-ver').textContent = window.SCE_CONFIG.APP_VERSION || '1.0.0';
+    if (window.SCE_CONFIG) {
+      document.getElementById('footer-center').textContent = window.SCE_CONFIG.CENTER_NAME || 'DC11-1';
+      document.getElementById('footer-ver').textContent = window.SCE_CONFIG.APP_VERSION || '1.0.1';
+    }
     document.getElementById('ms-color').addEventListener('input', e => {
       document.getElementById('ms-color-hex').value = e.target.value.toUpperCase();
     });
 
-    if (!window.isSceConfigured()) {
-      showLoginAlert('아직 config.js 파일에 SUPABASE_ANON_KEY가 입력되지 않았습니다. config.js를 먼저 수정해 주세요.', 'warn');
+    if (!checkConfigLoaded()) {
+      showLoginView();
+      return;
     }
 
     const saved = window.loadSceSession();
-    if (saved && saved.login_id && window.isSceConfigured()) {
+    if (saved && saved.login_id) {
       try {
         await hydrateSession(saved.login_id, saved.activeStorer);
         return;
@@ -955,6 +977,8 @@
   // ================= 로그인 / 로그아웃 =================
   async function handleLogin(e) {
     e.preventDefault();
+    if (!checkConfigLoaded()) return;
+
     const loginId = document.getElementById('login-id').value.trim();
     const pw = document.getElementById('login-pw').value;
     const remember = document.getElementById('login-remember').checked;
@@ -979,7 +1003,6 @@
         throw new Error('비밀번호가 일치하지 않습니다.');
       }
 
-      // 마지막 로그인 시각 갱신
       await window.sceFetch('app_users?id=eq.' + u.id, {
         method: 'PATCH',
         body: JSON.stringify({ last_login_at: new Date().toISOString() })
@@ -1009,15 +1032,13 @@
     const allowedKeys = Array.isArray(state.user.allowed_storerkeys) ? state.user.allowed_storerkeys : [];
     const activeMasters = state.storers.filter(s => s.is_active);
 
-    // 허용된 브랜드 목록 계산
     state.allowedStorers = activeMasters.filter(s => allowedKeys.includes(s.storerkey));
     if (!state.allowedStorers.length && state.user.role === 'ADMIN') {
       state.allowedStorers = activeMasters;
     }
 
-    // 기본 진입 StorerKey 결정
     const allowedCodeList = state.allowedStorers.map(s => s.storerkey);
-    if (preferredStorer && (preferredStorer === 'ALL' && allowedCodeList.length > 1 || allowedCodeList.includes(preferredStorer))) {
+    if (preferredStorer && ((preferredStorer === 'ALL' && allowedCodeList.length > 1) || allowedCodeList.includes(preferredStorer))) {
       state.activeStorer = preferredStorer;
     } else if (allowedCodeList.includes(state.user.default_storerkey)) {
       state.activeStorer = state.user.default_storerkey;
@@ -1052,7 +1073,6 @@
     document.getElementById('ui-userrole').textContent = u.role + ' · ' + u.login_id;
     document.getElementById('ui-avatar').textContent = (u.display_name || u.login_id).slice(0, 2).toUpperCase();
 
-    // 1) StorerKey / Facility 영역 렌더링
     const slot = document.getElementById('storer-slot');
     if (state.allowedStorers.length <= 1) {
       const st = state.allowedStorers[0];
@@ -1082,7 +1102,6 @@
         '</div>';
     }
 
-    // 2) 상단 드롭다운 메뉴 렌더링 (권한 + 활성 브랜드 기반 필터링)
     const nav = document.getElementById('top-nav');
     let html = '';
     for (const grp of MENU_REGISTRY) {
@@ -1380,7 +1399,6 @@
     pwInput.required = !isEdit;
     pwInput.value = '';
 
-    // 브랜드 체크박스 렌더링
     const checkedKeys = isEdit ? (u.allowed_storerkeys || []) : [state.storers[0]?.storerkey || 'HMOMNI'];
     const box = document.getElementById('mu-storers-box');
     box.innerHTML = state.storers.map(s => {

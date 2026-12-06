@@ -1,12 +1,12 @@
 // =========================================================
-// Maersk Mini SCE - 공통 Supabase 연결 설정
+// Maersk Mini SCE - 공통 Supabase 연결 설정 (업로드 시 파일명: config.js)
 // 이 파일만 본인 프로젝트 값으로 1번 수정해 두면
 // 앞으로 index.html / pda.html 업데이트 시 키를 다시 넣을 필요가 없습니다.
 // =========================================================
 window.SCE_CONFIG = {
   SUPABASE_URL: 'https://wbfcyjnibglmmotuwnso.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR',
-  APP_VERSION: '1.0.0',
+  APP_VERSION: '1.0.1',
   CENTER_NAME: 'DC11-1'
 };
 
