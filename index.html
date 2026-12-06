@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Maersk Mini SCE</title>
+<title>DC11 MWMS</title>
 <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
 <script src="./config.js"></script>
 <style>
@@ -115,7 +115,7 @@
   .login-footer a { color: var(--ms-topbar); text-decoration: none; font-weight: 600; }
   .login-footer a:hover { text-decoration: underline; }
 
-  /* ================= MAIN SCE SHELL ================= */
+  /* ================= MAIN MWMS SHELL ================= */
   #app-view { display: none; min-height: 100vh; flex-direction: column; }
 
   /* Top Navigation Bar (Maersk SCE Style) */
@@ -328,7 +328,7 @@
   .page-title-row { display: flex; align-items: center; gap: 12px; }
   .page-title { font-size: 19px; font-weight: 700; color: var(--text-main); }
 
-  /* SCE Action Buttons */
+  /* Action Buttons */
   .btn {
     display: inline-flex;
     align-items: center;
@@ -354,7 +354,7 @@
   .btn-danger-outline:hover { background: #FCE8E6; }
   .btn-sm { height: 26px; padding: 0 9px; font-size: 11.5px; }
 
-  /* Collapsible Search Panel (Maersk SCE Style) */
+  /* Collapsible Search Panel */
   .search-panel {
     background: #fff;
     border: 1px solid var(--border);
@@ -617,10 +617,10 @@
           <path d="M18 5L20.3 13.4L28.4 10.2L22.6 16.9L30.5 21.3L21.7 21.8L23.5 30.3L18 23.6L12.5 30.3L14.3 21.8L5.5 21.3L13.4 16.9L7.6 10.2L15.7 13.4L18 5Z" fill="#FFFFFF"/>
         </svg>
         <div>
-          <h1>MAERSK Mini SCE</h1>
+          <h1>DC11 MWMS</h1>
         </div>
       </div>
-      <div class="login-sub">DC11-1 Manual Operation &amp; Multi-Storer Execution Portal</div>
+      <div class="login-sub">Maersk DC11 Manual Operation &amp; Multi-Storer Execution Portal</div>
     </div>
     <div class="login-body">
       <form id="login-form" onsubmit="handleLogin(event)">
@@ -656,7 +656,7 @@
           <rect width="36" height="36" rx="4" fill="#42B0D5"/>
           <path d="M18 5L20.3 13.4L28.4 10.2L22.6 16.9L30.5 21.3L21.7 21.8L23.5 30.3L18 23.6L12.5 30.3L14.3 21.8L5.5 21.3L13.4 16.9L7.6 10.2L15.7 13.4L18 5Z" fill="#FFFFFF"/>
         </svg>
-        <span>Mini SCE</span>
+        <span>DC11 MWMS</span>
       </button>
       <nav class="nav-group" id="top-nav"></nav>
     </div>
@@ -678,7 +678,7 @@
   <main class="workspace" id="workspace"></main>
 
   <footer class="app-footer">
-    Maersk Mini SCE · <span id="footer-center">DC11-1</span> · Version <span id="footer-ver">1.0.1</span>
+    DC11 MWMS · <span id="footer-center">DC11-1</span> · Version <span id="footer-ver">1.0.2</span>
   </footer>
 </div>
 
@@ -946,7 +946,7 @@
   async function boot() {
     if (window.SCE_CONFIG) {
       document.getElementById('footer-center').textContent = window.SCE_CONFIG.CENTER_NAME || 'DC11-1';
-      document.getElementById('footer-ver').textContent = window.SCE_CONFIG.APP_VERSION || '1.0.1';
+      document.getElementById('footer-ver').textContent = window.SCE_CONFIG.APP_VERSION || '1.0.2';
     }
     document.getElementById('ms-color').addEventListener('input', e => {
       document.getElementById('ms-color-hex').value = e.target.value.toUpperCase();
@@ -1185,7 +1185,7 @@
       <div class="home-box">
         <div class="home-head">
           <div>
-            <h2 style="font-size:19px;font-weight:700;margin-bottom:5px;">Maersk Mini SCE</h2>
+            <h2 style="font-size:19px;font-weight:700;margin-bottom:5px;">DC11 MWMS</h2>
             <p style="color:var(--text-sub);">상단 메뉴(Outbound / Inventory / Labor / Settings)에 마우스를 올려 작업 화면으로 이동하세요.</p>
           </div>
           ${adminBtns}
