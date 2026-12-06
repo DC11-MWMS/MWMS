@@ -6,6 +6,8 @@
 <title>DC11 MWMS</title>
 <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
 <script src="./config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="./oso.js"></script>
 <style>
   :root {
     --ms-topbar: #3196C4;
@@ -678,7 +680,7 @@
   <main class="workspace" id="workspace"></main>
 
   <footer class="app-footer">
-    DC11 MWMS · <span id="footer-center">DC11-1</span> · Version <span id="footer-ver">1.0.2</span>
+    DC11 MWMS · <span id="footer-center">DC11-1</span> · Version <span id="footer-ver">1.1.0</span>
   </footer>
 </div>
 
@@ -861,7 +863,8 @@
       groupId: 'OUTBOUND',
       label: 'Outbound',
       items: [
-        { id: 'OB_PLACEHOLDER', label: '이식 대기 중 (Manual PTL / Picking 등)', storers: ['ALL'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
+        { id: 'OB_OSO_MANUAL', label: 'OSO Manual Picking', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] },
+        { id: 'OB_PLACEHOLDER', label: 'Manual PTL (이식 대기)', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
       ]
     },
     {
@@ -946,7 +949,7 @@
   async function boot() {
     if (window.SCE_CONFIG) {
       document.getElementById('footer-center').textContent = window.SCE_CONFIG.CENTER_NAME || 'DC11-1';
-      document.getElementById('footer-ver').textContent = window.SCE_CONFIG.APP_VERSION || '1.0.2';
+      document.getElementById('footer-ver').textContent = window.SCE_CONFIG.APP_VERSION || '1.1.0';
     }
     document.getElementById('ms-color').addEventListener('input', e => {
       document.getElementById('ms-color-hex').value = e.target.value.toUpperCase();
@@ -1059,6 +1062,7 @@
   }
 
   function logout() {
+    if (typeof window.cleanupOsoTimers === 'function') window.cleanupOsoTimers();
     window.clearSceSession();
     state.user = null;
     state.currentPage = 'HOME';
@@ -1146,12 +1150,32 @@
     showToast('작업 브랜드가 ' + newKey + '(으)로 전환되었습니다.');
   }
 
+  // 모듈 간 공용 인터페이스 노출
+  window.showToast = showToast;
+  window.openModal = openModal;
+  window.closeModal = closeModal;
+  window.mwms = {
+    getUser: () => state.user,
+    getActiveStorer: () => state.activeStorer,
+    navigate: (p) => navigate(p)
+  };
+
   // ================= 페이지 라우팅 =================
   function navigate(pageId) {
+    if (state.currentPage === 'OB_OSO_MANUAL' && pageId !== 'OB_OSO_MANUAL' && typeof window.cleanupOsoTimers === 'function') {
+      window.cleanupOsoTimers();
+    }
     state.currentPage = pageId;
     renderTopbar();
 
-    if (pageId === 'SETTINGS_USERS') {
+    if (pageId === 'OB_OSO_MANUAL') {
+      if (typeof window.renderOsoPage === 'function') {
+        window.renderOsoPage();
+      } else {
+        showToast('oso.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
+        renderHomePage();
+      }
+    } else if (pageId === 'SETTINGS_USERS') {
       renderUsersPage();
     } else if (pageId === 'SETTINGS_STORERS') {
       renderStorersPage();
@@ -1173,12 +1197,13 @@
       escHtml(s.storerkey) + ' · ' + escHtml(s.facility) + '</span>'
     ).join('');
 
-    const adminBtns = u.role === 'ADMIN'
-      ? `<div style="display:flex;gap:8px;">
-           <button class="btn btn-primary" onclick="navigate('SETTINGS_USERS')">사용자 및 권한 관리</button>
-           <button class="btn btn-outline" onclick="navigate('SETTINGS_STORERS')">브랜드(StorerKey) 관리</button>
-         </div>`
-      : '';
+    const hasHm = state.allowedStorers.some(s => s.storerkey === 'HMOMNI') && (state.activeStorer === 'HMOMNI' || state.activeStorer === 'ALL');
+    const osoBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_OSO_MANUAL')">OSO Manual Picking 열기 →</button>` : '';
+    const adminBtns = `<div style="display:flex;gap:8px;flex-wrap:wrap;">
+      ${osoBtn}
+      ${u.role === 'ADMIN' ? `<button class="btn btn-primary" onclick="navigate('SETTINGS_USERS')">사용자 및 권한 관리</button>
+      <button class="btn btn-outline" onclick="navigate('SETTINGS_STORERS')">브랜드(StorerKey) 관리</button>` : ''}
+    </div>`;
 
     document.getElementById('workspace').innerHTML = `
       <div class="breadcrumb"><span>Home</span></div>
