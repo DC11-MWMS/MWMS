@@ -2,187 +2,1692 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<title>Mini SCE - 관리자 포털</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Maersk Mini SCE</title>
+<link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+<script src="./config.js"></script>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', sans-serif; }
-  body { display: flex; height: 100vh; background: #f1f5f9; color: #0f172a; }
-  .sidebar { width: 230px; background: #0f172a; color: #e2e8f0; display: flex; flex-direction: column; padding: 20px 14px; }
-  .brand { font-size: 18px; font-weight: 700; color: #38bdf8; margin-bottom: 24px; padding-left: 8px; }
-  .menu-btn { background: transparent; border: none; color: #cbd5e1; text-align: left; padding: 12px 14px; border-radius: 8px; cursor: pointer; font-size: 14px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
-  .menu-btn:hover { background: #1e293b; color: #fff; }
-  .menu-btn.active { background: #0284c7; color: #fff; font-weight: 700; }
-  .badge { background: #334155; color: #f8fafc; font-size: 11px; padding: 2px 7px; border-radius: 10px; }
-  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-  .topbar { background: #fff; padding: 16px 24px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; }
-  .actions { display: flex; gap: 8px; align-items: center; }
-  .actions input { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; width: 200px; }
-  .btn { padding: 8px 14px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; }
-  .btn-primary { background: #0284c7; color: #fff; }
-  .btn-green { background: #10b981; color: #fff; }
-  .btn-amber { background: #f59e0b; color: #fff; }
-  .btn-red { background: #ef4444; color: #fff; padding: 4px 8px; font-size: 12px; }
-  .content { padding: 20px 24px; overflow-y: auto; flex: 1; }
-  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 20px; }
-  .card { background: #fff; padding: 16px; border-radius: 10px; border: 1px solid #e2e8f0; }
-  .card .label { font-size: 12px; color: #64748b; margin-bottom: 6px; }
-  .card .val { font-size: 24px; font-weight: 700; }
-  .table-wrap { background: #fff; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 11px 14px; border-bottom: 1px solid #e2e8f0; text-align: left; }
-  th { background: #f8fafc; color: #475569; font-weight: 700; }
-  .st-PENDING { color: #dc2626; font-weight: 700; }
-  .st-DONE { color: #16a34a; font-weight: 700; }
+  :root {
+    --ms-topbar: #3196C4;
+    --ms-topbar-hover: #2680AA;
+    --ms-navy: #00243D;
+    --ms-blue: #42B0D5;
+    --ms-btn: #36A9E1;
+    --ms-btn-hover: #2692C8;
+    --bg-page: #F5F7F9;
+    --bg-card: #FFFFFF;
+    --border: #D9E1E8;
+    --border-light: #E8EEF3;
+    --text-main: #1A2B3C;
+    --text-sub: #5B6F82;
+    --text-muted: #8798A8;
+    --danger: #D93025;
+    --success: #188038;
+    --warn: #D97706;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Pretendard', 'Malgun Gothic', -apple-system, sans-serif; }
+  html, body { height: 100%; background: var(--bg-page); color: var(--text-main); font-size: 13px; }
+  button, input, select { font-family: inherit; }
+
+  /* ================= LOGIN SCREEN ================= */
+  #login-view {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #001B2E 0%, #00243D 55%, #165B7D 100%);
+    padding: 20px;
+  }
+  .login-card {
+    width: 100%;
+    max-width: 400px;
+    background: #fff;
+    border-radius: 10px;
+    box-shadow: 0 20px 50px rgba(0, 18, 32, 0.35);
+    overflow: hidden;
+  }
+  .login-header {
+    background: var(--ms-navy);
+    color: #fff;
+    padding: 28px 28px 22px;
+    border-bottom: 4px solid var(--ms-blue);
+  }
+  .login-brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-bottom: 6px;
+  }
+  .login-brand h1 { font-size: 20px; font-weight: 700; letter-spacing: 0.3px; }
+  .login-sub { font-size: 12px; color: #A6C8DC; }
+  .login-body { padding: 26px 28px 28px; }
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; font-size: 12px; font-weight: 600; color: var(--text-sub); margin-bottom: 6px; }
+  .form-control {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font-size: 13px;
+    color: var(--text-main);
+    background: #fff;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .form-control:focus { outline: none; border-color: var(--ms-topbar); box-shadow: 0 0 0 3px rgba(49,150,196,0.14); }
+  .login-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; font-size: 12px; color: var(--text-sub); }
+  .login-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .btn-login {
+    width: 100%;
+    height: 40px;
+    background: var(--ms-topbar);
+    color: #fff;
+    border: none;
+    border-radius: 5px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn-login:hover { background: var(--ms-topbar-hover); }
+  .btn-login:disabled { opacity: 0.6; cursor: not-allowed; }
+  .login-alert {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 5px;
+    font-size: 12px;
+    line-height: 1.45;
+    display: none;
+  }
+  .login-alert.err { display: block; background: #FCE8E6; color: #A50E0E; border: 1px solid #F6C7C2; }
+  .login-alert.warn { display: block; background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; }
+  .login-footer {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-light);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .login-footer a { color: var(--ms-topbar); text-decoration: none; font-weight: 600; }
+  .login-footer a:hover { text-decoration: underline; }
+
+  /* ================= MAIN SCE SHELL ================= */
+  #app-view { display: none; min-height: 100vh; flex-direction: column; }
+
+  /* Top Navigation Bar (Maersk SCE Style) */
+  .topbar {
+    height: 44px;
+    background: var(--ms-topbar);
+    color: #fff;
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    padding: 0 12px 0 0;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    box-shadow: 0 2px 6px rgba(0, 36, 61, 0.15);
+    user-select: none;
+  }
+  .topbar-left { display: flex; align-items: stretch; }
+  .brand-home {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px;
+    background: var(--ms-navy);
+    color: #fff;
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 13.5px;
+    letter-spacing: 0.2px;
+    border: none;
+  }
+  .brand-home:hover { background: #003152; }
+
+  .nav-group { display: flex; align-items: stretch; }
+  .nav-item { position: relative; display: flex; align-items: stretch; }
+  .nav-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 15px;
+    background: transparent;
+    border: none;
+    color: rgba(255,255,255,0.95);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s;
+    white-space: nowrap;
+  }
+  .nav-item:hover > .nav-btn { background: var(--ms-topbar-hover); }
+  .nav-item.active > .nav-btn { background: var(--ms-navy); color: #fff; }
+  .nav-caret { font-size: 9px; opacity: 0.8; margin-left: 2px; }
+
+  /* Hover Dropdown Menu */
+  .dropdown {
+    display: none;
+    position: absolute;
+    top: 44px;
+    left: 0;
+    min-width: 235px;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-top: 2px solid var(--ms-navy);
+    border-radius: 0 0 6px 6px;
+    box-shadow: 0 10px 26px rgba(0, 36, 61, 0.16);
+    padding: 6px 0;
+    z-index: 200;
+  }
+  .nav-item:hover .dropdown { display: block; }
+  .dd-section {
+    padding: 6px 14px 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .dd-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 9px 14px;
+    background: transparent;
+    border: none;
+    text-align: left;
+    color: var(--text-main);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+  .dd-item:hover { background: #EDF6FB; color: var(--ms-navy); }
+  .dd-item.disabled { color: var(--text-muted); cursor: default; }
+  .dd-item.disabled:hover { background: transparent; }
+  .dd-tag {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: #E8F4FA;
+    color: var(--ms-navy);
+  }
+
+  /* Topbar Right: StorerKey Switcher + User Profile */
+  .topbar-right { display: flex; align-items: center; gap: 10px; }
+
+  .storer-pill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(0, 36, 61, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+  }
+  .storer-dot { width: 8px; height: 8px; border-radius: 50%; background: #42B0D5; flex-shrink: 0; }
+  .storer-select-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(0, 36, 61, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.32);
+    border-radius: 4px;
+    padding: 2px 8px;
+  }
+  .storer-select-wrap label { font-size: 10.5px; color: rgba(255,255,255,0.8); font-weight: 600; }
+  .storer-select {
+    background: transparent;
+    border: none;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 2px;
+    cursor: pointer;
+    outline: none;
+  }
+  .storer-select option { color: var(--text-main); background: #fff; font-weight: 600; }
+
+  .topbar-icon-btn {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 10px;
+    background: rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 4px;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .topbar-icon-btn:hover { background: rgba(255,255,255,0.24); }
+
+  .user-chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    color: #fff;
+  }
+  .user-chip:hover { background: rgba(255,255,255,0.14); }
+  .avatar {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--ms-navy);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255,255,255,0.45);
+  }
+  .user-meta { text-align: left; line-height: 1.15; }
+  .user-name { font-size: 12px; font-weight: 700; }
+  .user-role { font-size: 10px; color: rgba(255,255,255,0.82); }
+
+  /* ================= WORKSPACE AREA ================= */
+  .workspace { flex: 1; padding: 16px 26px 28px; max-width: 1600px; width: 100%; margin: 0 auto; }
+
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11.5px;
+    color: var(--text-sub);
+    margin-bottom: 10px;
+  }
+  .breadcrumb span.sep { color: #B0BEC5; }
+
+  .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .page-title-row { display: flex; align-items: center; gap: 12px; }
+  .page-title { font-size: 19px; font-weight: 700; color: var(--text-main); }
+
+  /* SCE Action Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 4px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.12s;
+    white-space: nowrap;
+  }
+  .btn-primary { background: var(--ms-btn); color: #fff; }
+  .btn-primary:hover { background: var(--ms-btn-hover); }
+  .btn-navy { background: var(--ms-navy); color: #fff; }
+  .btn-navy:hover { background: #00375E; }
+  .btn-outline { background: #fff; border-color: var(--border); color: var(--text-main); }
+  .btn-outline:hover { background: #F1F5F9; border-color: #B8C7D4; }
+  .btn-danger-outline { background: #fff; border-color: #F3C6C3; color: var(--danger); }
+  .btn-danger-outline:hover { background: #FCE8E6; }
+  .btn-sm { height: 26px; padding: 0 9px; font-size: 11.5px; }
+
+  /* Collapsible Search Panel (Maersk SCE Style) */
+  .search-panel {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    margin-bottom: 14px;
+    overflow: hidden;
+  }
+  .search-panel-hd {
+    background: #F4F6F8;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border-light);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-main);
+  }
+  .search-panel-body { padding: 14px; background: #FAFBFD; }
+  .search-panel.collapsed .search-panel-body { display: none; }
+  .search-panel.collapsed .search-panel-hd { border-bottom: none; }
+
+  .context-strip {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+    font-size: 12px;
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .context-and { color: var(--ms-btn); font-weight: 700; font-size: 11px; }
+
+  .filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .filter-field label { display: block; font-size: 11px; font-weight: 600; color: var(--text-sub); margin-bottom: 4px; }
+  .filter-field input, .filter-field select {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 12.5px;
+    background: #fff;
+  }
+  .search-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+  /* Data Table Card */
+  .table-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .table-toolbar {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border-light);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--text-sub);
+    background: #fff;
+  }
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th {
+    background: #F4F7FA;
+    color: var(--text-sub);
+    font-weight: 700;
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-light);
+    vertical-align: middle;
+  }
+  tr:hover td { background: #F8FBFD; }
+  .empty-row { text-align: center; padding: 36px 12px !important; color: var(--text-muted); }
+
+  /* Badges & Tags */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .badge-admin { background: #00243D; color: #fff; }
+  .badge-manager { background: #E0F2FE; color: #0369A1; }
+  .badge-worker { background: #F1F5F9; color: #475569; }
+  .badge-active { background: #E6F4EA; color: #137333; }
+  .badge-inactive { background: #FCE8E6; color: #A50E0E; }
+  .storer-tag {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+    margin-right: 4px;
+    margin-bottom: 2px;
+  }
+  .color-swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    vertical-align: middle;
+    margin-right: 6px;
+    border: 1px solid rgba(0,0,0,0.15);
+  }
+
+  /* Home Landing Panel */
+  .home-box {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 24px;
+  }
+  .home-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border-light);
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .home-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .meta-card {
+    background: #F8FAFC;
+    border: 1px solid var(--border-light);
+    border-radius: 5px;
+    padding: 14px;
+  }
+  .meta-card .k { font-size: 11px; color: var(--text-sub); font-weight: 600; margin-bottom: 5px; }
+  .meta-card .v { font-size: 15px; font-weight: 700; color: var(--ms-navy); }
+  .module-slot-box {
+    border: 1px dashed #B6C7D6;
+    border-radius: 6px;
+    padding: 20px;
+    background: #FAFCFE;
+    color: var(--text-sub);
+    line-height: 1.6;
+  }
+
+  /* Footer */
+  .app-footer {
+    text-align: center;
+    padding: 10px;
+    font-size: 11px;
+    color: var(--text-muted);
+    border-top: 1px solid var(--border-light);
+    background: #fff;
+  }
+
+  /* Modal */
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 24, 42, 0.48);
+    z-index: 500;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 100%;
+    max-width: 480px;
+    background: #fff;
+    border-radius: 6px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.28);
+    overflow: hidden;
+  }
+  .modal-hd {
+    background: var(--ms-navy);
+    color: #fff;
+    padding: 13px 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .modal-close { background: transparent; border: none; color: #fff; font-size: 18px; cursor: pointer; line-height: 1; }
+  .modal-bd { padding: 18px; max-height: 75vh; overflow-y: auto; }
+  .modal-ft {
+    padding: 12px 18px;
+    background: #F5F7F9;
+    border-top: 1px solid var(--border-light);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .chk-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    background: #F8FAFC;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px;
+  }
+  .chk-item { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .helper-txt { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    right: 20px;
+    bottom: 24px;
+    background: var(--ms-navy);
+    color: #fff;
+    padding: 11px 16px;
+    border-radius: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.22);
+    z-index: 900;
+    display: none;
+    border-left: 4px solid var(--ms-blue);
+  }
+  .toast.ok { display: block; border-left-color: #22C55E; }
+  .toast.err { display: block; background: #991B1B; border-left-color: #FCA5A5; }
 </style>
 </head>
 <body>
-  <aside class="sidebar">
-    <div class="brand">Mini SCE (Cloud)</div>
-    <button class="menu-btn active" onclick="selectCat('ALL', this)">전체 현황 <span class="badge" id="cnt-ALL">0</span></button>
-    <button class="menu-btn" onclick="selectCat('ATTENDANCE', this)">작업자 타각 <span class="badge" id="cnt-ATTENDANCE">0</span></button>
-    <button class="menu-btn" onclick="selectCat('PTL_PICK', this)">PTL / 피킹 스캔 <span class="badge" id="cnt-PTL_PICK">0</span></button>
-    <button class="menu-btn" onclick="selectCat('RDT_QUEUE', this)">RDT 전산 대기열 <span class="badge" id="cnt-RDT_QUEUE">0</span></button>
-  </aside>
 
-  <main class="main">
-    <header class="topbar">
-      <h2 id="page-title">전체 현황 (실시간 3초 갱신)</h2>
-      <div class="actions">
-        <input type="text" id="search-box" placeholder="작업자·바코드 검색" oninput="render()">
-        <button class="btn btn-amber" id="btn-rdt" style="display:none;" onclick="doneAllRdt()">대기열 일괄 완료</button>
-        <button class="btn btn-green" onclick="exportCsv()">CSV 다운로드</button>
-        <button class="btn btn-primary" onclick="fetchAll()">새로고침</button>
+<!-- ==================== LOGIN VIEW ==================== -->
+<div id="login-view">
+  <div class="login-card">
+    <div class="login-header">
+      <div class="login-brand">
+        <svg width="28" height="28" viewBox="0 0 36 36" fill="none">
+          <rect width="36" height="36" rx="5" fill="#42B0D5"/>
+          <path d="M18 5L20.3 13.4L28.4 10.2L22.6 16.9L30.5 21.3L21.7 21.8L23.5 30.3L18 23.6L12.5 30.3L14.3 21.8L5.5 21.3L13.4 16.9L7.6 10.2L15.7 13.4L18 5Z" fill="#FFFFFF"/>
+        </svg>
+        <div>
+          <h1>MAERSK Mini SCE</h1>
+        </div>
       </div>
-    </header>
+      <div class="login-sub">DC11-1 Manual Operation & Multi-Storer Execution Portal</div>
+    </div>
+    <div class="login-body">
+      <form id="login-form" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label for="login-id">아이디 (ID / 사번)</label>
+          <input type="text" id="login-id" class="form-control" placeholder="예: admin" autocomplete="username" required autofocus>
+        </div>
+        <div class="form-group">
+          <label for="login-pw">비밀번호</label>
+          <input type="password" id="login-pw" class="form-control" placeholder="비밀번호 입력" autocomplete="current-password" required>
+        </div>
+        <div class="login-row">
+          <label><input type="checkbox" id="login-remember" checked> 로그인 상태 유지</label>
+          <span id="cfg-status-txt"></span>
+        </div>
+        <button type="submit" id="btn-login" class="btn-login">로그인</button>
+      </form>
+      <div id="login-alert" class="login-alert"></div>
+      <div class="login-footer">
+        <span>PDA 작업 단말이신가요?</span>
+        <a href="./pda.html">PDA 전용 화면으로 이동 →</a>
+      </div>
+    </div>
+  </div>
+</div>
 
-    <section class="content">
-      <div class="cards">
-        <div class="card"><div class="label">전체 누적</div><div class="val" id="c-ALL">0</div></div>
-        <div class="card"><div class="label">작업자 타각</div><div class="val" id="c-ATTENDANCE">0</div></div>
-        <div class="card"><div class="label">PTL / 피킹</div><div class="val" id="c-PTL_PICK">0</div></div>
-        <div class="card"><div class="label">RDT 전산대기</div><div class="val" id="c-RDT_PENDING" style="color:#dc2626;">0</div></div>
-      </div>
+<!-- ==================== MAIN APP VIEW ==================== -->
+<div id="app-view">
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="brand-home" onclick="navigate('HOME')" title="Home">
+        <svg width="20" height="20" viewBox="0 0 36 36" fill="none">
+          <rect width="36" height="36" rx="4" fill="#42B0D5"/>
+          <path d="M18 5L20.3 13.4L28.4 10.2L22.6 16.9L30.5 21.3L21.7 21.8L23.5 30.3L18 23.6L12.5 30.3L14.3 21.8L5.5 21.3L13.4 16.9L7.6 10.2L15.7 13.4L18 5Z" fill="#FFFFFF"/>
+        </svg>
+        <span>Mini SCE</span>
+      </button>
+      <nav class="nav-group" id="top-nav"></nav>
+    </div>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>ID</th><th>카테고리</th><th>작업자</th><th>바코드</th><th>상세</th><th>수량</th><th>상태</th><th>시간</th><th>삭제</th></tr>
-          </thead>
-          <tbody id="tbody"></tbody>
-        </table>
+    <div class="topbar-right">
+      <div id="storer-slot"></div>
+      <a href="./pda.html" target="_blank" class="topbar-icon-btn" title="PDA 스캔 화면 새 탭에서 열기">PDA</a>
+      <button class="user-chip" onclick="openMyProfileModal()" title="내 정보 및 비밀번호 변경">
+        <div class="avatar" id="ui-avatar">AD</div>
+        <div class="user-meta">
+          <div class="user-name" id="ui-username">-</div>
+          <div class="user-role" id="ui-userrole">-</div>
+        </div>
+      </button>
+      <button class="topbar-icon-btn" onclick="logout()">로그아웃</button>
+    </div>
+  </header>
+
+  <main class="workspace" id="workspace"></main>
+
+  <footer class="app-footer">
+    Maersk Mini SCE · <span id="footer-center">DC11-1</span> · Version <span id="footer-ver">1.0.0</span>
+  </footer>
+</div>
+
+<!-- ==================== MODALS ==================== -->
+<!-- User Add/Edit Modal -->
+<div class="modal-backdrop" id="modal-user">
+  <div class="modal">
+    <div class="modal-hd">
+      <span id="mu-title">신규 사용자 등록</span>
+      <button class="modal-close" onclick="closeModal('modal-user')">&times;</button>
+    </div>
+    <form onsubmit="saveUser(event)">
+      <div class="modal-bd">
+        <input type="hidden" id="mu-id">
+        <div class="form-group">
+          <label>로그인 아이디 (ID / 사번) *</label>
+          <input type="text" id="mu-login-id" class="form-control" required placeholder="영문/숫자 (예: jpark, worker01)">
+        </div>
+        <div class="form-group">
+          <label>사용자 이름 (표시명) *</label>
+          <input type="text" id="mu-name" class="form-control" required placeholder="예: 홍길동 / James Park">
+        </div>
+        <div class="form-group" id="mu-pw-group">
+          <label>초기 비밀번호 *</label>
+          <input type="password" id="mu-pw" class="form-control" placeholder="4자리 이상 권장">
+        </div>
+        <div class="form-group">
+          <label>권한 등급 (Role) *</label>
+          <select id="mu-role" class="form-control">
+            <option value="WORKER">WORKER (현장 작업자 — PDA / 배정 업무)</option>
+            <option value="MANAGER">MANAGER (브랜드 담당 관리자 — 조회/관리)</option>
+            <option value="ADMIN">ADMIN (시스템 최고 관리자 — Settings 권한 포함)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>허용 브랜드 (StorerKey 권한) *</label>
+          <div id="mu-storers-box" class="chk-grid"></div>
+          <div class="helper-txt">1개만 선택하면 로그인 시 해당 StorerKey로 자동 고정됩니다.</div>
+        </div>
+        <div class="form-group">
+          <label>기본 진입 브랜드 (Default StorerKey) *</label>
+          <select id="mu-default-storer" class="form-control"></select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
+            <input type="checkbox" id="mu-active" checked> 계정 활성화 (체크 해제 시 로그인 차단)
+          </label>
+        </div>
       </div>
-    </section>
-  </main>
+      <div class="modal-ft">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modal-user')">취소</button>
+        <button type="submit" class="btn btn-primary">저장</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Reset Password Modal -->
+<div class="modal-backdrop" id="modal-reset-pw">
+  <div class="modal" style="max-width:380px;">
+    <div class="modal-hd">
+      <span>비밀번호 초기화</span>
+      <button class="modal-close" onclick="closeModal('modal-reset-pw')">&times;</button>
+    </div>
+    <form onsubmit="submitResetPw(event)">
+      <div class="modal-bd">
+        <input type="hidden" id="rp-user-id">
+        <p style="margin-bottom:14px;color:var(--text-sub);line-height:1.5;">
+          <strong id="rp-user-label" style="color:var(--text-main);"></strong> 계정의 새 비밀번호를 설정합니다.
+        </p>
+        <div class="form-group" style="margin-bottom:0;">
+          <label>새 비밀번호 *</label>
+          <input type="password" id="rp-new-pw" class="form-control" required placeholder="새 비밀번호 입력">
+        </div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modal-reset-pw')">취소</button>
+        <button type="submit" class="btn btn-primary">초기화 적용</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- StorerKey Add/Edit Modal -->
+<div class="modal-backdrop" id="modal-storer">
+  <div class="modal">
+    <div class="modal-hd">
+      <span id="ms-title">신규 브랜드(StorerKey) 등록</span>
+      <button class="modal-close" onclick="closeModal('modal-storer')">&times;</button>
+    </div>
+    <form onsubmit="saveStorer(event)">
+      <div class="modal-bd">
+        <input type="hidden" id="ms-mode" value="create">
+        <div class="form-group">
+          <label>StorerKey (화주 코드) *</label>
+          <input type="text" id="ms-storerkey" class="form-control" required placeholder="영문 대문자 (예: HMOMNI, VFKR)" style="text-transform:uppercase;">
+        </div>
+        <div class="form-group">
+          <label>Facility (센터 코드) *</label>
+          <input type="text" id="ms-facility" class="form-control" required placeholder="영문 대문자 (예: KRHMO, VFKR)" style="text-transform:uppercase;">
+        </div>
+        <div class="form-group">
+          <label>브랜드 표시명 *</label>
+          <input type="text" id="ms-name" class="form-control" required placeholder="예: H&M Omni">
+        </div>
+        <div class="form-group">
+          <label>구분 색상 (Badge Color)</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="color" id="ms-color" value="#00243D" style="width:44px;height:36px;border:1px solid var(--border);border-radius:4px;cursor:pointer;padding:2px;">
+            <input type="text" id="ms-color-hex" class="form-control" value="#00243D" oninput="document.getElementById('ms-color').value=this.value">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>설명 / 비고</label>
+          <input type="text" id="ms-desc" class="form-control" placeholder="예: DC11-1 리테일 / 이커머스">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
+            <input type="checkbox" id="ms-active" checked> 사용 중 (활성화)
+          </label>
+        </div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modal-storer')">취소</button>
+        <button type="submit" class="btn btn-primary">저장</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- My Profile / Change Own Password Modal -->
+<div class="modal-backdrop" id="modal-my-profile">
+  <div class="modal" style="max-width:400px;">
+    <div class="modal-hd">
+      <span>내 계정 정보 / 비밀번호 변경</span>
+      <button class="modal-close" onclick="closeModal('modal-my-profile')">&times;</button>
+    </div>
+    <form onsubmit="changeOwnPassword(event)">
+      <div class="modal-bd">
+        <div id="mp-info" style="background:#F8FAFC;border:1px solid var(--border-light);border-radius:5px;padding:12px;margin-bottom:14px;font-size:12px;line-height:1.6;"></div>
+        <div class="form-group">
+          <label>현재 비밀번호 *</label>
+          <input type="password" id="mp-cur-pw" class="form-control" required>
+        </div>
+        <div class="form-group">
+          <label>새 비밀번호 *</label>
+          <input type="password" id="mp-new-pw" class="form-control" required>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label>새 비밀번호 확인 *</label>
+          <input type="password" id="mp-new-pw2" class="form-control" required>
+        </div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modal-my-profile')">닫기</button>
+        <button type="submit" class="btn btn-primary">비밀번호 변경</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
 
 <script>
-  const SUPABASE_URL = 'https://wbfcyjnibglmmotuwnso.supabase.co';
-  const SUPABASE_ANON_KEY = 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR';
-
-  // admin.html용
-const headers = {
-  'apikey': SUPABASE_ANON_KEY,
-  'Content-Type': 'application/json'
-};
-if (!SUPABASE_ANON_KEY.startsWith('sb_')) {
-  headers['Authorization'] = 'Bearer ' + SUPABASE_ANON_KEY;
-}
-
-  let allRows = [];
-  let currentCat = 'ALL';
-  const catNames = { ALL: '전체 현황', ATTENDANCE: '작업자 타각', PTL_PICK: 'PTL / 피킹 스캔', RDT_QUEUE: 'RDT 전산 대기열' };
-
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  }
-
-  function selectCat(cat, btn) {
-    currentCat = cat;
-    document.querySelectorAll('.menu-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById('page-title').textContent = catNames[cat] + ' (실시간 3초 갱신)';
-    document.getElementById('btn-rdt').style.display = (cat === 'RDT_QUEUE') ? 'inline-block' : 'none';
-    render();
-  }
-
-  async function fetchAll() {
-    const res = await fetch(SUPABASE_URL + '/rest/v1/work_logs?select=*&order=id.desc&limit=500', { headers });
-    if (!res.ok) return;
-    allRows = await res.json();
-    render();
-  }
-
-  function render() {
-    const counts = { ALL: allRows.length, ATTENDANCE: 0, PTL_PICK: 0, RDT_QUEUE: 0, RDT_PENDING: 0 };
-    for (const r of allRows) {
-      if (counts[r.category] !== undefined) counts[r.category]++;
-      if (r.category === 'RDT_QUEUE' && r.status === 'PENDING') counts.RDT_PENDING++;
+  // =========================================================
+  // 확장형 메뉴 레지스트리
+  // 추후 오토핫키 기능을 하나씩 이식할 때 이 배열에 메뉴를 추가합니다.
+  // storers: ['ALL'] 또는 ['HMOMNI'] 또는 ['VFKR'] 로 브랜드별 분기 가능
+  // roles:   ['ADMIN','MANAGER','WORKER']
+  // =========================================================
+  const MENU_REGISTRY = [
+    {
+      groupId: 'OUTBOUND',
+      label: 'Outbound',
+      items: [
+        { id: 'OB_PLACEHOLDER', label: '이식 대기 중 (Manual PTL / Picking 등)', storers: ['ALL'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
+      ]
+    },
+    {
+      groupId: 'INVENTORY',
+      label: 'Inventory',
+      items: [
+        { id: 'INV_PLACEHOLDER', label: '이식 대기 중 (Empty Loc / NCG 등)', storers: ['ALL'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
+      ]
+    },
+    {
+      groupId: 'LABOR',
+      label: 'Labor',
+      items: [
+        { id: 'LAB_PLACEHOLDER', label: '이식 대기 중 (작업자 타각 / Fn705 등)', storers: ['ALL'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
+      ]
+    },
+    {
+      groupId: 'SETTINGS',
+      label: 'Settings',
+      roles: ['ADMIN'],
+      items: [
+        { id: 'SETTINGS_USERS', label: '사용자 및 권한 관리', storers: ['ALL'], roles: ['ADMIN'] },
+        { id: 'SETTINGS_STORERS', label: '브랜드(StorerKey) / 센터 관리', storers: ['ALL'], roles: ['ADMIN'] }
+      ]
     }
-    for (const k of ['ALL', 'ATTENDANCE', 'PTL_PICK', 'RDT_QUEUE']) {
-      const el = document.getElementById('cnt-' + k);
-      if (el) el.textContent = counts[k];
-    }
-    document.getElementById('c-ALL').textContent = counts.ALL;
-    document.getElementById('c-ATTENDANCE').textContent = counts.ATTENDANCE;
-    document.getElementById('c-PTL_PICK').textContent = counts.PTL_PICK;
-    document.getElementById('c-RDT_PENDING').textContent = counts.RDT_PENDING;
+  ];
 
-    const q = document.getElementById('search-box').value.trim().toLowerCase();
-    const rows = allRows.filter(r => {
-      if (currentCat !== 'ALL' && r.category !== currentCat) return false;
-      if (!q) return true;
-      return (r.worker + ' ' + r.barcode + ' ' + r.sub_info).toLowerCase().includes(q);
+  // 전역 상태
+  const state = {
+    user: null,
+    storers: [],          // 전체 storer_masters
+    allowedStorers: [],   // 현재 유저에게 허용된 활성 storer 객체 목록
+    activeStorer: '',     // 선택된 storerkey (또는 'ALL')
+    currentPage: 'HOME',
+    usersCache: []
+  };
+
+  // ================= 유틸 =================
+  let toastTimer = null;
+  function showToast(msg, type) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = 'toast ' + (type === 'err' ? 'err' : 'ok');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = 'toast'; }, 2800);
+  }
+
+  function showLoginAlert(msg, type) {
+    const el = document.getElementById('login-alert');
+    el.textContent = msg;
+    el.className = 'login-alert ' + (type || 'err');
+  }
+
+  function openModal(id) { document.getElementById(id).classList.add('open'); }
+  function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+  function getStorerObj(key) {
+    return state.storers.find(s => s.storerkey === key) || null;
+  }
+
+  function formatDateTime(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  // ================= 초기 진입 =================
+  async function boot() {
+    document.getElementById('footer-center').textContent = window.SCE_CONFIG.CENTER_NAME || 'DC11-1';
+    document.getElementById('footer-ver').textContent = window.SCE_CONFIG.APP_VERSION || '1.0.0';
+    document.getElementById('ms-color').addEventListener('input', e => {
+      document.getElementById('ms-color-hex').value = e.target.value.toUpperCase();
     });
 
-    const tbody = document.getElementById('tbody');
+    if (!window.isSceConfigured()) {
+      showLoginAlert('아직 config.js 파일에 SUPABASE_ANON_KEY가 입력되지 않았습니다. config.js를 먼저 수정해 주세요.', 'warn');
+    }
+
+    const saved = window.loadSceSession();
+    if (saved && saved.login_id && window.isSceConfigured()) {
+      try {
+        await hydrateSession(saved.login_id, saved.activeStorer);
+        return;
+      } catch (e) {
+        window.clearSceSession();
+      }
+    }
+    showLoginView();
+  }
+
+  function showLoginView() {
+    document.getElementById('login-view').style.display = 'flex';
+    document.getElementById('app-view').style.display = 'none';
+  }
+
+  // ================= 로그인 / 로그아웃 =================
+  async function handleLogin(e) {
+    e.preventDefault();
+    const loginId = document.getElementById('login-id').value.trim();
+    const pw = document.getElementById('login-pw').value;
+    const remember = document.getElementById('login-remember').checked;
+    const btn = document.getElementById('btn-login');
+
+    if (!loginId || !pw) return;
+    btn.disabled = true;
+    btn.textContent = '확인 중...';
+    document.getElementById('login-alert').className = 'login-alert';
+
+    try {
+      const rows = await window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1');
+      if (!rows || !rows.length) {
+        throw new Error('등록되지 않은 아이디입니다.');
+      }
+      const u = rows[0];
+      if (!u.is_active) {
+        throw new Error('비활성화된 계정입니다. 관리자에게 문의하세요.');
+      }
+      const inputHash = window.sceSha256(pw);
+      if (u.password_hash !== inputHash) {
+        throw new Error('비밀번호가 일치하지 않습니다.');
+      }
+
+      // 마지막 로그인 시각 갱신
+      await window.sceFetch('app_users?id=eq.' + u.id, {
+        method: 'PATCH',
+        body: JSON.stringify({ last_login_at: new Date().toISOString() })
+      }).catch(() => {});
+
+      await hydrateSession(u.login_id, null, remember);
+      document.getElementById('login-pw').value = '';
+    } catch (err) {
+      showLoginAlert(err.message || '로그인 중 오류가 발생했습니다.', 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '로그인';
+    }
+  }
+
+  async function hydrateSession(loginId, preferredStorer, rememberFlag) {
+    const [users, storers] = await Promise.all([
+      window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1'),
+      window.sceFetch('storer_masters?order=storerkey.asc')
+    ]);
+    if (!users || !users.length || !users[0].is_active) {
+      throw new Error('유효하지 않은 계정입니다.');
+    }
+    state.user = users[0];
+    state.storers = storers || [];
+
+    const allowedKeys = Array.isArray(state.user.allowed_storerkeys) ? state.user.allowed_storerkeys : [];
+    const activeMasters = state.storers.filter(s => s.is_active);
+
+    // 허용된 브랜드 목록 계산
+    state.allowedStorers = activeMasters.filter(s => allowedKeys.includes(s.storerkey));
+    if (!state.allowedStorers.length && state.user.role === 'ADMIN') {
+      state.allowedStorers = activeMasters;
+    }
+
+    // 기본 진입 StorerKey 결정
+    const allowedCodeList = state.allowedStorers.map(s => s.storerkey);
+    if (preferredStorer && (preferredStorer === 'ALL' && allowedCodeList.length > 1 || allowedCodeList.includes(preferredStorer))) {
+      state.activeStorer = preferredStorer;
+    } else if (allowedCodeList.includes(state.user.default_storerkey)) {
+      state.activeStorer = state.user.default_storerkey;
+    } else {
+      state.activeStorer = allowedCodeList[0] || '';
+    }
+
+    const existing = window.loadSceSession();
+    const keepPersistent = rememberFlag !== undefined ? rememberFlag : !!localStorage.getItem(window.SCE_SESSION_KEY);
+    window.saveSceSession({
+      login_id: state.user.login_id,
+      activeStorer: state.activeStorer
+    }, keepPersistent);
+
+    document.getElementById('login-view').style.display = 'none';
+    document.getElementById('app-view').style.display = 'flex';
+    renderTopbar();
+    navigate(state.currentPage || 'HOME');
+  }
+
+  function logout() {
+    window.clearSceSession();
+    state.user = null;
+    state.currentPage = 'HOME';
+    showLoginView();
+    showToast('로그아웃되었습니다.');
+  }
+
+  // ================= 상단바 & 브랜드 전환기 =================
+  function renderTopbar() {
+    const u = state.user;
+    document.getElementById('ui-username').textContent = u.display_name;
+    document.getElementById('ui-userrole').textContent = u.role + ' · ' + u.login_id;
+    document.getElementById('ui-avatar').textContent = (u.display_name || u.login_id).slice(0, 2).toUpperCase();
+
+    // 1) StorerKey / Facility 영역 렌더링
+    const slot = document.getElementById('storer-slot');
+    if (state.allowedStorers.length <= 1) {
+      const st = state.allowedStorers[0];
+      if (st) {
+        slot.innerHTML =
+          '<div class="storer-pill" title="배정된 고정 브랜드">' +
+            '<span class="storer-dot" style="background:' + escHtml(st.badge_color || '#42B0D5') + ';border:1px solid #fff;"></span>' +
+            '<span>' + escHtml(st.storerkey) + '</span>' +
+            '<span style="opacity:0.75;font-weight:500;">· ' + escHtml(st.facility) + '</span>' +
+          '</div>';
+      } else {
+        slot.innerHTML = '<div class="storer-pill">권한 브랜드 없음</div>';
+      }
+    } else {
+      let opts = '';
+      if (u.role === 'ADMIN' || u.role === 'MANAGER') {
+        opts += '<option value="ALL"' + (state.activeStorer === 'ALL' ? ' selected' : '') + '>ALL (전체 ' + state.allowedStorers.length + '개)</option>';
+      }
+      for (const st of state.allowedStorers) {
+        opts += '<option value="' + escHtml(st.storerkey) + '"' + (state.activeStorer === st.storerkey ? ' selected' : '') + '>' +
+                escHtml(st.storerkey + ' (' + st.facility + ')') + '</option>';
+      }
+      slot.innerHTML =
+        '<div class="storer-select-wrap">' +
+          '<label>STORER</label>' +
+          '<select class="storer-select" onchange="switchStorer(this.value)">' + opts + '</select>' +
+        '</div>';
+    }
+
+    // 2) 상단 드롭다운 메뉴 렌더링 (권한 + 활성 브랜드 기반 필터링)
+    const nav = document.getElementById('top-nav');
+    let html = '';
+    for (const grp of MENU_REGISTRY) {
+      if (grp.roles && !grp.roles.includes(u.role)) continue;
+
+      const visibleItems = grp.items.filter(it => {
+        if (it.roles && !it.roles.includes(u.role)) return false;
+        if (!it.storers || it.storers.includes('ALL')) return true;
+        if (state.activeStorer === 'ALL') {
+          return it.storers.some(s => state.allowedStorers.some(a => a.storerkey === s));
+        }
+        return it.storers.includes(state.activeStorer);
+      });
+
+      if (!visibleItems.length) continue;
+
+      const isActiveGrp = visibleItems.some(it => it.id === state.currentPage);
+      html += '<div class="nav-item' + (isActiveGrp ? ' active' : '') + '">';
+      html += '<button class="nav-btn">' + escHtml(grp.label) + ' <span class="nav-caret">▾</span></button>';
+      html += '<div class="dropdown">';
+      html += '<div class="dd-section">' + escHtml(grp.label) + '</div>';
+      for (const it of visibleItems) {
+        const tag = (it.storers && !it.storers.includes('ALL'))
+          ? '<span class="dd-tag">' + escHtml(it.storers.join('/')) + '</span>' : '';
+        if (it.disabled) {
+          html += '<button class="dd-item disabled" disabled><span>' + escHtml(it.label) + '</span>' + tag + '</button>';
+        } else {
+          html += '<button class="dd-item" onclick="navigate('' + it.id + '')"><span>' + escHtml(it.label) + '</span>' + tag + '</button>';
+        }
+      }
+      html += '</div></div>';
+    }
+    nav.innerHTML = html;
+  }
+
+  function switchStorer(newKey) {
+    state.activeStorer = newKey;
+    const keepPersistent = !!localStorage.getItem(window.SCE_SESSION_KEY);
+    window.saveSceSession({ login_id: state.user.login_id, activeStorer: newKey }, keepPersistent);
+    renderTopbar();
+    navigate(state.currentPage);
+    showToast('작업 브랜드가 ' + newKey + '(으)로 전환되었습니다.');
+  }
+
+  // ================= 페이지 라우팅 =================
+  function navigate(pageId) {
+    state.currentPage = pageId;
+    renderTopbar();
+
+    if (pageId === 'SETTINGS_USERS') {
+      renderUsersPage();
+    } else if (pageId === 'SETTINGS_STORERS') {
+      renderStorersPage();
+    } else {
+      renderHomePage();
+    }
+  }
+
+  // ================= HOME 화면 =================
+  function renderHomePage() {
+    const u = state.user;
+    const stObj = state.activeStorer === 'ALL' ? null : getStorerObj(state.activeStorer);
+    const activeLabel = state.activeStorer === 'ALL'
+      ? 'ALL (허용된 전체 브랜드 조회 가능)'
+      : (stObj ? `${stObj.storerkey} / Facility: ${stObj.facility} (${stObj.storer_name})` : state.activeStorer);
+
+    const storerBadges = state.allowedStorers.map(s =>
+      '<span class="storer-tag" style="background:' + escHtml(s.badge_color || '#00243D') + ';">' +
+      escHtml(s.storerkey) + ' · ' + escHtml(s.facility) + '</span>'
+    ).join('');
+
+    const adminBtns = u.role === 'ADMIN'
+      ? '<div style="display:flex;gap:8px;">' +
+          '<button class="btn btn-primary" onclick="navigate('SETTINGS_USERS')">사용자 및 권한 관리</button>' +
+          '<button class="btn btn-outline" onclick="navigate('SETTINGS_STORERS')">브랜드(StorerKey) 관리</button>' +
+        '</div>'
+      : '';
+
+    document.getElementById('workspace').innerHTML = `
+      <div class="breadcrumb"><span>Home</span></div>
+      <div class="home-box">
+        <div class="home-head">
+          <div>
+            <h2 style="font-size:19px;font-weight:700;margin-bottom:5px;">Maersk Mini SCE</h2>
+            <p style="color:var(--text-sub);">상단 메뉴(Outbound / Inventory / Labor / Settings)에 마우스를 올려 작업 화면으로 이동하세요.</p>
+          </div>
+          ${adminBtns}
+        </div>
+
+        <div class="home-meta-grid">
+          <div class="meta-card">
+            <div class="k">현재 작업 컨텍스트 (StorerKey / Facility)</div>
+            <div class="v">${escHtml(activeLabel)}</div>
+          </div>
+          <div class="meta-card">
+            <div class="k">로그인 계정 / 권한 등급</div>
+            <div class="v">${escHtml(u.display_name)} (${escHtml(u.login_id)}) · ${escHtml(u.role)}</div>
+          </div>
+          <div class="meta-card">
+            <div class="k">부여된 브랜드 권한 (${state.allowedStorers.length}개)</div>
+            <div style="margin-top:4px;">${storerBadges || '-'}</div>
+          </div>
+        </div>
+
+        <div class="module-slot-box">
+          <strong style="color:var(--ms-navy);display:block;margin-bottom:6px;">모듈 확장 준비 완료 (Multi-StorerKey 아키텍처)</strong>
+          • 앞으로 기존 AutoHotkey 기능(Manual PTL, Manual Picking, Empty Loc, 작업자 타각, NCG 재고 등)을 이식하면 상단바 해당 카테고리에 자동 배치됩니다.<br>
+          • 각 기능은 브랜드 태그(<code>HMOMNI</code>, <code>VFKR</code>, <code>ALL</code>)로 분기되어, 현재 선택된 StorerKey에 해당하는 메뉴와 데이터만 표시됩니다.<br>
+          • 1개 브랜드 권한만 가진 사용자는 로그인 즉시 해당 브랜드로 고정되며, 다중 권한 관리자는 우측 상단 드롭다운에서 브랜드를 전환할 수 있습니다.
+        </div>
+      </div>
+    `;
+  }
+
+  // ================= SETTINGS: 사용자 및 권한 관리 =================
+  async function renderUsersPage() {
+    if (state.user.role !== 'ADMIN') { navigate('HOME'); return; }
+    const stOptions = state.storers.map(s => `<option value="${escHtml(s.storerkey)}">${escHtml(s.storerkey)} (${escHtml(s.facility)})</option>`).join('');
+
+    document.getElementById('workspace').innerHTML = `
+      <div class="breadcrumb">
+        <span>Home</span><span class="sep">&gt;</span><span>Settings</span><span class="sep">&gt;</span><strong>사용자 및 권한 관리</strong>
+      </div>
+      <div class="page-header">
+        <div class="page-title-row">
+          <h2 class="page-title">User &amp; Permission Management</h2>
+          <button class="btn btn-primary" onclick="openUserModal()">+ 신규 사용자 등록</button>
+        </div>
+      </div>
+
+      <div class="search-panel" id="sp-users">
+        <div class="search-panel-hd" onclick="document.getElementById('sp-users').classList.toggle('collapsed')">
+          <span>User Search</span>
+          <span>▾</span>
+        </div>
+        <div class="search-panel-body">
+          <div class="context-strip">
+            <span>Center = <strong>${escHtml(window.SCE_CONFIG.CENTER_NAME || 'DC11-1')}</strong></span>
+            <span class="context-and">AND</span>
+            <span>Active Context = <strong>${escHtml(state.activeStorer || 'ALL')}</strong></span>
+          </div>
+          <div class="filter-grid">
+            <div class="filter-field">
+              <label>아이디 / 이름 검색</label>
+              <input type="text" id="fu-q" placeholder="ID 또는 이름 입력" onkeydown="if(event.key==='Enter') filterUsersTable()">
+            </div>
+            <div class="filter-field">
+              <label>권한 등급 (Role)</label>
+              <select id="fu-role" onchange="filterUsersTable()">
+                <option value="">전체</option>
+                <option value="ADMIN">ADMIN</option>
+                <option value="MANAGER">MANAGER</option>
+                <option value="WORKER">WORKER</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label>허용 브랜드 (StorerKey)</label>
+              <select id="fu-storer" onchange="filterUsersTable()">
+                <option value="">전체</option>
+                ${stOptions}
+              </select>
+            </div>
+            <div class="filter-field">
+              <label>계정 상태</label>
+              <select id="fu-active" onchange="filterUsersTable()">
+                <option value="">전체</option>
+                <option value="true">활성</option>
+                <option value="false">비활성</option>
+              </select>
+            </div>
+          </div>
+          <div class="search-actions">
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-primary" onclick="loadUsersAndRender()">Search</button>
+              <button class="btn btn-outline" onclick="resetUserFilter()">초기화</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-toolbar">
+          <span id="users-count">조회 중...</span>
+          <button class="btn btn-outline btn-sm" onclick="loadUsersAndRender()">새로고침</button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>로그인 ID</th>
+                <th>이름</th>
+                <th>권한 (Role)</th>
+                <th>허용 브랜드 (StorerKey · Facility)</th>
+                <th>기본 브랜드</th>
+                <th>상태</th>
+                <th>최근 로그인</th>
+                <th style="width:190px;">관리</th>
+              </tr>
+            </thead>
+            <tbody id="users-tbody">
+              <tr><td colspan="8" class="empty-row">데이터를 불러오는 중입니다...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    await loadUsersAndRender();
+  }
+
+  async function loadUsersAndRender() {
+    try {
+      state.usersCache = await window.sceFetch('app_users?order=id.asc');
+      filterUsersTable();
+    } catch (err) {
+      showToast('사용자 조회 실패: ' + err.message, 'err');
+    }
+  }
+
+  function resetUserFilter() {
+    document.getElementById('fu-q').value = '';
+    document.getElementById('fu-role').value = '';
+    document.getElementById('fu-storer').value = '';
+    document.getElementById('fu-active').value = '';
+    filterUsersTable();
+  }
+
+  function filterUsersTable() {
+    const q = (document.getElementById('fu-q')?.value || '').trim().toLowerCase();
+    const role = document.getElementById('fu-role')?.value || '';
+    const storer = document.getElementById('fu-storer')?.value || '';
+    const active = document.getElementById('fu-active')?.value || '';
+
+    const rows = state.usersCache.filter(u => {
+      if (q && !(u.login_id + ' ' + u.display_name).toLowerCase().includes(q)) return false;
+      if (role && u.role !== role) return false;
+      if (storer && !(u.allowed_storerkeys || []).includes(storer)) return false;
+      if (active !== '' && String(u.is_active) !== active) return false;
+      return true;
+    });
+
+    document.getElementById('users-count').textContent = `총 ${rows.length}명 조회됨`;
+    const tbody = document.getElementById('users-tbody');
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#94a3b8;padding:28px;">표시할 데이터가 없습니다.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="empty-row">조건에 맞는 사용자가 없습니다.</td></tr>';
       return;
     }
-    tbody.innerHTML = rows.map(r =>
-      '<tr>' +
-      '<td>' + r.id + '</td>' +
-      '<td>' + esc(catNames[r.category] || r.category) + '</td>' +
-      '<td>' + esc(r.worker) + '</td>' +
-      '<td><strong>' + esc(r.barcode) + '</strong></td>' +
-      '<td>' + esc(r.sub_info) + '</td>' +
-      '<td>' + r.qty + '</td>' +
-      '<td class="st-' + esc(r.status) + '">' + (r.status === 'PENDING' ? '전산대기' : '완료') + '</td>' +
-      '<td>' + esc(r.created_at) + '</td>' +
-      '<td><button class="btn btn-red" onclick="delRow(' + r.id + ')">삭제</button></td>' +
-      '</tr>'
-    ).join('');
+
+    tbody.innerHTML = rows.map(u => {
+      const roleCls = u.role === 'ADMIN' ? 'badge-admin' : (u.role === 'MANAGER' ? 'badge-manager' : 'badge-worker');
+      const stTags = (u.allowed_storerkeys || []).map(k => {
+        const st = getStorerObj(k);
+        const col = st ? st.badge_color : '#475569';
+        const fac = st ? ' · ' + st.facility : '';
+        return `<span class="storer-tag" style="background:${escHtml(col)};">${escHtml(k + fac)}</span>`;
+      }).join('');
+      const stBadge = u.is_active
+        ? '<span class="badge badge-active">활성</span>'
+        : '<span class="badge badge-inactive">비활성</span>';
+
+      return `<tr>
+        <td><strong>${escHtml(u.login_id)}</strong></td>
+        <td>${escHtml(u.display_name)}</td>
+        <td><span class="badge ${roleCls}">${escHtml(u.role)}</span></td>
+        <td>${stTags || '-'}</td>
+        <td><strong>${escHtml(u.default_storerkey)}</strong></td>
+        <td>${stBadge}</td>
+        <td style="color:var(--text-sub);">${escHtml(formatDateTime(u.last_login_at))}</td>
+        <td>
+          <div style="display:flex;gap:5px;">
+            <button class="btn btn-outline btn-sm" onclick="openUserModal(${u.id})">수정</button>
+            <button class="btn btn-outline btn-sm" onclick="openResetPwModal(${u.id})">PW초기화</button>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
   }
 
-  async function delRow(id) {
-    if (!confirm('ID ' + id + ' 기록을 삭제할까요?')) return;
-    await fetch(SUPABASE_URL + '/rest/v1/work_logs?id=eq.' + id, { method: 'DELETE', headers });
-    fetchAll();
+  function openUserModal(userId) {
+    const isEdit = !!userId;
+    const u = isEdit ? state.usersCache.find(x => x.id === userId) : null;
+
+    document.getElementById('mu-title').textContent = isEdit ? '사용자 정보 및 권한 수정' : '신규 사용자 등록';
+    document.getElementById('mu-id').value = isEdit ? u.id : '';
+    const idEl = document.getElementById('mu-login-id');
+    idEl.value = isEdit ? u.login_id : '';
+    idEl.disabled = isEdit;
+
+    document.getElementById('mu-name').value = isEdit ? u.display_name : '';
+    document.getElementById('mu-role').value = isEdit ? u.role : 'WORKER';
+    document.getElementById('mu-active').checked = isEdit ? !!u.is_active : true;
+
+    const pwGroup = document.getElementById('mu-pw-group');
+    const pwInput = document.getElementById('mu-pw');
+    pwGroup.style.display = isEdit ? 'none' : 'block';
+    pwInput.required = !isEdit;
+    pwInput.value = '';
+
+    // 브랜드 체크박스 렌더링
+    const checkedKeys = isEdit ? (u.allowed_storerkeys || []) : [state.storers[0]?.storerkey || 'HMOMNI'];
+    const box = document.getElementById('mu-storers-box');
+    box.innerHTML = state.storers.map(s => {
+      const checked = checkedKeys.includes(s.storerkey) ? 'checked' : '';
+      return `<label class="chk-item">
+        <input type="checkbox" name="mu-storer-chk" value="${escHtml(s.storerkey)}" ${checked} onchange="syncDefaultStorerDropdown()">
+        <span>${escHtml(s.storerkey)} <small style="color:var(--text-muted);font-weight:500;">(${escHtml(s.facility)})</small></span>
+      </label>`;
+    }).join('');
+
+    syncDefaultStorerDropdown(isEdit ? u.default_storerkey : checkedKeys[0]);
+    openModal('modal-user');
   }
 
-  async function doneAllRdt() {
-    await fetch(SUPABASE_URL + '/rest/v1/work_logs?category=eq.RDT_QUEUE&status=eq.PENDING', {
-      method: 'PATCH',
-      headers,
-      body: JSON.stringify({ status: 'DONE' })
-    });
-    fetchAll();
-  }
-
-  function exportCsv() {
-    const rows = currentCat === 'ALL' ? allRows : allRows.filter(r => r.category === currentCat);
-    const lines = [['ID','카테고리','작업자','바코드','상세','수량','상태','시간'].join(',')];
-    for (const r of rows) {
-      lines.push([r.id, r.category, r.worker, r.barcode, r.sub_info, r.qty, r.status, r.created_at]
-        .map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','));
+  function syncDefaultStorerDropdown(preferred) {
+    const checked = Array.from(document.querySelectorAll('input[name="mu-storer-chk"]:checked')).map(el => el.value);
+    const sel = document.getElementById('mu-default-storer');
+    const prev = preferred || sel.value;
+    if (!checked.length) {
+      sel.innerHTML = '<option value="">브랜드를 1개 이상 선택하세요</option>';
+      return;
     }
-    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'mini_sce_logs.csv';
-    a.click();
+    sel.innerHTML = checked.map(k => {
+      const st = getStorerObj(k);
+      const label = st ? `${k} (${st.facility})` : k;
+      return `<option value="${escHtml(k)}" ${k === prev ? 'selected' : ''}>${escHtml(label)}</option>`;
+    }).join('');
   }
 
-  fetchAll();
-  setInterval(fetchAll, 3000);
+  async function saveUser(e) {
+    e.preventDefault();
+    const id = document.getElementById('mu-id').value;
+    const login_id = document.getElementById('mu-login-id').value.trim();
+    const display_name = document.getElementById('mu-name').value.trim();
+    const role = document.getElementById('mu-role').value;
+    const is_active = document.getElementById('mu-active').checked;
+    const allowed_storerkeys = Array.from(document.querySelectorAll('input[name="mu-storer-chk"]:checked')).map(el => el.value);
+    const default_storerkey = document.getElementById('mu-default-storer').value;
+
+    if (!allowed_storerkeys.length) {
+      showToast('허용 브랜드를 최소 1개 이상 선택하세요.', 'err');
+      return;
+    }
+    if (id && Number(id) === state.user.id && !is_active) {
+      showToast('현재 로그인한 본인 계정은 비활성화할 수 없습니다.', 'err');
+      return;
+    }
+
+    try {
+      if (id) {
+        await window.sceFetch('app_users?id=eq.' + id, {
+          method: 'PATCH',
+          body: JSON.stringify({ display_name, role, allowed_storerkeys, default_storerkey, is_active })
+        });
+        showToast('사용자 정보가 수정되었습니다.');
+        if (Number(id) === state.user.id) {
+          await hydrateSession(state.user.login_id, state.activeStorer);
+        }
+      } else {
+        const pw = document.getElementById('mu-pw').value;
+        if (!pw) { showToast('초기 비밀번호를 입력하세요.', 'err'); return; }
+        await window.sceFetch('app_users', {
+          method: 'POST',
+          headers: { 'Prefer': 'return=representation' },
+          body: JSON.stringify({
+            login_id,
+            password_hash: window.sceSha256(pw),
+            display_name,
+            role,
+            allowed_storerkeys,
+            default_storerkey,
+            is_active
+          })
+        });
+        showToast('신규 사용자가 등록되었습니다.');
+      }
+      closeModal('modal-user');
+      await loadUsersAndRender();
+    } catch (err) {
+      showToast('저장 실패: ' + err.message, 'err');
+    }
+  }
+
+  function openResetPwModal(userId) {
+    const u = state.usersCache.find(x => x.id === userId);
+    if (!u) return;
+    document.getElementById('rp-user-id').value = u.id;
+    document.getElementById('rp-user-label').textContent = `${u.display_name} (${u.login_id})`;
+    document.getElementById('rp-new-pw').value = '';
+    openModal('modal-reset-pw');
+  }
+
+  async function submitResetPw(e) {
+    e.preventDefault();
+    const id = document.getElementById('rp-user-id').value;
+    const pw = document.getElementById('rp-new-pw').value;
+    if (!pw) return;
+    try {
+      await window.sceFetch('app_users?id=eq.' + id, {
+        method: 'PATCH',
+        body: JSON.stringify({ password_hash: window.sceSha256(pw) })
+      });
+      closeModal('modal-reset-pw');
+      showToast('비밀번호가 초기화되었습니다.');
+    } catch (err) {
+      showToast('초기화 실패: ' + err.message, 'err');
+    }
+  }
+
+  // ================= SETTINGS: 브랜드(StorerKey) & 센터 관리 =================
+  async function renderStorersPage() {
+    if (state.user.role !== 'ADMIN') { navigate('HOME'); return; }
+
+    document.getElementById('workspace').innerHTML = `
+      <div class="breadcrumb">
+        <span>Home</span><span class="sep">&gt;</span><span>Settings</span><span class="sep">&gt;</span><strong>브랜드(StorerKey) / 센터 관리</strong>
+      </div>
+      <div class="page-header">
+        <div class="page-title-row">
+          <h2 class="page-title">StorerKey &amp; Facility Master</h2>
+          <button class="btn btn-primary" onclick="openStorerModal()">+ 신규 브랜드 등록</button>
+        </div>
+      </div>
+
+      <div class="search-panel" id="sp-storers">
+        <div class="search-panel-hd" onclick="document.getElementById('sp-storers').classList.toggle('collapsed')">
+          <span>StorerKey Search</span>
+          <span>▾</span>
+        </div>
+        <div class="search-panel-body">
+          <div class="filter-grid" style="max-width:520px;">
+            <div class="filter-field">
+              <label>StorerKey / Facility / 브랜드명</label>
+              <input type="text" id="fs-q" placeholder="예: HMOMNI, VFKR, KRHMO" oninput="renderStorersTable()">
+            </div>
+            <div class="filter-field">
+              <label>상태</label>
+              <select id="fs-active" onchange="renderStorersTable()">
+                <option value="">전체</option>
+                <option value="true">사용 중</option>
+                <option value="false">중지됨</option>
+              </select>
+            </div>
+          </div>
+          <div class="search-actions">
+            <button class="btn btn-primary" onclick="reloadStorers()">Search</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-toolbar">
+          <span id="storers-count">조회 중...</span>
+          <button class="btn btn-outline btn-sm" onclick="reloadStorers()">새로고침</button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>StorerKey</th>
+                <th>Facility (센터)</th>
+                <th>브랜드명</th>
+                <th>구분 색상</th>
+                <th>설명 / 비고</th>
+                <th>상태</th>
+                <th style="width:110px;">관리</th>
+              </tr>
+            </thead>
+            <tbody id="storers-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    await reloadStorers();
+  }
+
+  async function reloadStorers() {
+    try {
+      state.storers = await window.sceFetch('storer_masters?order=storerkey.asc');
+      const allowedKeys = Array.isArray(state.user.allowed_storerkeys) ? state.user.allowed_storerkeys : [];
+      state.allowedStorers = state.storers.filter(s => s.is_active && allowedKeys.includes(s.storerkey));
+      renderTopbar();
+      renderStorersTable();
+    } catch (err) {
+      showToast('브랜드 조회 실패: ' + err.message, 'err');
+    }
+  }
+
+  function renderStorersTable() {
+    const q = (document.getElementById('fs-q')?.value || '').trim().toLowerCase();
+    const active = document.getElementById('fs-active')?.value || '';
+    const rows = state.storers.filter(s => {
+      if (q && !(s.storerkey + ' ' + s.facility + ' ' + s.storer_name + ' ' + (s.description || '')).toLowerCase().includes(q)) return false;
+      if (active !== '' && String(s.is_active) !== active) return false;
+      return true;
+    });
+
+    document.getElementById('storers-count').textContent = `총 ${rows.length}개 브랜드`;
+    const tbody = document.getElementById('storers-tbody');
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="empty-row">등록된 브랜드가 없습니다.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows.map(s => `
+      <tr>
+        <td><span class="storer-tag" style="background:${escHtml(s.badge_color || '#00243D')};">${escHtml(s.storerkey)}</span></td>
+        <td><strong>${escHtml(s.facility)}</strong></td>
+        <td>${escHtml(s.storer_name)}</td>
+        <td><span class="color-swatch" style="background:${escHtml(s.badge_color || '#00243D')};"></span><code>${escHtml(s.badge_color || '#00243D')}</code></td>
+        <td style="color:var(--text-sub);">${escHtml(s.description || '-')}</td>
+        <td>${s.is_active ? '<span class="badge badge-active">사용 중</span>' : '<span class="badge badge-inactive">중지됨</span>'}</td>
+        <td><button class="btn btn-outline btn-sm" onclick="openStorerModal('${escHtml(s.storerkey)}')">수정</button></td>
+      </tr>
+    `).join('');
+  }
+
+  function openStorerModal(storerkey) {
+    const isEdit = !!storerkey;
+    const s = isEdit ? getStorerObj(storerkey) : null;
+    document.getElementById('ms-title').textContent = isEdit ? '브랜드(StorerKey) 수정' : '신규 브랜드(StorerKey) 등록';
+    document.getElementById('ms-mode').value = isEdit ? 'edit' : 'create';
+    const keyEl = document.getElementById('ms-storerkey');
+    keyEl.value = isEdit ? s.storerkey : '';
+    keyEl.disabled = isEdit;
+    document.getElementById('ms-facility').value = isEdit ? s.facility : '';
+    document.getElementById('ms-name').value = isEdit ? s.storer_name : '';
+    const col = isEdit ? (s.badge_color || '#00243D') : '#00243D';
+    document.getElementById('ms-color').value = col;
+    document.getElementById('ms-color-hex').value = col;
+    document.getElementById('ms-desc').value = isEdit ? (s.description || '') : '';
+    document.getElementById('ms-active').checked = isEdit ? !!s.is_active : true;
+    openModal('modal-storer');
+  }
+
+  async function saveStorer(e) {
+    e.preventDefault();
+    const mode = document.getElementById('ms-mode').value;
+    const storerkey = document.getElementById('ms-storerkey').value.trim().toUpperCase();
+    const facility = document.getElementById('ms-facility').value.trim().toUpperCase();
+    const storer_name = document.getElementById('ms-name').value.trim();
+    const badge_color = document.getElementById('ms-color-hex').value.trim() || '#00243D';
+    const description = document.getElementById('ms-desc').value.trim();
+    const is_active = document.getElementById('ms-active').checked;
+
+    try {
+      if (mode === 'edit') {
+        await window.sceFetch('storer_masters?storerkey=eq.' + encodeURIComponent(storerkey), {
+          method: 'PATCH',
+          body: JSON.stringify({ facility, storer_name, badge_color, description, is_active })
+        });
+        showToast(storerkey + ' 정보가 수정되었습니다.');
+      } else {
+        await window.sceFetch('storer_masters', {
+          method: 'POST',
+          body: JSON.stringify({ storerkey, facility, storer_name, badge_color, description, is_active })
+        });
+        showToast(storerkey + ' 브랜드가 추가되었습니다. 사용자 권한 관리에서 계정에 배정해 주세요.');
+      }
+      closeModal('modal-storer');
+      await reloadStorers();
+    } catch (err) {
+      showToast('저장 실패: ' + err.message, 'err');
+    }
+  }
+
+  // ================= 내 정보 & 비밀번호 변경 =================
+  function openMyProfileModal() {
+    const u = state.user;
+    document.getElementById('mp-info').innerHTML =
+      `<strong>${escHtml(u.display_name)}</strong> (${escHtml(u.login_id)})<br>` +
+      `권한: <strong>${escHtml(u.role)}</strong> / 허용 브랜드: <strong>${escHtml((u.allowed_storerkeys || []).join(', '))}</strong>`;
+    document.getElementById('mp-cur-pw').value = '';
+    document.getElementById('mp-new-pw').value = '';
+    document.getElementById('mp-new-pw2').value = '';
+    openModal('modal-my-profile');
+  }
+
+  async function changeOwnPassword(e) {
+    e.preventDefault();
+    const cur = document.getElementById('mp-cur-pw').value;
+    const p1 = document.getElementById('mp-new-pw').value;
+    const p2 = document.getElementById('mp-new-pw2').value;
+    if (window.sceSha256(cur) !== state.user.password_hash) {
+      showToast('현재 비밀번호가 일치하지 않습니다.', 'err');
+      return;
+    }
+    if (p1 !== p2) {
+      showToast('새 비밀번호 확인이 일치하지 않습니다.', 'err');
+      return;
+    }
+    try {
+      const newHash = window.sceSha256(p1);
+      await window.sceFetch('app_users?id=eq.' + state.user.id, {
+        method: 'PATCH',
+        body: JSON.stringify({ password_hash: newHash })
+      });
+      state.user.password_hash = newHash;
+      closeModal('modal-my-profile');
+      showToast('비밀번호가 변경되었습니다.');
+    } catch (err) {
+      showToast('변경 실패: ' + err.message, 'err');
+    }
+  }
+
+  boot();
 </script>
 </body>
 </html>

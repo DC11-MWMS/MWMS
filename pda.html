@@ -3,148 +3,443 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Mini SCE - PDA 스캔</title>
+<title>Maersk Mini SCE - PDA</title>
+<link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+<script src="./config.js"></script>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', sans-serif; }
-  body { background: #1e293b; display: flex; justify-content: center; min-height: 100vh; padding: 12px; }
-  .pda { width: 100%; max-width: 400px; background: #f8fafc; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
-  .hdr { background: #0f172a; color: #fff; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; }
-  .hdr strong { color: #38bdf8; font-size: 16px; }
-  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: #e2e8f0; }
-  .tab { border: none; padding: 12px 4px; font-size: 13px; font-weight: 700; color: #475569; background: transparent; cursor: pointer; border-bottom: 3px solid transparent; }
-  .tab.active { background: #fff; color: #0284c7; border-bottom-color: #0284c7; }
-  .body { padding: 16px; flex: 1; }
-  .field { margin-bottom: 12px; }
-  .field label { display: block; font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 4px; }
-  .field input { width: 100%; padding: 12px; font-size: 16px; border: 2px solid #cbd5e1; border-radius: 8px; }
-  .row { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
-  .submit-btn { width: 100%; padding: 14px; background: #0284c7; color: #fff; border: none; border-radius: 8px; font-size: 16px; font-weight: 700; cursor: pointer; }
-  .toast { margin-top: 10px; padding: 10px; border-radius: 8px; font-size: 13px; font-weight: 700; text-align: center; display: none; }
-  .toast.ok { display: block; background: #dcfce7; color: #166534; }
-  .toast.err { display: block; background: #fee2e2; color: #991b1b; }
-  .recent { margin-top: 16px; }
-  .recent h4 { font-size: 12px; color: #64748b; margin-bottom: 6px; }
-  .recent-item { background: #fff; border: 1px solid #e2e8f0; padding: 8px 10px; border-radius: 6px; margin-bottom: 6px; font-size: 12px; display: flex; justify-content: space-between; }
+  :root {
+    --ms-navy: #00243D;
+    --ms-topbar: #3196C4;
+    --ms-blue: #42B0D5;
+    --bg: #F1F5F9;
+    --card: #FFFFFF;
+    --border: #CBD5E1;
+    --text: #0F172A;
+    --sub: #475569;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Pretendard', 'Malgun Gothic', sans-serif; -webkit-tap-highlight-color: transparent; }
+  body { background: #0B1926; min-height: 100vh; display: flex; justify-content: center; }
+
+  .device {
+    width: 100%;
+    max-width: 480px;
+    min-height: 100vh;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Login View */
+  #pda-login {
+    flex: 1;
+    background: linear-gradient(160deg, #001A2C 0%, #00243D 65%, #1A6285 100%);
+    padding: 28px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .pda-login-card {
+    background: #fff;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.35);
+  }
+  .pda-login-hd {
+    background: var(--ms-navy);
+    color: #fff;
+    padding: 20px;
+    border-bottom: 4px solid var(--ms-blue);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .pda-login-hd h1 { font-size: 18px; font-weight: 700; }
+  .pda-login-hd p { font-size: 11.5px; color: #9EC4DB; margin-top: 2px; }
+  .pda-login-bd { padding: 20px; }
+  .fld { margin-bottom: 14px; }
+  .fld label { display: block; font-size: 12.5px; font-weight: 700; color: var(--sub); margin-bottom: 5px; }
+  .fld input {
+    width: 100%;
+    height: 46px;
+    padding: 0 12px;
+    font-size: 16px;
+    border: 2px solid var(--border);
+    border-radius: 8px;
+  }
+  .fld input:focus { outline: none; border-color: var(--ms-topbar); }
+  .btn-big {
+    width: 100%;
+    height: 48px;
+    background: var(--ms-topbar);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .btn-big:active { transform: scale(0.99); background: #2680AA; }
+  .pda-err {
+    margin-top: 12px;
+    padding: 10px;
+    border-radius: 6px;
+    background: #FEE2E2;
+    color: #991B1B;
+    font-size: 12.5px;
+    font-weight: 600;
+    display: none;
+  }
+  .pda-err.show { display: block; }
+
+  /* Main PDA App */
+  #pda-app { display: none; flex: 1; flex-direction: column; }
+  .pda-hdr {
+    background: var(--ms-navy);
+    color: #fff;
+    padding: 12px 14px;
+    border-bottom: 3px solid var(--ms-blue);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .pda-brand-title { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+  .pda-subbar {
+    background: var(--ms-topbar);
+    color: #fff;
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .pda-storer-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(0, 36, 61, 0.4);
+    padding: 4px 10px;
+    border-radius: 5px;
+    border: 1px solid rgba(255,255,255,0.3);
+  }
+  .pda-storer-sel {
+    background: var(--ms-navy);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.4);
+    border-radius: 5px;
+    padding: 5px 8px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .pda-logout {
+    background: rgba(255,255,255,0.14);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.28);
+    border-radius: 5px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .pda-body { padding: 14px; flex: 1; }
+  .info-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .info-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    border-bottom: 1px solid #F1F5F9;
+    font-size: 13px;
+  }
+  .info-row:last-child { border-bottom: none; }
+  .info-row .k { color: var(--sub); font-weight: 600; }
+  .info-row .v { font-weight: 700; color: var(--ms-navy); }
+
+  .sec-title { font-size: 12px; font-weight: 700; color: var(--sub); margin: 4px 0 8px 2px; text-transform: uppercase; letter-spacing: 0.4px; }
+  .menu-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .menu-tile {
+    background: #fff;
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    text-align: left;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+  }
+  .menu-tile.disabled { opacity: 0.65; cursor: default; border-style: dashed; }
+  .menu-tile strong { display: block; font-size: 15px; color: var(--ms-navy); margin-bottom: 3px; }
+  .menu-tile span { font-size: 12px; color: var(--sub); }
+  .tile-tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 4px; background: #E0F2FE; color: #0369A1; }
+
+  .ping-btn {
+    margin-top: 12px;
+    width: 100%;
+    height: 42px;
+    background: var(--ms-navy);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .ping-res {
+    margin-top: 8px;
+    padding: 9px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-align: center;
+    display: none;
+  }
+  .ping-res.ok { display: block; background: #DCFCE7; color: #166534; }
+  .ping-res.err { display: block; background: #FEE2E2; color: #991B1B; }
 </style>
 </head>
 <body>
-  <div class="pda">
-    <div class="hdr">
-      <strong>PDA 작업 단말</strong>
-      <label style="font-size:12px;"><input type="checkbox" id="tts-on" checked> 음성안내</label>
-    </div>
-    <div class="tabs">
-      <button class="tab active" onclick="setMode('ATTENDANCE', this)">작업자 타각</button>
-      <button class="tab" onclick="setMode('PTL_PICK', this)">PTL/피킹</button>
-      <button class="tab" onclick="setMode('RDT_QUEUE', this)">RDT 전산요청</button>
-    </div>
-    <div class="body">
-      <div class="field"><label>작업자 이름 / 사번</label><input type="text" id="worker" value="홍길동"></div>
-      <div class="row">
-        <div class="field"><label id="sub-label">투입 공정</label><input type="text" id="sub-info" value="PTL 분류"></div>
-        <div class="field"><label>수량</label><input type="number" id="qty" value="1" min="1"></div>
+<div class="device">
+
+  <!-- PDA LOGIN -->
+  <div id="pda-login">
+    <div class="pda-login-card">
+      <div class="pda-login-hd">
+        <svg width="28" height="28" viewBox="0 0 36 36" fill="none">
+          <rect width="36" height="36" rx="5" fill="#42B0D5"/>
+          <path d="M18 5L20.3 13.4L28.4 10.2L22.6 16.9L30.5 21.3L21.7 21.8L23.5 30.3L18 23.6L12.5 30.3L14.3 21.8L5.5 21.3L13.4 16.9L7.6 10.2L15.7 13.4L18 5Z" fill="#FFFFFF"/>
+        </svg>
+        <div>
+          <h1>MAERSK Mini SCE PDA</h1>
+          <p>DC11-1 작업자 단말 로그인</p>
+        </div>
       </div>
-      <div class="field"><label id="bc-label">사번 바코드 스캔</label><input type="text" id="barcode" placeholder="스캔 후 Enter" autofocus></div>
-      <button class="submit-btn" onclick="submitScan()">스캔 등록</button>
-      <div id="toast" class="toast"></div>
-      <div class="recent"><h4>최근 스캔 내역</h4><div id="recent-list"></div></div>
+      <div class="pda-login-bd">
+        <form onsubmit="pdaLogin(event)">
+          <div class="fld">
+            <label>아이디 / 사번</label>
+            <input type="text" id="pl-id" placeholder="ID 입력 또는 사번 스캔" autocomplete="username" required autofocus>
+          </div>
+          <div class="fld">
+            <label>비밀번호</label>
+            <input type="password" id="pl-pw" placeholder="비밀번호 입력" autocomplete="current-password" required>
+          </div>
+          <div style="margin-bottom:14px;font-size:13px;color:var(--sub);">
+            <label style="display:flex;align-items:center;gap:7px;">
+              <input type="checkbox" id="pl-rem" checked style="width:16px;height:16px;"> 이 단말에서 로그인 유지
+            </label>
+          </div>
+          <button type="submit" id="pl-btn" class="btn-big">PDA 로그인</button>
+          <div id="pl-err" class="pda-err"></div>
+        </form>
+      </div>
     </div>
   </div>
 
+  <!-- PDA MAIN -->
+  <div id="pda-app">
+    <div class="pda-hdr">
+      <div class="pda-brand-title">
+        <svg width="20" height="20" viewBox="0 0 36 36" fill="none">
+          <rect width="36" height="36" rx="4" fill="#42B0D5"/>
+          <path d="M18 5L20.3 13.4L28.4 10.2L22.6 16.9L30.5 21.3L21.7 21.8L23.5 30.3L18 23.6L12.5 30.3L14.3 21.8L5.5 21.3L13.4 16.9L7.6 10.2L15.7 13.4L18 5Z" fill="#FFFFFF"/>
+        </svg>
+        <span>Mini SCE PDA</span>
+      </div>
+      <button class="pda-logout" onclick="pdaLogout()">로그아웃</button>
+    </div>
+
+    <div class="pda-subbar">
+      <div id="pda-storer-slot"></div>
+      <span id="pda-user-label">-</span>
+    </div>
+
+    <div class="pda-body">
+      <div class="info-card">
+        <div class="info-row"><span class="k">작업자</span><span class="v" id="pi-user">-</span></div>
+        <div class="info-row"><span class="k">StorerKey / Facility</span><span class="v" id="pi-storer">-</span></div>
+        <div class="info-row"><span class="k">권한 등급</span><span class="v" id="pi-role">-</span></div>
+        <button class="ping-btn" onclick="testDbPing()">DB 실시간 연결 상태 확인</button>
+        <div id="ping-res" class="ping-res"></div>
+      </div>
+
+      <div class="sec-title">PDA 작업 메뉴 (StorerKey 자동 분기)</div>
+      <div class="menu-grid" id="pda-menu-grid"></div>
+    </div>
+  </div>
+
+</div>
+
 <script>
-  const SUPABASE_URL = 'https://wbfcyjnibglmmotuwnso.supabase.co';
-  const SUPABASE_ANON_KEY = 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR';
+  // 추후 오토핫키 PDA 모듈을 하나씩 이식할 때 여기에 등록합니다.
+  const PDA_MODULES = [
+    { id: 'PDA_SLOT_1', title: 'Manual PTL / Picking (이식 대기)', desc: '오토핫키 로직 이식 시 자동 활성화됩니다.', storers: ['HMOMNI'], disabled: true },
+    { id: 'PDA_SLOT_2', title: 'VFKR 매뉴얼 작업 (이식 대기)', desc: 'VFKR 전용 작업 모듈 추가 예정', storers: ['VFKR'], disabled: true },
+    { id: 'PDA_SLOT_3', title: '공용 작업자 타각 (이식 대기)', desc: '전체 브랜드 공용 모듈 추가 예정', storers: ['ALL'], disabled: true }
+  ];
 
-  // pda.html용
-const headers = {
-  'apikey': SUPABASE_ANON_KEY,
-  'Content-Type': 'application/json',
-  'Prefer': 'return=representation'
-};
-if (!SUPABASE_ANON_KEY.startsWith('sb_')) {
-  headers['Authorization'] = 'Bearer ' + SUPABASE_ANON_KEY;
-}
+  const pState = { user: null, storers: [], allowedStorers: [], activeStorer: '' };
 
-  let mode = 'ATTENDANCE';
-  const cfg = {
-    ATTENDANCE: { subLabel: '투입 공정', subDefault: 'PTL 분류', bcLabel: '사번 바코드 스캔' },
-    PTL_PICK:   { subLabel: '존 / 로케이션', subDefault: 'ZONE-1', bcLabel: '상품(SKU) 바코드 스캔' },
-    RDT_QUEUE:  { subLabel: 'RDT 메뉴/대상', subDefault: 'OSO 피킹전산', bcLabel: '전산 처리할 오더/바코드' }
-  };
-
-  function nowStr() {
-    const d = new Date(), p = n => String(n).padStart(2, '0');
-    return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  async function bootPda() {
+    if (!window.isSceConfigured()) {
+      showPdaErr('config.js에 SUPABASE_ANON_KEY를 먼저 입력해 주세요.');
+      return;
+    }
+    const saved = window.loadSceSession();
+    if (saved && saved.login_id) {
+      try {
+        await hydratePda(saved.login_id, saved.activeStorer);
+        return;
+      } catch (e) {
+        window.clearSceSession();
+      }
+    }
+    showPdaLogin();
   }
 
-  function speak(txt) {
-    if (!document.getElementById('tts-on').checked || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(txt);
-    u.lang = 'ko-KR'; u.rate = 1.2;
-    window.speechSynthesis.speak(u);
+  function showPdaLogin() {
+    document.getElementById('pda-login').style.display = 'flex';
+    document.getElementById('pda-app').style.display = 'none';
   }
 
-  function setMode(m, btn) {
-    mode = m;
-    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById('sub-label').textContent = cfg[m].subLabel;
-    document.getElementById('sub-info').value = cfg[m].subDefault;
-    document.getElementById('bc-label').textContent = cfg[m].bcLabel;
-    document.getElementById('barcode').focus();
-    loadRecent();
+  function showPdaErr(msg) {
+    const el = document.getElementById('pl-err');
+    el.textContent = msg;
+    el.classList.add('show');
   }
 
-  async function submitScan() {
-    const worker = document.getElementById('worker').value.trim();
-    const barcode = document.getElementById('barcode').value.trim();
-    const subInfo = document.getElementById('sub-info').value.trim();
-    const qty = parseInt(document.getElementById('qty').value, 10) || 1;
-    const toast = document.getElementById('toast');
-    if (!worker || !barcode) return;
+  async function pdaLogin(e) {
+    e.preventDefault();
+    const id = document.getElementById('pl-id').value.trim();
+    const pw = document.getElementById('pl-pw').value;
+    const rem = document.getElementById('pl-rem').checked;
+    const btn = document.getElementById('pl-btn');
+    btn.disabled = true;
+    btn.textContent = '로그인 중...';
+    document.getElementById('pl-err').classList.remove('show');
 
-    const res = await fetch(SUPABASE_URL + '/rest/v1/work_logs', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        category: mode, worker, barcode, sub_info: subInfo, qty,
-        status: mode === 'RDT_QUEUE' ? 'PENDING' : 'DONE',
-        created_at: nowStr()
-      })
-    });
+    try {
+      const rows = await window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(id) + '&limit=1');
+      if (!rows || !rows.length) throw new Error('등록되지 않은 아이디입니다.');
+      const u = rows[0];
+      if (!u.is_active) throw new Error('비활성화된 계정입니다.');
+      if (u.password_hash !== window.sceSha256(pw)) throw new Error('비밀번호가 일치하지 않습니다.');
 
-    if (res.ok) {
-      speak(subInfo + ' 등록 완료');
-      toast.className = 'toast ok';
-      toast.textContent = '저장 완료: ' + barcode;
-      document.getElementById('barcode').value = '';
-      document.getElementById('barcode').focus();
-      loadRecent();
-    } else {
-      toast.className = 'toast err';
-      toast.textContent = '저장 오류 (' + res.status + ')';
+      await window.sceFetch('app_users?id=eq.' + u.id, {
+        method: 'PATCH',
+        body: JSON.stringify({ last_login_at: new Date().toISOString() })
+      }).catch(() => {});
+
+      await hydratePda(u.login_id, null, rem);
+      document.getElementById('pl-pw').value = '';
+    } catch (err) {
+      showPdaErr(err.message || '로그인 오류');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'PDA 로그인';
     }
   }
 
-  async function loadRecent() {
-    const res = await fetch(SUPABASE_URL + '/rest/v1/work_logs?category=eq.' + mode + '&order=id.desc&limit=5', { headers });
-    if (!res.ok) return;
-    const rows = await res.json();
-    document.getElementById('recent-list').innerHTML = rows.map(r =>
-      '<div class="recent-item"><span><strong>' + esc(r.barcode) + '</strong> (' + esc(r.sub_info) + ')</span><span>' + esc(r.created_at.slice(11)) + '</span></div>'
-    ).join('');
+  async function hydratePda(loginId, preferredStorer, rememberFlag) {
+    const [users, storers] = await Promise.all([
+      window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1'),
+      window.sceFetch('storer_masters?is_active=eq.true&order=storerkey.asc')
+    ]);
+    if (!users || !users.length || !users[0].is_active) throw new Error('계정 오류');
+
+    pState.user = users[0];
+    pState.storers = storers || [];
+    const allowedKeys = Array.isArray(pState.user.allowed_storerkeys) ? pState.user.allowed_storerkeys : [];
+    pState.allowedStorers = pState.storers.filter(s => allowedKeys.includes(s.storerkey));
+    if (!pState.allowedStorers.length && pState.user.role === 'ADMIN') {
+      pState.allowedStorers = pState.storers;
+    }
+
+    const codes = pState.allowedStorers.map(s => s.storerkey);
+    if (preferredStorer && codes.includes(preferredStorer)) {
+      pState.activeStorer = preferredStorer;
+    } else if (codes.includes(pState.user.default_storerkey)) {
+      pState.activeStorer = pState.user.default_storerkey;
+    } else {
+      pState.activeStorer = codes[0] || '';
+    }
+
+    const keepPersistent = rememberFlag !== undefined ? rememberFlag : !!localStorage.getItem(window.SCE_SESSION_KEY);
+    window.saveSceSession({ login_id: pState.user.login_id, activeStorer: pState.activeStorer }, keepPersistent);
+
+    document.getElementById('pda-login').style.display = 'none';
+    document.getElementById('pda-app').style.display = 'flex';
+    renderPdaShell();
   }
 
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  function renderPdaShell() {
+    const u = pState.user;
+    const st = pState.allowedStorers.find(s => s.storerkey === pState.activeStorer);
+
+    document.getElementById('pda-user-label').textContent = u.display_name;
+    document.getElementById('pi-user').textContent = `${u.display_name} (${u.login_id})`;
+    document.getElementById('pi-storer').textContent = st ? `${st.storerkey} · ${st.facility} (${st.storer_name})` : '-';
+    document.getElementById('pi-role').textContent = u.role;
+
+    const slot = document.getElementById('pda-storer-slot');
+    if (pState.allowedStorers.length <= 1) {
+      slot.innerHTML = st
+        ? `<span class="pda-storer-badge">${escHtml(st.storerkey)} · ${escHtml(st.facility)}</span>`
+        : '<span class="pda-storer-badge">권한 없음</span>';
+    } else {
+      slot.innerHTML = '<select class="pda-storer-sel" onchange="switchPdaStorer(this.value)">' +
+        pState.allowedStorers.map(s =>
+          `<option value="${escHtml(s.storerkey)}" ${s.storerkey === pState.activeStorer ? 'selected' : ''}>${escHtml(s.storerkey + ' · ' + s.facility)}</option>`
+        ).join('') + '</select>';
+    }
+
+    const visible = PDA_MODULES.filter(m => m.storers.includes('ALL') || m.storers.includes(pState.activeStorer));
+    document.getElementById('pda-menu-grid').innerHTML = visible.map(m => `
+      <button class="menu-tile ${m.disabled ? 'disabled' : ''}" ${m.disabled ? 'disabled' : ''}>
+        <div>
+          <strong>${escHtml(m.title)}</strong>
+          <span>${escHtml(m.desc)}</span>
+        </div>
+        <span class="tile-tag">${escHtml(m.storers.join('/'))}</span>
+      </button>
+    `).join('');
   }
 
-  document.getElementById('barcode').addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); submitScan(); }
-  });
+  function switchPdaStorer(key) {
+    pState.activeStorer = key;
+    const keepPersistent = !!localStorage.getItem(window.SCE_SESSION_KEY);
+    window.saveSceSession({ login_id: pState.user.login_id, activeStorer: key }, keepPersistent);
+    renderPdaShell();
+  }
 
-  loadRecent();
+  async function testDbPing() {
+    const el = document.getElementById('ping-res');
+    const t0 = performance.now();
+    try {
+      await window.sceFetch('storer_masters?select=storerkey&limit=1');
+      const ms = Math.round(performance.now() - t0);
+      el.className = 'ping-res ok';
+      el.textContent = `정상 연결됨 (${ms}ms) · Storer: ${pState.activeStorer}`;
+    } catch (err) {
+      el.className = 'ping-res err';
+      el.textContent = '연결 오류: ' + err.message;
+    }
+  }
+
+  function pdaLogout() {
+    window.clearSceSession();
+    showPdaLogin();
+  }
+
+  bootPda();
 </script>
 </body>
 </html>
