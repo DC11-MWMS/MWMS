@@ -38,10 +38,19 @@
       background: #000; border: 2px solid var(--border); border-radius: 8px; overflow: hidden;
     }
     .term-bar {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: var(--navy); padding: 8px 12px; border-bottom: 2px solid var(--blue);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      background: var(--navy); padding: 8px 10px; border-bottom: 2px solid var(--blue);
     }
-    .term-bar-left { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13.5px; }
+    .term-bar-left { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13px; }
+    .term-conn-bar {
+      display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+      background: #0B192C; border-bottom: 1px solid var(--border); font-size: 12px;
+    }
+    .term-conn-bar input {
+      height: 28px; padding: 0 8px; border-radius: 4px; border: 1px solid #475569;
+      background: #0F172A; color: #fff; font-size: 12px; font-weight: 700; outline: none;
+    }
+    .term-conn-bar input:focus { border-color: #38BDF8; }
     .pill {
       display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px;
       border-radius: 99px; font-size: 11.5px; font-weight: 700;
@@ -74,12 +83,12 @@
     .form-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
     .form-row:last-child { margin-bottom: 0; }
     .form-row label { font-size: 12px; font-weight: 700; color: var(--sub); min-width: 78px; }
-    input[type="text"], input[type="number"], select {
+    .ctrl-col input[type="text"], .ctrl-col input[type="number"], .ctrl-col select {
       flex: 1; height: 34px; padding: 0 10px; border-radius: 5px;
       border: 1.5px solid #475569; background: #0F172A; color: #fff;
       font-size: 13px; font-weight: 700; outline: none;
     }
-    input:focus, select:focus { border-color: #38BDF8; }
+    .ctrl-col input:focus, .ctrl-col select:focus { border-color: #38BDF8; }
     input:disabled, select:disabled { opacity: 0.55; }
 
     .btn {
@@ -108,21 +117,19 @@
     .prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #10B981, #38BDF8); transition: width 0.2s; }
 
     .alert-box {
-      display: none; padding: 10px 12px; border-radius: 6px; margin-bottom: 8px;
+      display: none; padding: 10px 12px; border-radius: 6px;
       font-size: 12.5px; line-height: 1.5;
     }
+    .alert-box.show { display: block; }
     .alert-box.short {
-      display: block; background: #451A03; border: 2px solid #F59E0B; color: #FEF3C7;
+      background: #451A03; border: 2px solid #F59E0B; color: #FEF3C7;
     }
     .alert-box.tote {
-      display: block; background: #1E3A8A; border: 2px solid #60A5FA; color: #DBEAFE;
-    }
-    .alert-box.err {
-      display: block; background: #450A0A; border: 2px solid #EF4444; color: #FECACA;
+      background: #1E3A8A; border: 2px solid #60A5FA; color: #DBEAFE;
     }
 
     .log-box {
-      height: 155px; overflow-y: auto; background: #0B1120; border: 1px solid var(--border);
+      height: 170px; overflow-y: auto; background: #0B1120; border: 1px solid var(--border);
       border-radius: 5px; padding: 7px 9px; font-family: Consolas, monospace; font-size: 11.5px;
       line-height: 1.45; color: #CBD5E1;
     }
@@ -155,8 +162,14 @@
         </div>
         <div style="display:flex;gap:6px;">
           <button class="btn btn-slate btn-sm" onclick="sendEscTwice()">ESC × 2</button>
-          <button class="btn btn-blue btn-sm" onclick="connectRdt()">🔌 RDT 재연결</button>
+          <button class="btn btn-blue btn-sm" onclick="connectRdt()">🔌 RDT 연결</button>
         </div>
+      </div>
+      <div class="term-conn-bar">
+        <span style="color:#94A3B8;font-weight:700;">RDT 서버:</span>
+        <input type="text" id="inp-rdt-host" placeholder="Host IP/도메인 (예: 10.x.x.x)" style="flex:1.4;" onkeydown="if(event.key==='Enter') connectRdt()">
+        <span style="color:#94A3B8;font-weight:700;">Port:</span>
+        <input type="text" id="inp-rdt-port" placeholder="예: 23" style="width:72px;text-align:center;" onkeydown="if(event.key==='Enter') connectRdt()">
       </div>
       <div id="terminal-wrap"></div>
     </div>
@@ -210,7 +223,7 @@
         </div>
       </div>
 
-      <!-- 3. 인터랙션 알림 (쇼트픽 / 다음 토트 스캔) -->
+      <!-- 3. 인터랙션 알림 (쇼트픽 / 다음 토트 스캔 — 평상시 숨김) -->
       <div id="short-alert" class="alert-box short">
         <div style="font-weight:800;margin-bottom:4px;">⚠️ 쇼트픽(S) 품목 감지 — 자율주행 일시정지</div>
         <div id="short-alert-msg"></div>
@@ -236,7 +249,7 @@
           <span id="ui-prog-txt" style="color:#E2E8F0;">0 / 0 (0%)</span>
         </div>
         <div class="prog-bar"><div id="ui-prog-fill" class="prog-fill"></div></div>
-        <div id="ui-step-txt" style="font-size:12px;color:#93C5FD;margin-bottom:6px;">대기 중 — 매장 라벨을 스캔해 주세요.</div>
+        <div id="ui-step-txt" style="font-size:12px;color:#93C5FD;margin-bottom:6px;">대기 중 — RDT 연결 후 매장 라벨을 스캔해 주세요.</div>
         <div id="log-box" class="log-box"></div>
       </div>
 
@@ -258,7 +271,8 @@
   </div>
 
   <script>
-    const WS_URL = 'ws://127.0.0.1:8765';
+    const WS_BASE = 'ws://127.0.0.1:8765';
+    const CONN_STORAGE_KEY = 'DC11_OSO_RDT_CONN_V1';
     const TUNE_STORAGE_KEY = 'DC11_OSO_RDT_TUNE_V1';
     const TOTE_REGEX = /^[A-Z0-9_-]{2,30}$/;
 
@@ -271,10 +285,9 @@
     let allWaveRows = [];
     let flagshipSet = new Set();
 
-    // Current target store / concept
     let curStore = '';
-    let curConcept = ''; // '' for normal store, specific concept for flagship
-    let curRows = [];    // remaining rows for current store(+concept)
+    let curConcept = '';
+    let curRows = [];
     let curLoadkey = '';
     let curToteId = '';
     let toteTotalCount = 1;
@@ -282,10 +295,9 @@
     let toteLimitPerBox = 999999;
     let toteDoneInCurrent = 0;
 
-    // AutoPilot state
     let running = false;
     let paused = false;
-    let pauseReason = ''; // 'MANUAL' | 'SHORT' | 'TOTE'
+    let pauseReason = '';
     let pendingShortRow = null;
     let doneCount = 0;
     let totalTargetCount = 0;
@@ -327,7 +339,23 @@
       document.getElementById('ui-prog-fill').style.width = pct + '%';
     }
 
-    // ================= 튜닝 설정 =================
+    function loadConnSettings() {
+      try {
+        const raw = localStorage.getItem(CONN_STORAGE_KEY);
+        if (raw) {
+          const obj = JSON.parse(raw);
+          if (obj.host) document.getElementById('inp-rdt-host').value = obj.host;
+          if (obj.port) document.getElementById('inp-rdt-port').value = obj.port;
+        }
+      } catch (e) {}
+    }
+
+    function saveConnSettings(host, port) {
+      try {
+        localStorage.setItem(CONN_STORAGE_KEY, JSON.stringify({ host, port }));
+      } catch (e) {}
+    }
+
     function loadTuneSettings() {
       try {
         const raw = localStorage.getItem(TUNE_STORAGE_KEY);
@@ -366,7 +394,7 @@
 
       term.onData((data) => {
         if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'input', data }));
+          ws.send(data);
         }
       });
     }
@@ -378,31 +406,40 @@
     }
 
     function connectRdt() {
-      if (ws) { try { ws.close(); } catch (e) {} }
-      setRdtPill('wait', '● 연결 중...');
-      log('로컬 RDT 브릿지(127.0.0.1:8765) 연결 시도...', 'log-info');
+      const host = (document.getElementById('inp-rdt-host').value || '').trim();
+      const port = (document.getElementById('inp-rdt-port').value || '').trim();
+      if (!host || !port) {
+        setRdtPill('off', '● Host/Port 입력 필요');
+        log('좌측 상단에 RDT 서버 Host와 Port를 입력한 뒤 [🔌 RDT 연결]을 눌러주세요.', 'log-warn');
+        document.getElementById('inp-rdt-host').focus();
+        return;
+      }
+      saveConnSettings(host, port);
 
-      ws = new WebSocket(WS_URL);
+      if (ws) { try { ws.close(); } catch (e) {} }
+      term.clear();
+      setRdtPill('wait', '● 연결 중...');
+      const url = `${WS_BASE}/?host=${encodeURIComponent(host)}&port=${encodeURIComponent(port)}`;
+      log(`RDT 연결 시도: ${host}:${port}`, 'log-info');
+
+      ws = new WebSocket(url);
       ws.onopen = () => {
         wsConnected = true;
         setRdtPill('on', '● RDT 온라인');
-        log('RDT 브릿지 연결 성공! (터미널에서 로그인 후 작업 시작)', 'log-ok');
+        log(`RDT 브릿지 연결 성공 (${host}:${port})`, 'log-ok');
         term.focus();
       };
       ws.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg.type === 'output' && msg.data) term.write(msg.data);
-          else if (msg.type === 'status') log('[RDT] ' + msg.message, 'log-info');
-          else if (msg.type === 'error') log('[RDT 오류] ' + msg.message, 'log-err');
-        } catch (e) {
+        if (typeof ev.data === 'string') {
           term.write(ev.data);
+        } else if (ev.data instanceof Blob) {
+          ev.data.text().then((t) => term.write(t));
         }
       };
       ws.onclose = () => {
         wsConnected = false;
         setRdtPill('off', '● 연결 끊김');
-        log('RDT 연결 종료됨. 작업자 PC에서 start_rdt_bridge.bat 실행 여부를 확인하세요.', 'log-warn');
+        log('RDT 연결 종료됨. (Host/Port 또는 start_rdt_bridge.bat 확인)', 'log-warn');
       };
       ws.onerror = () => {
         wsConnected = false;
@@ -412,7 +449,7 @@
 
     function sendRaw(str) {
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'input', data: str }));
+        ws.send(str);
       }
     }
 
@@ -433,7 +470,6 @@
       log('ESC × 2 전송', 'log-info');
     }
 
-    // xterm 내부 버퍼에서 마지막 20줄 직접 판독 (클립보드 미사용)
     function readTerminalLines(count = 20) {
       if (!term || !term.buffer || !term.buffer.active) return [];
       const buf = term.buffer.active;
@@ -531,7 +567,6 @@
         return;
       }
 
-      // PDA 미피킹 경고 확인
       const unpickedPda = remRows.filter((r) => !String(r.pick_status || '').trim());
       if (unpickedPda.length > 0) {
         const ok = confirm(`⚠️ 매장 [${code}]에 아직 PDA 피킹이 완료되지 않은 품목이 ${unpickedPda.length}건 있습니다.\n그래도 전산 피킹을 진행하시겠습니까?`);
@@ -611,7 +646,7 @@
 
     function startAutoPilot() {
       if (!wsConnected) {
-        alert('RDT 브릿지가 연결되어 있지 않습니다. 좌측 상단 [RDT 재연결]을 확인하세요.');
+        alert('RDT가 연결되어 있지 않습니다. 좌측 상단에 Host/Port 입력 후 [🔌 RDT 연결]을 눌러주세요.');
         return;
       }
       if (!curStore || !curRows.length) {
@@ -639,8 +674,8 @@
       lastScreenSig = '';
       sameScreenRetry = 0;
 
-      document.getElementById('short-alert').style.display = 'none';
-      document.getElementById('tote-alert').style.display = 'none';
+      document.getElementById('short-alert').classList.remove('show');
+      document.getElementById('tote-alert').classList.remove('show');
       setControlButtons(true);
       log(`▶ 자율주행 시작: ${curStore}${curConcept ? ' / ' + curConcept : ''} | Tote=${curToteId} (${curRows.length}건)`, 'log-ok');
       setStepText('자율주행 실행 중 — RDT 화면 판독 대기...');
@@ -664,8 +699,8 @@
       pauseReason = '';
       pendingShortRow = null;
       if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
-      document.getElementById('short-alert').style.display = 'none';
-      document.getElementById('tote-alert').style.display = 'none';
+      document.getElementById('short-alert').classList.remove('show');
+      document.getElementById('tote-alert').classList.remove('show');
       document.getElementById('btn-pause').textContent = '⏸ 일시정지';
       setControlButtons(false);
       if (!silent) {
@@ -683,7 +718,7 @@
         log(`쇼트픽 수동 조치 완료 처리: LOC=${pendingShortRow.loc}, SKU=${pendingShortRow.sku}`, 'log-ok');
         pendingShortRow = null;
       }
-      document.getElementById('short-alert').style.display = 'none';
+      document.getElementById('short-alert').classList.remove('show');
       paused = false;
       pauseReason = '';
       lastScreenSig = '';
@@ -705,7 +740,7 @@
       toteDoneInCurrent = 0;
       document.getElementById('inp-tote-id').value = nextId;
       inp.value = '';
-      document.getElementById('tote-alert').style.display = 'none';
+      document.getElementById('tote-alert').classList.remove('show');
 
       log(`📦 다음 토트 적용 (${toteCurrentIndex}/${toteTotalCount}): ${curToteId} → ESC 전송 후 재개`, 'log-info');
       sendRaw('\x1b');
@@ -733,7 +768,6 @@
       const screenText = lines.join('\n');
       const upper = screenText.toUpperCase();
 
-      // 11. No More Task -> 잔여 미완료 건 일괄 Y 마킹 후 ESC×2 종료
       if (upper.includes('NO MORE TASK')) {
         const leftovers = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
         for (const r of leftovers) {
@@ -747,7 +781,6 @@
         return;
       }
 
-      // 10. PICKING COMPLETED -> Enter
       if (upper.includes('PICKING COMPLETED')) {
         setStepText('[10단계] PICKING COMPLETED → Enter');
         log('[10단계] PICKING COMPLETED → Enter', 'log-ok');
@@ -756,7 +789,6 @@
         return;
       }
 
-      // 9. CLOSE CASE? -> 1
       if (upper.includes('CLOSE CASE')) {
         setStepText('[9단계] CLOSE CASE? → 1');
         log('[9단계] CLOSE CASE? → 1', 'log-info');
@@ -770,15 +802,13 @@
         return;
       }
 
-      // 8. LOC: & QTY: -> 핵심 피킹 스캔
       if (upper.includes('LOC:') && upper.includes('QTY:')) {
-        // 토트 분할 한도 체크
         if (toteCurrentIndex < toteTotalCount && toteDoneInCurrent >= toteLimitPerBox) {
           paused = true;
           pauseReason = 'TOTE';
           document.getElementById('tote-alert-msg').textContent =
             `현재 토트(${curToteId}) ${toteDoneInCurrent}건 완료 (${toteCurrentIndex}/${toteTotalCount}). 다음 토트 ID를 스캔해 주세요.`;
-          document.getElementById('tote-alert').style.display = 'block';
+          document.getElementById('tote-alert').classList.add('show');
           document.getElementById('inp-next-tote').focus();
           setStepText(`📦 토트 ${toteCurrentIndex}/${toteTotalCount} 완료 — 다음 토트 ID 대기`);
           return;
@@ -820,7 +850,6 @@
           return;
         }
 
-        // 쇼트픽(S) 감지 시 일시정지
         if (String(matched.pick_status || '').toUpperCase() === 'S') {
           paused = true;
           pauseReason = 'SHORT';
@@ -829,7 +858,7 @@
             `LOC: <strong>${matched.loc}</strong> / SKU: <strong>${matched.sku}</strong><br>` +
             `원래수량: ${matched.qty} / 피킹수량: <strong>${matched.picked_qty}</strong> / 결품: <strong style="color:#F87171;">${matched.short_qty}</strong><br>` +
             `좌측 RDT 터미널에서 수동 조치 후 아래 버튼을 눌러주세요.`;
-          document.getElementById('short-alert').style.display = 'block';
+          document.getElementById('short-alert').classList.add('show');
           setStepText(`⚠️ 쇼트픽(S) 일시정지 — ${matched.loc} / ${matched.sku}`);
           log(`⚠️ 쇼트픽(S) 일시정지: ${matched.loc} / ${matched.sku} (결품 ${matched.short_qty})`, 'log-warn');
           return;
@@ -851,7 +880,6 @@
         return;
       }
 
-      // 7. SCAN CARTON ID / DROP ID: -> 토트 ID 입력
       if (upper.includes('SCAN CARTON ID') || upper.includes('DROP ID:')) {
         setStepText(`[7단계] 토트 ID 입력 → ${curToteId}`);
         log(`[7단계] 토트 ID → ${curToteId}`, 'log-info');
@@ -860,7 +888,6 @@
         return;
       }
 
-      // 6. START PICKING? -> 1
       if (upper.includes('START PICKING')) {
         setStepText('[6단계] START PICKING? → 1');
         await sendCharsWithEnter('1', tune.menuKeyGap, tune.menuEnterWait);
@@ -868,7 +895,6 @@
         return;
       }
 
-      // 5. BLANK = System Assign -> Enter
       if (upper.includes('BLANK = SYSTEM ASSIGN') || upper.includes('SYSTEM ASSIGN')) {
         setStepText('[5단계] System Assign → Enter');
         sendRaw('\r');
@@ -877,7 +903,6 @@
         return;
       }
 
-      // 4. SELECT PUTAWAY ZONE -> 1
       if (upper.includes('SELECT PUTAWAY ZONE')) {
         setStepText('[4단계] SELECT PUTAWAY ZONE → 1');
         await sendCharsWithEnter('1', tune.menuKeyGap, tune.menuEnterWait);
@@ -885,7 +910,6 @@
         return;
       }
 
-      // 3. LAST ORDERKEY: -> Enter
       if (upper.includes('LAST ORDERKEY')) {
         setStepText('[3단계] LAST ORDERKEY → Enter');
         sendRaw('\r');
@@ -894,7 +918,6 @@
         return;
       }
 
-      // 2. LOADKEY: -> Loadkey 입력
       if (upper.includes('LOADKEY:')) {
         setStepText(`[2단계] LOADKEY → ${curLoadkey}`);
         log(`[2단계] LOADKEY → ${curLoadkey}`, 'log-info');
@@ -903,7 +926,6 @@
         return;
       }
 
-      // 1. WAVEKEY: -> Wavekey 입력
       if (upper.includes('WAVEKEY:')) {
         setStepText(`[1단계] WAVEKEY → ${WAVEKEY}`);
         log(`[1단계] WAVEKEY → ${WAVEKEY}`, 'log-info');
@@ -915,20 +937,17 @@
       scheduleNextTick(tune.loopWait);
     }
 
-    // 현재 매장(또는 Flagship 컨셉) 완료 후 다음 루프 준비
     async function finishCurrentTarget() {
       stopAutoPilot(true);
       const finishedLabel = curConcept ? `${curStore} / ${curConcept}` : curStore;
       log(`🎉 [${finishedLabel}] 전산 피킹 완료!`, 'log-ok');
 
-      // 부모 창(DC11 MWMS) 상세 화면 자동 새로고침 시도
       try {
         if (window.opener && typeof window.opener.osoReloadDetail === 'function') {
           window.opener.osoReloadDetail();
         }
       } catch (e) {}
 
-      // Flagship 매장이면 남은 다른 컨셉이 있는지 확인
       if (flagshipSet.has(curStore)) {
         const remStoreRows = allWaveRows.filter((r) =>
           String(r.mark_for_key || '').trim().toUpperCase() === curStore &&
@@ -950,7 +969,6 @@
         }
       }
 
-      // 일반 매장 또는 Flagship 모든 컨셉 완료 -> 다음 매장 스캔 대기
       curStore = '';
       curConcept = '';
       curRows = [];
@@ -964,11 +982,11 @@
 
     // ================= 초기 구동 =================
     async function boot() {
+      loadConnSettings();
       loadTuneSettings();
       initTerminal();
       document.getElementById('ui-wk').textContent = WAVEKEY || '(미지정)';
 
-      // 로그인 세션에서 작업자 이름 로드
       try {
         const saved = window.loadSceSession ? window.loadSceSession() : null;
         if (saved && saved.login_id) {
@@ -982,9 +1000,17 @@
       } catch (e) {}
       document.getElementById('ui-worker').textContent = workerName;
 
-      connectRdt();
       await reloadWaveData();
-      document.getElementById('inp-store').focus();
+
+      // 저장된 Host/Port가 있으면 자동 연결
+      const h = (document.getElementById('inp-rdt-host').value || '').trim();
+      const p = (document.getElementById('inp-rdt-port').value || '').trim();
+      if (h && p) {
+        connectRdt();
+      } else {
+        log('좌측 상단에 RDT 서버 Host와 Port를 입력 후 [🔌 RDT 연결]을 눌러주세요.', 'log-info');
+        document.getElementById('inp-rdt-host').focus();
+      }
     }
 
     window.addEventListener('DOMContentLoaded', boot);
