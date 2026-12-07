@@ -8,6 +8,7 @@
 <script src="./config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="./oso.js"></script>
+<script src="./labor.js"></script>
 <style>
   :root {
     --ms-topbar: #3196C4;
@@ -878,7 +879,7 @@
       groupId: 'LABOR',
       label: 'Labor',
       items: [
-        { id: 'LAB_PLACEHOLDER', label: '이식 대기 중 (작업자 타각 / Fn705 등)', storers: ['ALL'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
+        { id: 'LAB_STAMP_MONITOR', label: '작업 및 타각 현황', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] }
       ]
     },
     {
@@ -1063,6 +1064,7 @@
 
   function logout() {
     if (typeof window.cleanupOsoTimers === 'function') window.cleanupOsoTimers();
+    if (typeof window.cleanupLaborTimers === 'function') window.cleanupLaborTimers();
     window.clearSceSession();
     state.user = null;
     state.currentPage = 'HOME';
@@ -1165,6 +1167,9 @@
     if (state.currentPage === 'OB_OSO_MANUAL' && pageId !== 'OB_OSO_MANUAL' && typeof window.cleanupOsoTimers === 'function') {
       window.cleanupOsoTimers();
     }
+    if (state.currentPage === 'LAB_STAMP_MONITOR' && pageId !== 'LAB_STAMP_MONITOR' && typeof window.cleanupLaborTimers === 'function') {
+      window.cleanupLaborTimers();
+    }
     state.currentPage = pageId;
     renderTopbar();
 
@@ -1173,6 +1178,13 @@
         window.renderOsoPage();
       } else {
         showToast('oso.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
+        renderHomePage();
+      }
+    } else if (pageId === 'LAB_STAMP_MONITOR') {
+      if (typeof window.renderLaborPage === 'function') {
+        window.renderLaborPage();
+      } else {
+        showToast('labor.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
         renderHomePage();
       }
     } else if (pageId === 'SETTINGS_USERS') {
@@ -1199,8 +1211,10 @@
 
     const hasHm = state.allowedStorers.some(s => s.storerkey === 'HMOMNI') && (state.activeStorer === 'HMOMNI' || state.activeStorer === 'ALL');
     const osoBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_OSO_MANUAL')">OSO Manual Picking 열기 →</button>` : '';
+    const laborBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('LAB_STAMP_MONITOR')">작업 및 타각 현황 열기 →</button>` : '';
     const adminBtns = `<div style="display:flex;gap:8px;flex-wrap:wrap;">
       ${osoBtn}
+      ${laborBtn}
       ${u.role === 'ADMIN' ? `<button class="btn btn-primary" onclick="navigate('SETTINGS_USERS')">사용자 및 권한 관리</button>
       <button class="btn btn-outline" onclick="navigate('SETTINGS_STORERS')">브랜드(StorerKey) 관리</button>` : ''}
     </div>`;
