@@ -20,7 +20,7 @@
       transition: background-color 0.08s ease, border-color 0.08s ease, box-shadow 0.08s ease;
     }
     .top-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; gap: 6px; }
-    .title-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px; border-bottom: 2px solid #334155; padding-bottom: 6px; margin-bottom: 7px; }
+    .title-header { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 4px 5px; border-bottom: 2px solid #334155; padding-bottom: 6px; margin-bottom: 7px; }
 
     /* Auth / Home */
     .brand-bar {
@@ -57,11 +57,18 @@
       display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 10px;
     }
 
-    /* Sort flash / state */
-    .sort-card-flash { background-color: #059669 !important; border-color: #34d399 !important; box-shadow: 0 0 18px rgba(52, 211, 153, 0.55) !important; }
-    .sort-card-flash .sort-seq-num, .sort-card-flash .sort-store-num { color: #ffffff; }
+    /* Pick & Sort flash / state */
+    .pick-card-flash, .sort-card-flash {
+      background-color: #059669 !important; border-color: #34d399 !important;
+      box-shadow: 0 0 18px rgba(52, 211, 153, 0.55) !important;
+    }
+    .pick-card-flash .location, .pick-card-flash .large-qty,
+    .sort-card-flash .sort-seq-num, .sort-card-flash .sort-store-num { color: #ffffff !important; }
     .sort-card-checking { background-color: #1e293b !important; border-color: #f59e0b !important; }
-    .sort-card-err { background-color: #450a0a !important; border-color: #f43f5e !important; box-shadow: 0 0 14px rgba(244, 63, 94, 0.35) !important; }
+    .pick-card-err, .sort-card-err {
+      background-color: #450a0a !important; border-color: #f43f5e !important;
+      box-shadow: 0 0 14px rgba(244, 63, 94, 0.35) !important;
+    }
 
     /* OSO Picking & Sorting Typography */
     .location { font-size: clamp(28px, 9.5vw, 46px); font-weight: 900; color: #f43f5e; text-align: center; line-height: 1.08; margin: 2px 0 5px 0; letter-spacing: -0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -106,10 +113,11 @@
     #status, #sortStatus { margin-top: 5px; font-size: 14px; font-weight: bold; text-align: center; min-height: 20px; word-break: break-all; }
     .progress-container { width: 100%; border-radius: 10px; height: 11px; margin: 6px 0 2px 0; overflow: hidden; background: #475569; }
     .progress-bar { background-color: #10b981; height: 100%; width: 0%; transition: width 0.15s ease-in-out; }
-    .badge { background-color: #eff6ff; color: #1d4ed8; padding: 2px 7px; border-radius: 6px; font-size: 11px; border: 1px solid #bfdbfe; white-space: nowrap; font-weight: bold; }
+    .badge { background-color: #eff6ff; color: #1d4ed8; padding: 2px 6px; border-radius: 6px; font-size: 11px; border: 1px solid #bfdbfe; white-space: nowrap; font-weight: bold; }
     .badge-mode { background-color: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; padding: 4px; border-radius: 6px; font-size: 13px; font-weight: bold; display: inline-block; margin-bottom: 5px; text-align: center; width: 100%; box-sizing: border-box; }
     .badge-skip { background-color: #fef3c7; color: #92400e; border: 1px solid #f59e0b; padding: 4px; border-radius: 6px; font-size: 13px; font-weight: 900; display: inline-block; margin-bottom: 5px; text-align: center; width: 100%; box-sizing: border-box; }
-    .next-preview { background: #1e293b; border: 1px solid #475569; padding: 8px 10px; border-radius: 10px; text-align: center; font-size: clamp(16px, 4.6vw, 20px); color: #f1f5f9; font-weight: 900; line-height: 1.3; word-break: break-all; }
+    .badge-merge { background-color: #1e3a8a; color: #bfdbfe; border: 1px solid #60a5fa; padding: 3px 6px; border-radius: 6px; font-size: 12px; font-weight: 900; display: inline-block; margin-bottom: 4px; text-align: center; width: 100%; box-sizing: border-box; }
+    .next-preview { background: #1e293b; border: 1px solid #475569; padding: 8px 10px; border-radius: 10px; text-align: center; font-size: clamp(13px, 3.9vw, 16px); color: #f1f5f9; font-weight: 900; line-height: 1.35; word-break: break-all; }
     .sync-pill { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: #0f172a; color: #34d399; border: 1px solid #334155; white-space: nowrap; font-weight: bold; }
     .slot-badge { display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 4px; background: #0f172a; color: #38bdf8; border: 1px solid #334155; font-size: 11px; font-weight: bold; }
     .seq-pill { display: inline-block; padding: 2px 7px; border-radius: 5px; background: #0284c7; color: #ffffff; font-weight: 900; font-size: 13px; margin-right: 6px; min-width: 34px; text-align: center; }
@@ -327,7 +335,7 @@
     <!-- [2] 피킹 스캔 화면 -->
     <div id="pdaView">
       <div id="pdaMainContent">
-        <div class="card">
+        <div class="card" id="pickCard">
           <div class="top-nav">
             <span onclick="goBackToZoneSelect()" style="color:#38bdf8; font-size:14px; cursor:pointer; font-weight:bold;">&lt; 뒤로가기</span>
             <span id="syncPill" class="sync-pill">동기화 완료</span>
@@ -337,23 +345,26 @@
             </div>
           </div>
           <div class="title-header">
-            <span style="font-size:12px; color:#94a3b8; font-weight:bold;">작업자: <span id="nameLabel" style="color:#ffffff;"></span></span>
+            <span style="font-size:12px; color:#94a3b8; font-weight:bold; margin-right:2px;">작업자: <span id="nameLabel" style="color:#ffffff;"></span></span>
+            <span class="badge" id="routeDirBadge" style="background-color:#0f172a; color:#38bdf8; border-color:#38bdf8;">동선: -</span>
             <span class="badge" id="pickzoneLabel" style="background-color:#dcfce7; color:#166534; border-color:#86efac;">P/Z: -</span>
             <span class="badge" id="loadkeyLabel" style="background-color:#e0e7ff; color:#4338ca; border-color:#c7d2fe;">L/K: -</span>
-            <span class="badge" id="onLabel">W/K: -</span>
+            <span class="badge" id="wavekeyLabel" style="background-color:#eff6ff; color:#1d4ed8; border-color:#93c5fd;">W/K: -</span>
+            <span class="badge" id="onLabel" style="background-color:#f3e8ff; color:#6b21a8; border-color:#d8b4fe;">O/N: -</span>
           </div>
           <div style="display:flex; justify-content:center; align-items:center; margin-bottom:4px;">
             <span class="badge" id="totalRemainBadge" style="background-color:#fef3c7; color:#b45309; border-color:#fde68a; font-size:13px; font-weight:bold; width:100%; text-align:center; padding:4px;">총 잔여: -개</span>
           </div>
 
           <div id="skipBadge" class="badge-skip" style="display:none;">[스킵 재피킹] 보류했던 로케이션입니다</div>
+          <div id="mergeBadge" class="badge-merge" style="display:none;">합산 피킹</div>
           <div id="modeBadge" class="badge-mode" style="display:none;">박스 ID(UCC) 피킹 모드</div>
           <div class="location" id="locDisplay">-</div>
           <div id="itemName" class="large-text">-</div>
           <div class="large-qty" id="qtyDisplay">0 / 0 개 [0%]</div>
           <div class="progress-container"><div class="progress-bar" id="pdaProgressBar"></div></div>
         </div>
-        <div class="next-preview"><span style="color:#94a3b8;">다음: </span><span id="nextLocDisplay" style="color:#fb923c;">-</span></div>
+        <div class="next-preview"><span style="color:#94a3b8;">다음: </span><span id="nextLocDisplay">-</span></div>
         <div style="display:flex; gap:6px; margin-top:6px;">
           <input type="text" id="barcode" placeholder="바코드 스캔" inputmode="none" autofocus style="flex:1; margin-top:0;">
           <button id="kbPickBtn" onclick="toggleKeyboard('barcode', this)" style="width:52px; margin-top:0; background-color:#475569; padding:0; font-size:20px;">⌨</button>
@@ -416,6 +427,7 @@
 
     var selectedWavekey = "", selectedSheet = "", worker = "";
     var task = null, selectedZones = [], qtyType = "ALL", routeDir = "SMART";
+    var activeRouteDir = "FORWARD", activeRouteAnchor = "";
     var currentScanCount = 0;
     var input = document.getElementById('barcode');
     var statusDiv = document.getElementById('status');
@@ -423,7 +435,7 @@
     var sortDataCache = [];
 
     var prefetchQueue = [];
-    var nextAfterBuffer = "없음 (마지막 작업)";
+    var nextAfterBuffer = null;
     var completedRowSet = {};
     var curTotalRemainQty = 0;
     var curTotalRemainBox = 0;
@@ -431,6 +443,7 @@
     var isSavingPick = false;
     var waitingForServerTask = false;
     var skippedRows = [];
+    var pickFlashTimer = null;
 
     var mySortSlot = 0;
     var sortVerifyQueue = [];
@@ -590,7 +603,7 @@
     }
 
     // =========================================================
-    // 유틸 / 비프 / 진동 / 한국어 TTS
+    // 유틸 / 비프 / 진동 / 플래시 / 한국어 TTS
     // =========================================================
     function strip0(str) {
       if (!str) return "0";
@@ -614,6 +627,32 @@
         if (s) { o.type = 'triangle'; o.frequency.value = 1000; g.gain.value = 0.35; o.start(); o.stop(c.currentTime + 0.10); }
         else { o.type = 'sawtooth'; o.frequency.value = 140; g.gain.value = 1.5; o.start(); o.stop(c.currentTime + 0.45); }
       } catch (e) {}
+    }
+
+    function triggerPickFlash() {
+      var card = document.getElementById('pickCard');
+      if (!card) return;
+      if (pickFlashTimer) { clearTimeout(pickFlashTimer); pickFlashTimer = null; }
+      card.classList.remove('pick-card-flash', 'pick-card-err');
+      void card.offsetWidth;
+      card.classList.add('pick-card-flash');
+      pickFlashTimer = setTimeout(function() {
+        card.classList.remove('pick-card-flash');
+        pickFlashTimer = null;
+      }, 250);
+    }
+
+    function triggerPickErrFlash() {
+      var card = document.getElementById('pickCard');
+      if (!card) return;
+      if (pickFlashTimer) { clearTimeout(pickFlashTimer); pickFlashTimer = null; }
+      card.classList.remove('pick-card-flash', 'pick-card-err');
+      void card.offsetWidth;
+      card.classList.add('pick-card-err');
+      pickFlashTimer = setTimeout(function() {
+        card.classList.remove('pick-card-err');
+        pickFlashTimer = null;
+      }, 450);
     }
 
     function numberToSinoKorean(num) {
@@ -725,6 +764,19 @@
       var dirNames = ["정방향", "역방향", "중간정", "중간역"];
       var badge = document.getElementById('sortSlotBadge');
       if (badge) badge.innerText = (mySortSlot + 1) + "번·" + dirNames[mySortSlot % 4];
+    }
+
+    function updateRouteDirBadge() {
+      var el = document.getElementById('routeDirBadge');
+      if (!el) return;
+      var dirMap = {
+        'FORWARD': '정방향',
+        'REVERSE': '역방향',
+        'MID_FORWARD': '중간정방향',
+        'MID_REVERSE': '중간역방향'
+      };
+      var dirTxt = dirMap[activeRouteDir] || activeRouteDir;
+      el.innerText = (routeDir === 'SMART') ? ('AI→' + dirTxt) : dirTxt;
     }
 
     function parseSortCodeParts(rawCode) {
@@ -856,7 +908,7 @@
           sel.appendChild(opt);
         });
       } catch (err) {
-        sel.innerHTML = '<option value="">목록 조회 오류 (Phase 2 SQL 확인)</option>';
+        sel.innerHTML = '<option value="">목록 조회 오류 (SQL 확인)</option>';
       }
     }
 
@@ -1220,11 +1272,40 @@
     }
 
     // =========================================================
-    // [2] 피킹 작업 (4건 프리패치 무대기 + 스킵 + 결품)
+    // [2] 피킹 작업 (동일 LOC+SKU 합산 + 4그룹 프리패치 + AI추천 동선 고정)
     // =========================================================
+    function getTaskRowIds(t) {
+      if (!t) return [];
+      if (Array.isArray(t.rowIds) && t.rowIds.length > 0) {
+        return t.rowIds.map(function(x) { return Number(x); });
+      }
+      return t.row ? [Number(t.row)] : [];
+    }
+
+    function formatNextPreviewHtml(nextObj) {
+      if (!nextObj || !nextObj.location) {
+        return '<span style="color:#94a3b8;">없음 (마지막 작업)</span>';
+      }
+      var isBox = !!nextObj.isBox || (String(nextObj.location).toUpperCase().indexOf('VV') === 0);
+      var locHtml = '<span style="color:#fb923c;">' + esc(nextObj.location) + '</span>';
+      var skuVal = nextObj.sku || nextObj.id || '-';
+      var skuHtml = '<span style="color:#e2e8f0;font-family:Consolas,monospace;">' + esc(skuVal) + '</span>';
+      var qtyHtml = isBox
+        ? '<span style="color:#34d399;">1박스(' + (nextObj.qty || 0) + '개)</span>'
+        : '<span style="color:#34d399;">' + (nextObj.qty || 0) + '개</span>';
+      return locHtml + ' <span style="color:#64748b;">|</span> ' + skuHtml + ' <span style="color:#64748b;">|</span> ' + qtyHtml;
+    }
+
+    function renderNextPreviewUI() {
+      var nextObj = prefetchQueue.length > 0 ? prefetchQueue[0] : nextAfterBuffer;
+      document.getElementById('nextLocDisplay').innerHTML = formatNextPreviewHtml(nextObj);
+    }
+
     function startPicking() {
       qtyType = document.getElementById('qtySelect').value;
       routeDir = document.getElementById('directionSelect').value;
+      activeRouteDir = routeDir;
+      activeRouteAnchor = "";
       selectedZones = [];
       var m = document.getElementById('zone_all_check');
       if (m && m.checked) selectedZones = ["ALL"];
@@ -1237,7 +1318,7 @@
       skippedRows = [];
       document.getElementById('nameLabel').innerText = worker;
       showOnlyView('pdaView');
-      fetchTaskFromServer();
+      fetchTaskFromServer(true);
     }
 
     function showFastLoadingUI(msg) {
@@ -1249,7 +1330,7 @@
       statusDiv.innerHTML = "<span style='color:#94a3b8'>데이터 동기화 중...</span>";
     }
 
-    function fetchTaskFromServer() {
+    function fetchTaskFromServer(reEvaluateSmart) {
       waitPendingSavesThen(async function() {
         prefetchQueue = [];
         completedRowSet = {};
@@ -1259,6 +1340,9 @@
         document.getElementById('pdaMainContent').style.display = 'block';
         document.getElementById('pdaDoneContent').style.display = 'none';
 
+        var reqDir = reEvaluateSmart ? routeDir : activeRouteDir;
+        var reqAnchor = reEvaluateSmart ? "" : activeRouteAnchor;
+
         try {
           var r = await rpcCall('oso_assign_pick_tasks', {
             p_wavekey: selectedWavekey,
@@ -1266,18 +1350,23 @@
             p_worker_name: worker,
             p_zones: selectedZones,
             p_qty_type: qtyType,
-            p_route_dir: routeDir,
+            p_route_dir: reqDir,
             p_skipped_ids: skippedRows.slice(),
             p_held_ids: [],
-            p_limit: 4
+            p_limit: 4,
+            p_anchor_key: reqAnchor
           });
           waitingForServerTask = false;
           setSyncPill("동기화 완료", "#34d399");
+          if (r && r.resolvedDir) activeRouteDir = r.resolvedDir;
+          if (r && r.resolvedAnchor !== undefined) activeRouteAnchor = r.resolvedAnchor || "";
+          updateRouteDirBadge();
+
           var assigned = (r && r.assigned) ? r.assigned : [];
           applyTaskPayload({
             task: assigned.length > 0 ? assigned[0] : null,
             prefetchList: assigned.slice(1),
-            nextAfterBuffer: r ? r.nextAfterBuffer : "없음 (마지막 작업)",
+            nextAfterBuffer: r ? r.nextAfterBuffer : null,
             totalRemainQty: r ? r.totalRemainQty : 0,
             totalRemainBox: r ? r.totalRemainBox : 0
           });
@@ -1290,17 +1379,17 @@
       });
     }
 
-    function refreshTask() { fetchTaskFromServer(); }
+    function refreshTask() { fetchTaskFromServer(false); }
 
     function renderRemainBadge() {
       var badgeText = "총 잔여: ";
       if (curTotalRemainBox > 0) badgeText += curTotalRemainBox + "박스 / ";
       badgeText += Math.max(0, curTotalRemainQty) + "개";
-      if (skippedRows.length > 0) badgeText += " (스킵보류 " + skippedRows.length + "건)";
+      if (skippedRows.length > 0) badgeText += " (스킵보류 있음)";
       document.getElementById('totalRemainBadge').innerText = badgeText;
     }
 
-    function renderCurrentTaskUI(t, nextLocText) {
+    function renderCurrentTaskUI(t) {
       task = t;
       currentScanCount = 0;
       input.disabled = false;
@@ -1310,13 +1399,23 @@
 
       document.getElementById('locDisplay').innerText = task.location;
       document.getElementById('pickzoneLabel').innerText = "P/Z: " + (task.pickzone || task.zone || "-");
-      document.getElementById('onLabel').innerText = "W/K: " + (task.on || "-");
       document.getElementById('loadkeyLabel').innerText = "L/K: " + (task.loadkey || "-");
-      document.getElementById('nextLocDisplay').innerText = nextLocText || "없음 (마지막 작업)";
-
+      document.getElementById('wavekeyLabel').innerText = "W/K: " + (task.wavekey || selectedWavekey || "-");
+      document.getElementById('onLabel').innerText = "O/N: " + (task.on || "-");
+      updateRouteDirBadge();
+      renderNextPreviewUI();
       renderRemainBadge();
 
       document.getElementById('skipBadge').style.display = task.isSkipped ? 'block' : 'none';
+
+      var mergeEl = document.getElementById('mergeBadge');
+      var rc = Number(task.rowCount) || getTaskRowIds(task).length;
+      if (rc > 1) {
+        mergeEl.style.display = 'block';
+        mergeEl.innerText = '합산 피킹 (' + rc + '개 매장 통합 · 총 ' + task.qty + '개)';
+      } else {
+        mergeEl.style.display = 'none';
+      }
 
       var isID = task.location && String(task.location).toUpperCase().indexOf("VV") === 0;
       var b = document.getElementById('modeBadge');
@@ -1338,16 +1437,19 @@
     }
 
     function applyTaskPayload(r) {
+      if (r && r.resolvedDir) activeRouteDir = r.resolvedDir;
+      if (r && r.resolvedAnchor !== undefined && r.resolvedAnchor !== null) activeRouteAnchor = r.resolvedAnchor;
+
       if (r && r.task) {
         curTotalRemainQty = Number(r.totalRemainQty) || 0;
         curTotalRemainBox = Number(r.totalRemainBox) || 0;
         prefetchQueue = r.prefetchList ? r.prefetchList.slice() : [];
-        nextAfterBuffer = r.nextAfterBuffer || "없음 (마지막 작업)";
-        var nextLoc = prefetchQueue.length > 0 ? prefetchQueue[0].location : nextAfterBuffer;
-        renderCurrentTaskUI(r.task, nextLoc);
+        nextAfterBuffer = r.nextAfterBuffer || null;
+        renderCurrentTaskUI(r.task);
       } else {
         task = null;
         prefetchQueue = [];
+        nextAfterBuffer = null;
         completedRowSet = {};
         skippedRows = [];
         document.getElementById('pdaMainContent').style.display = 'none';
@@ -1355,16 +1457,27 @@
       }
     }
 
-    function enqueuePickComplete(completedId, pickedQty, shortQty, activeId) {
-      var bufIds = [];
-      for (var i = 0; i < prefetchQueue.length; i++) bufIds.push(Number(prefetchQueue[i].row));
+    function collectHeldIds(activeTaskObj) {
+      var ids = [];
+      if (activeTaskObj) ids = ids.concat(getTaskRowIds(activeTaskObj));
+      for (var i = 0; i < prefetchQueue.length; i++) {
+        ids = ids.concat(getTaskRowIds(prefetchQueue[i]));
+      }
+      return ids;
+    }
+
+    function enqueuePickComplete(completedIds, pickedQty, shortQty, activeTaskObj) {
+      var heldIds = activeTaskObj ? collectHeldIds(activeTaskObj) : [];
+      var heldGroupCount = activeTaskObj ? (1 + prefetchQueue.length) : 0;
       pickSaveQueue.push({
-        completedId: Number(completedId),
+        completedIds: completedIds.slice(),
         pickedQty: Number(pickedQty) || 0,
         shortQty: Number(shortQty) || 0,
-        activeId: activeId ? Number(activeId) : null,
-        bufferedIds: bufIds,
-        skippedSnapshot: skippedRows.slice()
+        heldIds: heldIds,
+        heldGroupCount: heldGroupCount,
+        skippedSnapshot: skippedRows.slice(),
+        routeDirSnapshot: activeRouteDir,
+        anchorSnapshot: activeRouteAnchor
       });
       flushPickSaveQueue();
     }
@@ -1379,37 +1492,43 @@
         var r = await rpcCall('oso_pda_complete_and_prefetch', {
           p_wavekey: selectedWavekey,
           p_sheet_name: selectedSheet,
-          p_completed_id: job.completedId,
+          p_completed_ids: job.completedIds,
           p_picked_qty: job.pickedQty,
           p_short_qty: job.shortQty,
-          p_active_id: job.activeId,
-          p_buffered_ids: job.bufferedIds,
+          p_held_ids: job.heldIds,
+          p_held_group_count: job.heldGroupCount,
           p_worker_name: worker,
           p_zones: selectedZones,
           p_qty_type: qtyType,
-          p_route_dir: routeDir,
-          p_skipped_ids: job.skippedSnapshot
+          p_route_dir: job.routeDirSnapshot,
+          p_skipped_ids: job.skippedSnapshot,
+          p_anchor_key: job.anchorSnapshot
         });
         isSavingPick = false;
 
         if (r && r.mode === "PREFETCH") {
           if (!waitingForServerTask && task) {
             var newList = r.newPrefetchList || [];
+            var activeRowKey = String(task.row);
             for (var i = 0; i < newList.length; i++) {
               var nt = newList[i];
-              var rowKey = String(nt.row);
-              if (completedRowSet[rowKey] || String(task.row) === rowKey) continue;
+              var ntIds = getTaskRowIds(nt);
+              var isDoneOrActive = (String(nt.row) === activeRowKey);
+              for (var d = 0; d < ntIds.length; d++) {
+                if (completedRowSet[String(ntIds[d])]) { isDoneOrActive = true; break; }
+              }
+              if (isDoneOrActive) continue;
+
               var exists = false;
               for (var j = 0; j < prefetchQueue.length; j++) {
-                if (String(prefetchQueue[j].row) === rowKey) { exists = true; break; }
+                if (String(prefetchQueue[j].row) === String(nt.row)) { exists = true; break; }
               }
               if (!exists) prefetchQueue.push(nt);
             }
-            nextAfterBuffer = r.nextAfterBuffer || "없음 (마지막 작업)";
+            nextAfterBuffer = r.nextAfterBuffer || null;
             curTotalRemainQty = Number(r.totalRemainQty) || 0;
             curTotalRemainBox = Number(r.totalRemainBox) || 0;
-            document.getElementById('nextLocDisplay').innerText =
-              prefetchQueue.length > 0 ? prefetchQueue[0].location : nextAfterBuffer;
+            renderNextPreviewUI();
             renderRemainBadge();
           }
         } else if (pickSaveQueue.length === 0) {
@@ -1435,26 +1554,28 @@
 
     function completeCurrentTaskZeroWait(pickedQty, shortQty) {
       var doneTask = task;
+      var doneIds = getTaskRowIds(doneTask);
       var isID = doneTask.location && String(doneTask.location).toUpperCase().indexOf("VV") === 0;
-      completedRowSet[String(doneTask.row)] = true;
 
-      var sIdx = skippedRows.indexOf(Number(doneTask.row));
-      if (sIdx !== -1) skippedRows.splice(sIdx, 1);
+      for (var i = 0; i < doneIds.length; i++) {
+        completedRowSet[String(doneIds[i])] = true;
+        var sIdx = skippedRows.indexOf(doneIds[i]);
+        if (sIdx !== -1) skippedRows.splice(sIdx, 1);
+      }
 
       if (shortQty === 0 && prefetchQueue.length > 0) {
         var nextT = prefetchQueue.shift();
-        var nextAfterLoc = prefetchQueue.length > 0 ? prefetchQueue[0].location : nextAfterBuffer;
 
         curTotalRemainQty = Math.max(0, curTotalRemainQty - Number(doneTask.qty));
         if (isID && curTotalRemainBox > 0) curTotalRemainBox -= 1;
 
-        renderCurrentTaskUI(nextT, nextAfterLoc);
-        enqueuePickComplete(doneTask.row, pickedQty, 0, nextT.row);
+        renderCurrentTaskUI(nextT);
+        enqueuePickComplete(doneIds, pickedQty, 0, nextT);
       } else {
         prefetchQueue = [];
         waitingForServerTask = true;
         showFastLoadingUI(shortQty > 0 ? "결품 기록 중..." : "피킹 완료 처리 중...");
-        enqueuePickComplete(doneTask.row, pickedQty, shortQty, null);
+        enqueuePickComplete(doneIds, pickedQty, shortQty, null);
       }
     }
 
@@ -1462,10 +1583,12 @@
       if (!task || waitingForServerTask) return;
 
       var executeSkip = function() {
-        var targetId = Number(task.row);
-        var prevIdx = skippedRows.indexOf(targetId);
-        if (prevIdx !== -1) skippedRows.splice(prevIdx, 1);
-        skippedRows.push(targetId);
+        var targetIds = getTaskRowIds(task);
+        for (var i = 0; i < targetIds.length; i++) {
+          var prevIdx = skippedRows.indexOf(targetIds[i]);
+          if (prevIdx !== -1) skippedRows.splice(prevIdx, 1);
+          skippedRows.push(targetIds[i]);
+        }
 
         waitPendingSavesThen(async function() {
           prefetchQueue = [];
@@ -1478,17 +1601,18 @@
             var r = await rpcCall('oso_pda_skip_task', {
               p_wavekey: selectedWavekey,
               p_sheet_name: selectedSheet,
-              p_target_id: targetId,
+              p_target_ids: targetIds,
               p_skipped_ids: skippedRows.slice(),
               p_worker_name: worker,
               p_zones: selectedZones,
               p_qty_type: qtyType,
-              p_route_dir: routeDir
+              p_route_dir: activeRouteDir,
+              p_anchor_key: activeRouteAnchor
             });
             waitingForServerTask = false;
             setSyncPill("동기화 완료", "#34d399");
             applyTaskPayload(r);
-            if (r && r.task && Number(r.task.row) === targetId) {
+            if (r && r.task && targetIds.indexOf(Number(r.task.row)) !== -1) {
               statusDiv.innerHTML = "<span style='color:#fbbf24;'>마지막 남은 로케이션입니다. (스킵 재피킹)</span>";
             }
           } catch (err) {
@@ -1550,28 +1674,33 @@
         var m = false;
         var isID = task.location && String(task.location).toUpperCase().indexOf("VV") === 0;
 
-        var t_id = task.id ? strip0(String(task.id).replace(/[^a-zA-Z0-9]/g, '')) : "";
+        var rawIds = Array.isArray(task.it69s) && task.it69s.length > 0 ? task.it69s : (task.id ? [task.id] : []);
+        var validIds = rawIds.map(function(x) { return strip0(String(x || '').replace(/[^a-zA-Z0-9]/g, '')); }).filter(Boolean);
+
+        var rawOns = Array.isArray(task.ons) && task.ons.length > 0 ? task.ons : (task.on ? String(task.on).split(',') : []);
+        var validOns = rawOns.map(function(x) { return strip0(String(x || '').replace(/[^a-zA-Z0-9]/g, '')); }).filter(Boolean);
+
         var t_sku = task.sku ? strip0(String(task.sku).replace(/[^a-zA-Z0-9]/g, '')) : "";
-        var t_on = task.on ? strip0(String(task.on).replace(/[^a-zA-Z0-9]/g, '')) : "";
         var t_msku = task.msku ? strip0(String(task.msku).replace(/[^a-zA-Z0-9]/g, '')) : "";
 
         if (isID) {
-          if (strip0(s) === t_id) m = true;
+          if (validIds.indexOf(strip0(s)) !== -1) m = true;
         } else {
           var cleanS = strip0(s);
-          if (cleanS === t_sku || (s.length === 16 && cleanS !== t_id && cleanS !== t_msku)) {
+          if (cleanS === t_sku || (s.length === 16 && validIds.indexOf(cleanS) === -1 && cleanS !== t_msku)) {
+            triggerPickErrFlash();
             beep(false);
             vibratePattern('err');
             statusDiv.innerHTML = "<span style='color:#f43f5e; font-weight:bold;'>⛔ 16자리 SKU 직접 스캔 불가 — 상품 택(IT69/Pricetag)을 스캔하세요</span>";
             input.focus();
             return;
           }
-          if ((t_id && cleanS === t_id) || (t_msku && cleanS === t_msku)) {
+          if (validIds.indexOf(cleanS) !== -1 || (t_msku && cleanS === t_msku)) {
             m = true;
           } else if (s.length === 29) {
             var pSku = s.substring(2, 12) + s.substring(17, 19) + s.substring(20, 21) + s.substring(12, 15);
             var pOn = s.substring(21, 27);
-            if (strip0(pSku) === t_sku && strip0(pOn) === t_on) m = true;
+            if (strip0(pSku) === t_sku && (validOns.length === 0 || validOns.indexOf(strip0(pOn)) !== -1)) m = true;
           } else if (s.length >= 50) {
             var parsedMsku = s.substring(1, 15);
             var parsedMsku2 = s.substring(2, 16);
@@ -1580,30 +1709,29 @@
         }
 
         if (m) {
+          triggerPickFlash();
+          beep(true);
+          vibratePattern('ok');
           if (isID) {
             updateProgress(task.qty);
-            beep(true);
-            vibratePattern('ok');
             completeCurrentTaskZeroWait(task.qty, 0);
           } else {
             var nc = currentScanCount + 1;
             updateProgress(nc);
             if (nc < task.qty) {
-              beep(true);
-              vibratePattern('ok');
-              statusDiv.innerHTML = "<span style='color:#38bdf8; font-weight:bold;'>[검수 진행 중] " + nc + "개 스캔 완료</span>";
+              statusDiv.innerHTML = "<span style='color:#38bdf8; font-weight:bold;'>[검수 진행 중] " + nc + " / " + task.qty + "개 스캔 완료</span>";
             } else {
-              beep(true);
-              vibratePattern('ok');
               completeCurrentTaskZeroWait(task.qty, 0);
             }
           }
         } else {
+          triggerPickErrFlash();
           beep(false);
           vibratePattern('err');
           statusDiv.innerHTML = "<span style='color:#f43f5e; font-weight:bold;'>바코드 불일치 [길이:" + s.length + "] " + esc(s.substring(0, 16)) + "...</span>";
         }
       } catch (err) {
+        triggerPickErrFlash();
         beep(false);
         vibratePattern('err');
         statusDiv.innerHTML = "<span style='color:#ef4444; font-size:13px;'>시스템 오류: " + esc(err.message) + "</span>";
@@ -1616,6 +1744,7 @@
       var s = task.qty - currentScanCount;
       showModal('confirm', '결품 처리', "잔여 수량 " + s + "개를 결품 처리하시겠습니까?").then(function(c) {
         if (c) {
+          triggerPickErrFlash();
           beep(false);
           vibratePattern('err');
           completeCurrentTaskZeroWait(currentScanCount, s);
@@ -2074,7 +2203,6 @@
         return;
       }
       if (sortDebounceTimer) clearTimeout(sortDebounceTimer);
-      // Supabase RPC는 수십 ms 내 응답하므로 500ms 배치로 쾌적하게 동기화
       sortDebounceTimer = setTimeout(function() {
         sortDebounceTimer = null;
         flushSortVerifyQueue();
