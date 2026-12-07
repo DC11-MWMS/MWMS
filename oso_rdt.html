@@ -20,7 +20,8 @@
       --warn: #F59E0B;
       --err: #EF4444;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', -apple-system, sans-serif; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Malgun Gothic', -apple-system, sans-serif; }
     html, body { height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
 
     .layout {
@@ -35,7 +36,7 @@
     .term-col {
       display: flex; flex-direction: column;
       background: #000; border: 2px solid var(--border); border-radius: 8px; overflow: hidden;
-      min-width: 440px;
+      min-width: 460px;
     }
     .term-bar {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -61,8 +62,22 @@
     }
 
     #terminal-wrap {
-      flex: 1; padding: 12px; background: #000;
-      display: flex; align-items: flex-start; justify-content: center; overflow: auto;
+      flex: 1; padding: 16px; background: #050914;
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .rdt-bezel {
+      background: #000; padding: 14px 16px; border-radius: 8px;
+      border: 2px solid #334155; box-shadow: 0 0 24px rgba(0,0,0,0.7);
+    }
+    .xterm, .xterm * {
+      font-family: 'Consolas', 'D2Coding', 'Courier New', monospace !important;
+    }
+    .xterm-viewport {
+      overflow: hidden !important;
+      scrollbar-width: none !important;
+    }
+    .xterm-viewport::-webkit-scrollbar {
+      display: none !important;
     }
 
     /* Right: Monitoring Panel */
@@ -189,14 +204,15 @@
         <input type="text" id="inp-rdt-port" placeholder="23" style="width:58px;text-align:center;">
         <span>화면:</span>
         <select id="sel-rdt-size" onchange="applyTermSize()">
-          <option value="20x16">20×16 (표준 RDT)</option>
+          <option value="22x16">22×16 (표준 RDT · 추천)</option>
+          <option value="20x16">20×16 (기본)</option>
           <option value="24x20">24×20 (중형)</option>
           <option value="40x24">40×24 (대형)</option>
         </select>
         <button class="btn btn-green btn-sm" onclick="saveServerConfigShared()">공용 저장</button>
       </div>
 
-      <div id="terminal-wrap"></div>
+      <div id="terminal-wrap"><div class="rdt-bezel"><div id="terminal-mount"></div></div></div>
     </div>
 
     <!-- 우측: 모니터링 & 제어 패널 -->
@@ -402,7 +418,7 @@
     async function saveServerConfigShared() {
       const host = (document.getElementById('inp-rdt-host').value || '').trim();
       const port = (document.getElementById('inp-rdt-port').value || '').trim();
-      const size = document.getElementById('sel-rdt-size').value || '20x16';
+      const size = document.getElementById('sel-rdt-size').value || '22x16';
       if (!host || !port) { alert('Host와 Port를 입력하세요.'); return; }
 
       const cfgObj = { host, port, size };
@@ -430,10 +446,11 @@
 
     // ================= xterm.js 고정 규격 초기화 =================
     function getSizePreset() {
-      const val = document.getElementById('sel-rdt-size').value || '20x16';
-      if (val === '24x20') return { cols: 24, rows: 20, fontSize: 20 };
-      if (val === '40x24') return { cols: 40, rows: 24, fontSize: 16 };
-      return { cols: 20, rows: 16, fontSize: 24 };
+      const val = document.getElementById('sel-rdt-size').value || '22x16';
+      if (val === '20x16') return { cols: 20, rows: 16, fontSize: 22 };
+      if (val === '24x20') return { cols: 24, rows: 20, fontSize: 19 };
+      if (val === '40x24') return { cols: 40, rows: 24, fontSize: 15 };
+      return { cols: 22, rows: 16, fontSize: 22 };
     }
 
     function initTerminal() {
@@ -441,14 +458,14 @@
       term = new Terminal({
         cursorBlink: true,
         fontSize: sz.fontSize,
-        lineHeight: 1.18,
+        lineHeight: 1.2,
         fontFamily: 'Consolas, "Courier New", monospace',
         cols: sz.cols,
         rows: sz.rows,
-        scrollback: 200,
-        theme: { background: '#000000', foreground: '#E2E8F0', cursor: '#38BDF8' }
+        scrollback: 0,
+        theme: { background: '#000000', foreground: '#F1F5F9', cursor: '#38BDF8' }
       });
-      term.open(document.getElementById('terminal-wrap'));
+      term.open(document.getElementById('terminal-mount'));
       term.onData((data) => {
         if (ws && ws.readyState === WebSocket.OPEN) ws.send(data);
       });
