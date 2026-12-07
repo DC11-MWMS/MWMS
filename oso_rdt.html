@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DC11 MWMS - RDT 자율주행 전산 피킹</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+  <script src="./config.js"></script>
+  <style>
+    :root {
+      --navy: #00243D;
+      --blue: #3196C4;
+      --bg: #0F172A;
+      --panel: #1E293B;
+      --border: #334155;
+      --text: #F1F5F9;
+      --sub: #94A3B8;
+      --ok: #10B981;
+      --warn: #F59E0B;
+      --err: #EF4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', -apple-system, sans-serif; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      height: 100vh;
+      gap: 10px;
+      padding: 10px;
+    }
+
+    /* Left: RDT Terminal */
+    .term-col {
+      display: flex; flex-direction: column;
+      background: #000; border: 2px solid var(--border); border-radius: 8px; overflow: hidden;
+    }
+    .term-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--navy); padding: 8px 12px; border-bottom: 2px solid var(--blue);
+    }
+    .term-bar-left { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13.5px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px;
+      border-radius: 99px; font-size: 11.5px; font-weight: 700;
+    }
+    .pill.on { background: #064E3B; color: #6EE7B7; border: 1px solid #10B981; }
+    .pill.off { background: #450A0A; color: #FCA5A5; border: 1px solid #EF4444; }
+    .pill.wait { background: #451A03; color: #FDE68A; border: 1px solid #F59E0B; }
+    #terminal-wrap { flex: 1; padding: 6px; overflow: hidden; background: #000; }
+
+    /* Right: Control Panel */
+    .ctrl-col {
+      display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding-right: 2px;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+    }
+    .card-hd {
+      font-size: 12.5px; font-weight: 800; color: #38BDF8; margin-bottom: 8px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .meta-row {
+      display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--sub);
+    }
+    .meta-chip {
+      background: #0F172A; border: 1px solid var(--border); border-radius: 5px;
+      padding: 4px 8px; color: #E2E8F0; font-weight: 700;
+    }
+    .meta-chip strong { color: #38BDF8; }
+
+    .form-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+    .form-row:last-child { margin-bottom: 0; }
+    .form-row label { font-size: 12px; font-weight: 700; color: var(--sub); min-width: 78px; }
+    input[type="text"], input[type="number"], select {
+      flex: 1; height: 34px; padding: 0 10px; border-radius: 5px;
+      border: 1.5px solid #475569; background: #0F172A; color: #fff;
+      font-size: 13px; font-weight: 700; outline: none;
+    }
+    input:focus, select:focus { border-color: #38BDF8; }
+    input:disabled, select:disabled { opacity: 0.55; }
+
+    .btn {
+      height: 34px; padding: 0 12px; border-radius: 5px; border: none;
+      font-size: 12.5px; font-weight: 800; cursor: pointer; color: #fff;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-blue { background: #0284C7; }
+    .btn-blue:hover:not(:disabled) { background: #0369A1; }
+    .btn-green { background: #059669; }
+    .btn-green:hover:not(:disabled) { background: #047857; }
+    .btn-amber { background: #D97706; }
+    .btn-amber:hover:not(:disabled) { background: #B45309; }
+    .btn-red { background: #DC2626; }
+    .btn-red:hover:not(:disabled) { background: #B91C1C; }
+    .btn-slate { background: #334155; border: 1px solid #475569; }
+    .btn-slate:hover:not(:disabled) { background: #475569; }
+    .btn-sm { height: 28px; padding: 0 9px; font-size: 11.5px; }
+
+    .prog-bar {
+      width: 100%; height: 10px; background: #0F172A; border-radius: 99px;
+      overflow: hidden; border: 1px solid var(--border); margin: 6px 0;
+    }
+    .prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #10B981, #38BDF8); transition: width 0.2s; }
+
+    .alert-box {
+      display: none; padding: 10px 12px; border-radius: 6px; margin-bottom: 8px;
+      font-size: 12.5px; line-height: 1.5;
+    }
+    .alert-box.short {
+      display: block; background: #451A03; border: 2px solid #F59E0B; color: #FEF3C7;
+    }
+    .alert-box.tote {
+      display: block; background: #1E3A8A; border: 2px solid #60A5FA; color: #DBEAFE;
+    }
+    .alert-box.err {
+      display: block; background: #450A0A; border: 2px solid #EF4444; color: #FECACA;
+    }
+
+    .log-box {
+      height: 155px; overflow-y: auto; background: #0B1120; border: 1px solid var(--border);
+      border-radius: 5px; padding: 7px 9px; font-family: Consolas, monospace; font-size: 11.5px;
+      line-height: 1.45; color: #CBD5E1;
+    }
+    .log-ok { color: #34D399; }
+    .log-warn { color: #FBBF24; }
+    .log-err { color: #F87171; }
+    .log-info { color: #38BDF8; }
+
+    details.tune-box {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px;
+    }
+    details.tune-box summary {
+      cursor: pointer; font-size: 12px; font-weight: 800; color: var(--sub); user-select: none;
+    }
+    .tune-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 9px;
+    }
+    .tune-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: #CBD5E1; }
+    .tune-item input { width: 68px; flex: none; height: 26px; font-size: 11.5px; text-align: right; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <!-- 좌측: xterm.js RDT 터미널 -->
+    <div class="term-col">
+      <div class="term-bar">
+        <div class="term-bar-left">
+          <span>🖥️ RDT 터미널</span>
+          <span id="rdt-pill" class="pill off">● 연결 안됨</span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-slate btn-sm" onclick="sendEscTwice()">ESC × 2</button>
+          <button class="btn btn-blue btn-sm" onclick="connectRdt()">🔌 RDT 재연결</button>
+        </div>
+      </div>
+      <div id="terminal-wrap"></div>
+    </div>
+
+    <!-- 우측: 자율주행 제어 패널 -->
+    <div class="ctrl-col">
+      <!-- 1. 기본 정보 -->
+      <div class="card">
+        <div class="card-hd">
+          <span>🚀 OSO 전산 피킹 자율주행 (11단계)</span>
+          <button class="btn btn-slate btn-sm" onclick="reloadWaveData()">🔄 DB 새로고침</button>
+        </div>
+        <div class="meta-row">
+          <span class="meta-chip">Wavekey: <strong id="ui-wk">-</strong></span>
+          <span class="meta-chip">작업자: <strong id="ui-worker">-</strong></span>
+          <span class="meta-chip">전체 미완료: <strong id="ui-total-rem">-</strong></span>
+        </div>
+      </div>
+
+      <!-- 2. 매장 / 컨셉 / 토트 설정 -->
+      <div class="card">
+        <div class="card-hd"><span>1. 매장 라벨 스캔 및 토트 설정</span></div>
+        <div class="form-row">
+          <label for="inp-store">매장 바코드</label>
+          <input type="text" id="inp-store" placeholder="매장 라벨 스캔 후 Enter (예: KR0008)" style="text-transform:uppercase;" onkeydown="if(event.key==='Enter') onStoreScan()">
+          <button class="btn btn-blue btn-sm" onclick="onStoreScan()">확인</button>
+        </div>
+
+        <div id="concept-row" class="form-row" style="display:none;">
+          <label for="sel-concept">컨셉 선택</label>
+          <select id="sel-concept" onchange="onConceptChange()"></select>
+        </div>
+
+        <div id="store-summary" style="font-size:12px;color:#FDE047;margin:4px 0 8px 0;min-height:18px;"></div>
+
+        <div class="form-row">
+          <label for="inp-tote-cnt">토트 개수</label>
+          <input type="number" id="inp-tote-cnt" min="1" max="20" value="1" style="max-width:85px;" onchange="updateToteSplitHint()">
+          <span id="tote-split-hint" style="font-size:11.5px;color:var(--sub);">1개 토트로 전체 진행</span>
+        </div>
+
+        <div class="form-row">
+          <label for="inp-tote-id">토트 ID</label>
+          <input type="text" id="inp-tote-id" placeholder="영문/숫자/_/- (예: TOTE001)" style="text-transform:uppercase;" onkeydown="if(event.key==='Enter') startAutoPilot()">
+        </div>
+
+        <div style="display:flex;gap:6px;margin-top:10px;">
+          <button id="btn-start" class="btn btn-green" style="flex:1.4;" onclick="startAutoPilot()">▶ 자율주행 시작</button>
+          <button id="btn-pause" class="btn btn-amber" style="flex:1;" onclick="togglePause()" disabled>⏸ 일시정지</button>
+          <button id="btn-stop" class="btn btn-red" style="flex:0.8;" onclick="stopAutoPilot()" disabled>⏹ 중지</button>
+        </div>
+      </div>
+
+      <!-- 3. 인터랙션 알림 (쇼트픽 / 다음 토트 스캔) -->
+      <div id="short-alert" class="alert-box short">
+        <div style="font-weight:800;margin-bottom:4px;">⚠️ 쇼트픽(S) 품목 감지 — 자율주행 일시정지</div>
+        <div id="short-alert-msg"></div>
+        <div style="margin-top:8px;display:flex;gap:6px;">
+          <button class="btn btn-amber btn-sm" onclick="resumeAfterShortPick()">✅ 조치 완료 · 계속 진행</button>
+          <button class="btn btn-red btn-sm" onclick="stopAutoPilot()">⏹ 중지</button>
+        </div>
+      </div>
+
+      <div id="tote-alert" class="alert-box tote">
+        <div style="font-weight:800;margin-bottom:4px;">📦 토트 분할 한도 도달 — 다음 토트 ID 스캔</div>
+        <div id="tote-alert-msg"></div>
+        <div class="form-row" style="margin-top:8px;">
+          <input type="text" id="inp-next-tote" placeholder="다음 토트 ID 스캔 후 Enter" style="text-transform:uppercase;" onkeydown="if(event.key==='Enter') applyNextTote()">
+          <button class="btn btn-blue btn-sm" onclick="applyNextTote()">적용 · 재개</button>
+        </div>
+      </div>
+
+      <!-- 4. 진행률 & 로그 -->
+      <div class="card">
+        <div class="card-hd">
+          <span>2. 실시간 진행 현황</span>
+          <span id="ui-prog-txt" style="color:#E2E8F0;">0 / 0 (0%)</span>
+        </div>
+        <div class="prog-bar"><div id="ui-prog-fill" class="prog-fill"></div></div>
+        <div id="ui-step-txt" style="font-size:12px;color:#93C5FD;margin-bottom:6px;">대기 중 — 매장 라벨을 스캔해 주세요.</div>
+        <div id="log-box" class="log-box"></div>
+      </div>
+
+      <!-- 5. 속도 튜닝 (접이식) -->
+      <details class="tune-box">
+        <summary>⚙️ 속도 튜닝 (ms) — 로컬 브라우저 저장</summary>
+        <div class="tune-grid">
+          <div class="tune-item"><span>skuKeyGap</span><input type="number" id="t-skuKeyGap" value="15"></div>
+          <div class="tune-item"><span>skuToQtyWait</span><input type="number" id="t-skuToQtyWait" value="120"></div>
+          <div class="tune-item"><span>qtyKeyGap</span><input type="number" id="t-qtyKeyGap" value="15"></div>
+          <div class="tune-item"><span>qtyAfterWait</span><input type="number" id="t-qtyAfterWait" value="150"></div>
+          <div class="tune-item"><span>menuKeyGap</span><input type="number" id="t-menuKeyGap" value="25"></div>
+          <div class="tune-item"><span>menuEnterWait</span><input type="number" id="t-menuEnterWait" value="180"></div>
+          <div class="tune-item"><span>loopWait</span><input type="number" id="t-loopWait" value="220"></div>
+          <div class="tune-item"><button class="btn btn-slate btn-sm" style="width:100%;" onclick="saveTuneSettings()">저장</button></div>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <script>
+    const WS_URL = 'ws://127.0.0.1:8765';
+    const TUNE_STORAGE_KEY = 'DC11_OSO_RDT_TUNE_V1';
+    const TOTE_REGEX = /^[A-Z0-9_-]{2,30}$/;
+
+    const params = new URLSearchParams(location.search);
+    const WAVEKEY = (params.get('wavekey') || '').trim();
+    const IS_ARCHIVED = params.get('archived') === 'true';
+
+    let term = null, fitAddon = null, ws = null, wsConnected = false;
+    let workerName = 'UNKNOWN';
+    let allWaveRows = [];
+    let flagshipSet = new Set();
+
+    // Current target store / concept
+    let curStore = '';
+    let curConcept = ''; // '' for normal store, specific concept for flagship
+    let curRows = [];    // remaining rows for current store(+concept)
+    let curLoadkey = '';
+    let curToteId = '';
+    let toteTotalCount = 1;
+    let toteCurrentIndex = 1;
+    let toteLimitPerBox = 999999;
+    let toteDoneInCurrent = 0;
+
+    // AutoPilot state
+    let running = false;
+    let paused = false;
+    let pauseReason = ''; // 'MANUAL' | 'SHORT' | 'TOTE'
+    let pendingShortRow = null;
+    let doneCount = 0;
+    let totalTargetCount = 0;
+    let lastScreenSig = '';
+    let sameScreenRetry = 0;
+    let loopTimer = null;
+
+    let tune = {
+      skuKeyGap: 15,
+      skuToQtyWait: 120,
+      qtyKeyGap: 15,
+      qtyAfterWait: 150,
+      menuKeyGap: 25,
+      menuEnterWait: 180,
+      loopWait: 220
+    };
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    function log(msg, cls) {
+      const box = document.getElementById('log-box');
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, '0');
+      const ts = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+      const line = document.createElement('div');
+      if (cls) line.className = cls;
+      line.textContent = `[${ts}] ${msg}`;
+      box.appendChild(line);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function setStepText(txt) {
+      document.getElementById('ui-step-txt').textContent = txt;
+    }
+
+    function updateProgressUI() {
+      const pct = totalTargetCount > 0 ? Math.min(100, Math.round((doneCount / totalTargetCount) * 100)) : 0;
+      document.getElementById('ui-prog-txt').textContent = `${doneCount} / ${totalTargetCount} (${pct}%)`;
+      document.getElementById('ui-prog-fill').style.width = pct + '%';
+    }
+
+    // ================= 튜닝 설정 =================
+    function loadTuneSettings() {
+      try {
+        const raw = localStorage.getItem(TUNE_STORAGE_KEY);
+        if (raw) Object.assign(tune, JSON.parse(raw));
+      } catch (e) {}
+      Object.keys(tune).forEach((k) => {
+        const el = document.getElementById('t-' + k);
+        if (el) el.value = tune[k];
+      });
+    }
+
+    function saveTuneSettings() {
+      Object.keys(tune).forEach((k) => {
+        const el = document.getElementById('t-' + k);
+        if (el) tune[k] = Math.max(5, parseInt(el.value, 10) || tune[k]);
+      });
+      localStorage.setItem(TUNE_STORAGE_KEY, JSON.stringify(tune));
+      log('속도 튜닝 설정 저장 완료', 'log-ok');
+    }
+
+    // ================= xterm.js & WebSocket =================
+    function initTerminal() {
+      term = new Terminal({
+        cursorBlink: true,
+        fontSize: 15,
+        fontFamily: 'Consolas, "Courier New", monospace',
+        cols: 80,
+        rows: 24,
+        theme: { background: '#000000', foreground: '#E2E8F0' }
+      });
+      fitAddon = new FitAddon.FitAddon();
+      term.loadAddon(fitAddon);
+      term.open(document.getElementById('terminal-wrap'));
+      fitAddon.fit();
+      window.addEventListener('resize', () => { try { fitAddon.fit(); } catch (e) {} });
+
+      term.onData((data) => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'input', data }));
+        }
+      });
+    }
+
+    function setRdtPill(state, text) {
+      const el = document.getElementById('rdt-pill');
+      el.className = 'pill ' + state;
+      el.textContent = text;
+    }
+
+    function connectRdt() {
+      if (ws) { try { ws.close(); } catch (e) {} }
+      setRdtPill('wait', '● 연결 중...');
+      log('로컬 RDT 브릿지(127.0.0.1:8765) 연결 시도...', 'log-info');
+
+      ws = new WebSocket(WS_URL);
+      ws.onopen = () => {
+        wsConnected = true;
+        setRdtPill('on', '● RDT 온라인');
+        log('RDT 브릿지 연결 성공! (터미널에서 로그인 후 작업 시작)', 'log-ok');
+        term.focus();
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'output' && msg.data) term.write(msg.data);
+          else if (msg.type === 'status') log('[RDT] ' + msg.message, 'log-info');
+          else if (msg.type === 'error') log('[RDT 오류] ' + msg.message, 'log-err');
+        } catch (e) {
+          term.write(ev.data);
+        }
+      };
+      ws.onclose = () => {
+        wsConnected = false;
+        setRdtPill('off', '● 연결 끊김');
+        log('RDT 연결 종료됨. 작업자 PC에서 start_rdt_bridge.bat 실행 여부를 확인하세요.', 'log-warn');
+      };
+      ws.onerror = () => {
+        wsConnected = false;
+        setRdtPill('off', '● 브릿지 미실행');
+      };
+    }
+
+    function sendRaw(str) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'input', data: str }));
+      }
+    }
+
+    async function sendCharsWithEnter(text, keyGap, afterWait) {
+      const s = String(text || '');
+      for (let i = 0; i < s.length; i++) {
+        sendRaw(s[i]);
+        if (keyGap > 0) await sleep(keyGap);
+      }
+      sendRaw('\r');
+      if (afterWait > 0) await sleep(afterWait);
+    }
+
+    async function sendEscTwice() {
+      sendRaw('\x1b');
+      await sleep(140);
+      sendRaw('\x1b');
+      log('ESC × 2 전송', 'log-info');
+    }
+
+    // xterm 내부 버퍼에서 마지막 20줄 직접 판독 (클립보드 미사용)
+    function readTerminalLines(count = 20) {
+      if (!term || !term.buffer || !term.buffer.active) return [];
+      const buf = term.buffer.active;
+      const total = buf.length;
+      const start = Math.max(0, total - count);
+      const lines = [];
+      for (let i = start; i < total; i++) {
+        const l = buf.getLine(i);
+        if (l) lines.push(l.translateToString(true));
+      }
+      return lines;
+    }
+
+    // ================= Supabase 데이터 로드 =================
+    async function sceFetchAll(restPath) {
+      const pageSize = 1000;
+      let all = [];
+      for (let from = 0; from < 50000; from += pageSize) {
+        const chunk = await window.sceFetch(restPath, {
+          headers: { 'Range-Unit': 'items', 'Range': `${from}-${from + pageSize - 1}` }
+        });
+        if (!Array.isArray(chunk) || !chunk.length) break;
+        all = all.concat(chunk);
+        if (chunk.length < pageSize) break;
+      }
+      return all;
+    }
+
+    async function reloadWaveData() {
+      if (!WAVEKEY) {
+        log('URL에 wavekey 파라미터가 없습니다.', 'log-err');
+        return;
+      }
+      try {
+        const [rows, fsRows] = await Promise.all([
+          sceFetchAll(`oso_tasks?wavekey=eq.${encodeURIComponent(WAVEKEY)}&is_archived=eq.${IS_ARCHIVED ? 'true' : 'false'}&order=id.asc`),
+          window.sceFetch('oso_flagship_stores?select=store_code').catch(() => [])
+        ]);
+        allWaveRows = rows || [];
+        flagshipSet = new Set((fsRows || []).map((x) => String(x.store_code || '').trim().toUpperCase()));
+        updateTotalRemainUI();
+        log(`Wavekey [${WAVEKEY}] DB 로드 완료: 총 ${allWaveRows.length}건`, 'log-ok');
+      } catch (err) {
+        log('DB 로드 실패: ' + err.message, 'log-err');
+      }
+    }
+
+    function updateTotalRemainUI() {
+      const rem = allWaveRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
+      document.getElementById('ui-total-rem').textContent = `${rem.toLocaleString()} / ${allWaveRows.length.toLocaleString()}건`;
+    }
+
+    async function markRowPcDone(rowObj) {
+      const nowIso = new Date().toISOString();
+      rowObj.pc_pick_status = 'Y';
+      rowObj.pc_pick_worker = workerName;
+      rowObj.pc_picked_at = nowIso;
+      updateTotalRemainUI();
+
+      try {
+        await window.sceFetch(`oso_tasks?id=eq.${rowObj.id}`, {
+          method: 'PATCH',
+          headers: { 'Prefer': 'return=minimal' },
+          body: JSON.stringify({
+            pc_pick_status: 'Y',
+            pc_pick_worker: workerName,
+            pc_picked_at: nowIso
+          })
+        });
+      } catch (err) {
+        log(`DB 저장 오류 (ID:${rowObj.id}): ${err.message}`, 'log-err');
+      }
+    }
+
+    // ================= 매장 스캔 & 컨셉 선택 =================
+    function onStoreScan() {
+      if (running) return;
+      const inp = document.getElementById('inp-store');
+      const code = (inp.value || '').trim().toUpperCase();
+      if (!code) return;
+      inp.value = code;
+
+      const storeRows = allWaveRows.filter((r) => String(r.mark_for_key || '').trim().toUpperCase() === code);
+      if (!storeRows.length) {
+        alert(`현재 Wavekey [${WAVEKEY}]에 매장 [${code}] 데이터가 없습니다.`);
+        inp.select();
+        return;
+      }
+
+      const remRows = storeRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
+      if (!remRows.length) {
+        alert(`매장 [${code}]는 이미 전산 피킹이 100% 완료되었습니다.`);
+        inp.value = '';
+        inp.focus();
+        return;
+      }
+
+      // PDA 미피킹 경고 확인
+      const unpickedPda = remRows.filter((r) => !String(r.pick_status || '').trim());
+      if (unpickedPda.length > 0) {
+        const ok = confirm(`⚠️ 매장 [${code}]에 아직 PDA 피킹이 완료되지 않은 품목이 ${unpickedPda.length}건 있습니다.\n그래도 전산 피킹을 진행하시겠습니까?`);
+        if (!ok) { inp.select(); return; }
+      }
+
+      curStore = code;
+      const isFlagship = flagshipSet.has(code);
+      const conceptRow = document.getElementById('concept-row');
+      const selConcept = document.getElementById('sel-concept');
+
+      if (isFlagship) {
+        const concepts = Array.from(new Set(remRows.map((r) => String(r.concept || '').trim() || '(미지정)'))).sort();
+        selConcept.innerHTML = concepts.map((c) => {
+          const cnt = remRows.filter((r) => (String(r.concept || '').trim() || '(미지정)') === c).length;
+          return `<option value="${c}">${c} (잔여 ${cnt}건)</option>`;
+        }).join('');
+        conceptRow.style.display = 'flex';
+        curConcept = concepts[0];
+      } else {
+        conceptRow.style.display = 'none';
+        curConcept = '';
+      }
+
+      refreshCurrentTargetRows();
+      document.getElementById('inp-tote-id').focus();
+    }
+
+    function onConceptChange() {
+      curConcept = document.getElementById('sel-concept').value;
+      refreshCurrentTargetRows();
+    }
+
+    function refreshCurrentTargetRows() {
+      curRows = allWaveRows.filter((r) => {
+        if (String(r.mark_for_key || '').trim().toUpperCase() !== curStore) return false;
+        if (String(r.pc_pick_status || '').toUpperCase() === 'Y') return false;
+        if (curConcept) {
+          const c = String(r.concept || '').trim() || '(미지정)';
+          if (c !== curConcept) return false;
+        }
+        return true;
+      });
+
+      curLoadkey = curRows.length ? String(curRows[0].loadkey || '').trim() : '';
+      const shortCnt = curRows.filter((r) => String(r.pick_status || '').toUpperCase() === 'S').length;
+      const sumQty = curRows.reduce((acc, r) => acc + (Number(r.qty) || 0), 0);
+      const label = curConcept ? `${curStore} / ${curConcept}` : curStore;
+      document.getElementById('store-summary').textContent =
+        `선택됨: ${label} | Loadkey: ${curLoadkey || '-'} | 잔여 ${curRows.length}건 (${sumQty}개)` +
+        (shortCnt > 0 ? ` · ⚠️ 쇼트픽 ${shortCnt}건 포함` : '');
+
+      totalTargetCount = curRows.length;
+      doneCount = 0;
+      updateProgressUI();
+      updateToteSplitHint();
+    }
+
+    function updateToteSplitHint() {
+      const cnt = Math.max(1, parseInt(document.getElementById('inp-tote-cnt').value, 10) || 1);
+      const total = curRows.length;
+      const per = total > 0 ? Math.ceil(total / cnt) : 0;
+      document.getElementById('tote-split-hint').textContent =
+        cnt === 1 ? '1개 토트로 전체 진행' : `토트당 약 ${per}건씩 자동 분할 일시정지`;
+    }
+
+    // ================= 자율주행 제어 =================
+    function setControlButtons(isRun) {
+      document.getElementById('btn-start').disabled = isRun;
+      document.getElementById('btn-pause').disabled = !isRun;
+      document.getElementById('btn-stop').disabled = !isRun;
+      document.getElementById('inp-store').disabled = isRun;
+      document.getElementById('sel-concept').disabled = isRun;
+      document.getElementById('inp-tote-cnt').disabled = isRun;
+      document.getElementById('inp-tote-id').disabled = isRun;
+    }
+
+    function startAutoPilot() {
+      if (!wsConnected) {
+        alert('RDT 브릿지가 연결되어 있지 않습니다. 좌측 상단 [RDT 재연결]을 확인하세요.');
+        return;
+      }
+      if (!curStore || !curRows.length) {
+        alert('먼저 매장 바코드를 스캔해 대상을 선택해 주세요.');
+        document.getElementById('inp-store').focus();
+        return;
+      }
+      const toteId = (document.getElementById('inp-tote-id').value || '').trim().toUpperCase();
+      if (!TOTE_REGEX.test(toteId)) {
+        alert('토트 ID는 영문 대문자·숫자·_·- 조합(2~30자)만 가능합니다.\n(한영키가 한글로 되어 있는지 확인하세요!)');
+        document.getElementById('inp-tote-id').select();
+        return;
+      }
+
+      curToteId = toteId;
+      toteTotalCount = Math.max(1, parseInt(document.getElementById('inp-tote-cnt').value, 10) || 1);
+      toteCurrentIndex = 1;
+      toteLimitPerBox = toteTotalCount > 1 ? Math.ceil(curRows.length / toteTotalCount) : 999999;
+      toteDoneInCurrent = 0;
+
+      running = true;
+      paused = false;
+      pauseReason = '';
+      pendingShortRow = null;
+      lastScreenSig = '';
+      sameScreenRetry = 0;
+
+      document.getElementById('short-alert').style.display = 'none';
+      document.getElementById('tote-alert').style.display = 'none';
+      setControlButtons(true);
+      log(`▶ 자율주행 시작: ${curStore}${curConcept ? ' / ' + curConcept : ''} | Tote=${curToteId} (${curRows.length}건)`, 'log-ok');
+      setStepText('자율주행 실행 중 — RDT 화면 판독 대기...');
+      scheduleNextTick(100);
+    }
+
+    function togglePause() {
+      if (!running) return;
+      if (paused && (pauseReason === 'SHORT' || pauseReason === 'TOTE')) return;
+      paused = !paused;
+      pauseReason = paused ? 'MANUAL' : '';
+      document.getElementById('btn-pause').textContent = paused ? '▶ 재개' : '⏸ 일시정지';
+      setStepText(paused ? '⏸ 수동 일시정지 중' : '▶ 자율주행 재개');
+      log(paused ? '⏸ 일시정지됨' : '▶ 재개됨', 'log-warn');
+      if (!paused) scheduleNextTick(150);
+    }
+
+    function stopAutoPilot(silent) {
+      running = false;
+      paused = false;
+      pauseReason = '';
+      pendingShortRow = null;
+      if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
+      document.getElementById('short-alert').style.display = 'none';
+      document.getElementById('tote-alert').style.display = 'none';
+      document.getElementById('btn-pause').textContent = '⏸ 일시정지';
+      setControlButtons(false);
+      if (!silent) {
+        setStepText('⏹ 자율주행 중지됨');
+        log('⏹ 자율주행 중지됨', 'log-warn');
+      }
+    }
+
+    async function resumeAfterShortPick() {
+      if (pendingShortRow) {
+        await markRowPcDone(pendingShortRow);
+        doneCount++;
+        toteDoneInCurrent++;
+        updateProgressUI();
+        log(`쇼트픽 수동 조치 완료 처리: LOC=${pendingShortRow.loc}, SKU=${pendingShortRow.sku}`, 'log-ok');
+        pendingShortRow = null;
+      }
+      document.getElementById('short-alert').style.display = 'none';
+      paused = false;
+      pauseReason = '';
+      lastScreenSig = '';
+      sameScreenRetry = 0;
+      setStepText('▶ 쇼트픽 조치 후 자율주행 재개...');
+      scheduleNextTick(250);
+    }
+
+    async function applyNextTote() {
+      const inp = document.getElementById('inp-next-tote');
+      const nextId = (inp.value || '').trim().toUpperCase();
+      if (!TOTE_REGEX.test(nextId)) {
+        alert('토트 ID는 영문 대문자·숫자·_·- 조합(2~30자)만 가능합니다.');
+        inp.select();
+        return;
+      }
+      curToteId = nextId;
+      toteCurrentIndex++;
+      toteDoneInCurrent = 0;
+      document.getElementById('inp-tote-id').value = nextId;
+      inp.value = '';
+      document.getElementById('tote-alert').style.display = 'none';
+
+      log(`📦 다음 토트 적용 (${toteCurrentIndex}/${toteTotalCount}): ${curToteId} → ESC 전송 후 재개`, 'log-info');
+      sendRaw('\x1b');
+      await sleep(250);
+
+      paused = false;
+      pauseReason = '';
+      lastScreenSig = '';
+      sameScreenRetry = 0;
+      setStepText(`▶ 토트 ${toteCurrentIndex}/${toteTotalCount} (${curToteId}) 자율주행 중...`);
+      scheduleNextTick(200);
+    }
+
+    function scheduleNextTick(delayMs) {
+      if (!running || paused) return;
+      if (loopTimer) clearTimeout(loopTimer);
+      loopTimer = setTimeout(autoPilotTick, delayMs);
+    }
+
+    // ================= 11단계 RDT 자율주행 상태 머신 =================
+    async function autoPilotTick() {
+      if (!running || paused) return;
+
+      const lines = readTerminalLines(20);
+      const screenText = lines.join('\n');
+      const upper = screenText.toUpperCase();
+
+      // 11. No More Task -> 잔여 미완료 건 일괄 Y 마킹 후 ESC×2 종료
+      if (upper.includes('NO MORE TASK')) {
+        const leftovers = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
+        for (const r of leftovers) {
+          await markRowPcDone(r);
+          doneCount++;
+        }
+        updateProgressUI();
+        log(`✅ [11단계] No More Task 감지 — 잔여 ${leftovers.length}건 완료 처리 후 종료`, 'log-ok');
+        await sendEscTwice();
+        await finishCurrentTarget();
+        return;
+      }
+
+      // 10. PICKING COMPLETED -> Enter
+      if (upper.includes('PICKING COMPLETED')) {
+        setStepText('[10단계] PICKING COMPLETED → Enter');
+        log('[10단계] PICKING COMPLETED → Enter', 'log-ok');
+        sendRaw('\r');
+        scheduleNextTick(tune.menuEnterWait + 120);
+        return;
+      }
+
+      // 9. CLOSE CASE? -> 1
+      if (upper.includes('CLOSE CASE')) {
+        setStepText('[9단계] CLOSE CASE? → 1');
+        log('[9단계] CLOSE CASE? → 1', 'log-info');
+        await sendCharsWithEnter('1', tune.menuKeyGap, tune.menuEnterWait);
+        const rem = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
+        if (rem === 0) {
+          await finishCurrentTarget();
+          return;
+        }
+        scheduleNextTick(tune.loopWait);
+        return;
+      }
+
+      // 8. LOC: & QTY: -> 핵심 피킹 스캔
+      if (upper.includes('LOC:') && upper.includes('QTY:')) {
+        // 토트 분할 한도 체크
+        if (toteCurrentIndex < toteTotalCount && toteDoneInCurrent >= toteLimitPerBox) {
+          paused = true;
+          pauseReason = 'TOTE';
+          document.getElementById('tote-alert-msg').textContent =
+            `현재 토트(${curToteId}) ${toteDoneInCurrent}건 완료 (${toteCurrentIndex}/${toteTotalCount}). 다음 토트 ID를 스캔해 주세요.`;
+          document.getElementById('tote-alert').style.display = 'block';
+          document.getElementById('inp-next-tote').focus();
+          setStepText(`📦 토트 ${toteCurrentIndex}/${toteTotalCount} 완료 — 다음 토트 ID 대기`);
+          return;
+        }
+
+        const locMatch = screenText.match(/LOC:\s*([A-Za-z0-9\-_]+)/i);
+        const skuMatch = screenText.match(/SKU:\s*([A-Za-z0-9\-_]+)/i);
+        const rdtLoc = locMatch ? locMatch[1].trim().toUpperCase() : '';
+        const rdtSku = skuMatch ? skuMatch[1].trim().toUpperCase() : '';
+
+        const sig = `${rdtLoc}|${rdtSku}|${lines.slice(-4).join('|')}`;
+        if (sig === lastScreenSig) {
+          sameScreenRetry++;
+          if (sameScreenRetry > 5) {
+            paused = true;
+            pauseReason = 'MANUAL';
+            document.getElementById('btn-pause').textContent = '▶ 재개';
+            setStepText(`⚠️ 동일 화면 5회 반복 (${rdtLoc} / ${rdtSku}) — 수동 확인 필요`);
+            log(`⚠️ 동일 화면 5회 반복 정지: LOC=${rdtLoc}, SKU=${rdtSku}`, 'log-err');
+            return;
+          }
+        } else {
+          lastScreenSig = sig;
+          sameScreenRetry = 0;
+        }
+
+        const remRows = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
+        let matched = remRows.find((r) =>
+          String(r.loc || '').trim().toUpperCase() === rdtLoc &&
+          (!rdtSku || String(r.sku || '').trim().toUpperCase() === rdtSku)
+        );
+        if (!matched && rdtLoc) {
+          matched = remRows.find((r) => String(r.loc || '').trim().toUpperCase() === rdtLoc);
+        }
+
+        if (!matched) {
+          log(`⚠️ 매칭 행 없음 (LOC:${rdtLoc}, SKU:${rdtSku}) — 화면 대기 중`, 'log-warn');
+          scheduleNextTick(tune.loopWait + 150);
+          return;
+        }
+
+        // 쇼트픽(S) 감지 시 일시정지
+        if (String(matched.pick_status || '').toUpperCase() === 'S') {
+          paused = true;
+          pauseReason = 'SHORT';
+          pendingShortRow = matched;
+          document.getElementById('short-alert-msg').innerHTML =
+            `LOC: <strong>${matched.loc}</strong> / SKU: <strong>${matched.sku}</strong><br>` +
+            `원래수량: ${matched.qty} / 피킹수량: <strong>${matched.picked_qty}</strong> / 결품: <strong style="color:#F87171;">${matched.short_qty}</strong><br>` +
+            `좌측 RDT 터미널에서 수동 조치 후 아래 버튼을 눌러주세요.`;
+          document.getElementById('short-alert').style.display = 'block';
+          setStepText(`⚠️ 쇼트픽(S) 일시정지 — ${matched.loc} / ${matched.sku}`);
+          log(`⚠️ 쇼트픽(S) 일시정지: ${matched.loc} / ${matched.sku} (결품 ${matched.short_qty})`, 'log-warn');
+          return;
+        }
+
+        const sendSku = String(matched.sku || '').trim();
+        const sendQty = String(Number(matched.qty) || 1);
+        setStepText(`[8단계] 피킹 입력: ${matched.loc} | ${sendSku} | ${sendQty}개`);
+        log(`[8단계] ${matched.loc} / ${sendSku} / QTY:${sendQty}`, 'log-ok');
+
+        await sendCharsWithEnter(sendSku, tune.skuKeyGap, tune.skuToQtyWait);
+        await sendCharsWithEnter(sendQty, tune.qtyKeyGap, tune.qtyAfterWait);
+
+        await markRowPcDone(matched);
+        doneCount++;
+        toteDoneInCurrent++;
+        updateProgressUI();
+        scheduleNextTick(tune.loopWait);
+        return;
+      }
+
+      // 7. SCAN CARTON ID / DROP ID: -> 토트 ID 입력
+      if (upper.includes('SCAN CARTON ID') || upper.includes('DROP ID:')) {
+        setStepText(`[7단계] 토트 ID 입력 → ${curToteId}`);
+        log(`[7단계] 토트 ID → ${curToteId}`, 'log-info');
+        await sendCharsWithEnter(curToteId, tune.menuKeyGap, tune.menuEnterWait);
+        scheduleNextTick(tune.loopWait);
+        return;
+      }
+
+      // 6. START PICKING? -> 1
+      if (upper.includes('START PICKING')) {
+        setStepText('[6단계] START PICKING? → 1');
+        await sendCharsWithEnter('1', tune.menuKeyGap, tune.menuEnterWait);
+        scheduleNextTick(tune.loopWait);
+        return;
+      }
+
+      // 5. BLANK = System Assign -> Enter
+      if (upper.includes('BLANK = SYSTEM ASSIGN') || upper.includes('SYSTEM ASSIGN')) {
+        setStepText('[5단계] System Assign → Enter');
+        sendRaw('\r');
+        await sleep(tune.menuEnterWait);
+        scheduleNextTick(tune.loopWait);
+        return;
+      }
+
+      // 4. SELECT PUTAWAY ZONE -> 1
+      if (upper.includes('SELECT PUTAWAY ZONE')) {
+        setStepText('[4단계] SELECT PUTAWAY ZONE → 1');
+        await sendCharsWithEnter('1', tune.menuKeyGap, tune.menuEnterWait);
+        scheduleNextTick(tune.loopWait);
+        return;
+      }
+
+      // 3. LAST ORDERKEY: -> Enter
+      if (upper.includes('LAST ORDERKEY')) {
+        setStepText('[3단계] LAST ORDERKEY → Enter');
+        sendRaw('\r');
+        await sleep(tune.menuEnterWait);
+        scheduleNextTick(tune.loopWait);
+        return;
+      }
+
+      // 2. LOADKEY: -> Loadkey 입력
+      if (upper.includes('LOADKEY:')) {
+        setStepText(`[2단계] LOADKEY → ${curLoadkey}`);
+        log(`[2단계] LOADKEY → ${curLoadkey}`, 'log-info');
+        await sendCharsWithEnter(curLoadkey, tune.menuKeyGap, tune.menuEnterWait);
+        scheduleNextTick(tune.loopWait);
+        return;
+      }
+
+      // 1. WAVEKEY: -> Wavekey 입력
+      if (upper.includes('WAVEKEY:')) {
+        setStepText(`[1단계] WAVEKEY → ${WAVEKEY}`);
+        log(`[1단계] WAVEKEY → ${WAVEKEY}`, 'log-info');
+        await sendCharsWithEnter(WAVEKEY, tune.menuKeyGap, tune.menuEnterWait);
+        scheduleNextTick(tune.loopWait);
+        return;
+      }
+
+      scheduleNextTick(tune.loopWait);
+    }
+
+    // 현재 매장(또는 Flagship 컨셉) 완료 후 다음 루프 준비
+    async function finishCurrentTarget() {
+      stopAutoPilot(true);
+      const finishedLabel = curConcept ? `${curStore} / ${curConcept}` : curStore;
+      log(`🎉 [${finishedLabel}] 전산 피킹 완료!`, 'log-ok');
+
+      // 부모 창(DC11 MWMS) 상세 화면 자동 새로고침 시도
+      try {
+        if (window.opener && typeof window.opener.osoReloadDetail === 'function') {
+          window.opener.osoReloadDetail();
+        }
+      } catch (e) {}
+
+      // Flagship 매장이면 남은 다른 컨셉이 있는지 확인
+      if (flagshipSet.has(curStore)) {
+        const remStoreRows = allWaveRows.filter((r) =>
+          String(r.mark_for_key || '').trim().toUpperCase() === curStore &&
+          String(r.pc_pick_status || '').toUpperCase() !== 'Y'
+        );
+        if (remStoreRows.length > 0) {
+          const concepts = Array.from(new Set(remStoreRows.map((r) => String(r.concept || '').trim() || '(미지정)'))).sort();
+          const selConcept = document.getElementById('sel-concept');
+          selConcept.innerHTML = concepts.map((c) => {
+            const cnt = remStoreRows.filter((r) => (String(r.concept || '').trim() || '(미지정)') === c).length;
+            return `<option value="${c}">${c} (잔여 ${cnt}건)</option>`;
+          }).join('');
+          curConcept = concepts[0];
+          refreshCurrentTargetRows();
+          setStepText(`✅ ${finishedLabel} 완료 — 다음 컨셉 [${curConcept}] 토트 ID 스캔 대기`);
+          document.getElementById('inp-tote-id').value = '';
+          document.getElementById('inp-tote-id').focus();
+          return;
+        }
+      }
+
+      // 일반 매장 또는 Flagship 모든 컨셉 완료 -> 다음 매장 스캔 대기
+      curStore = '';
+      curConcept = '';
+      curRows = [];
+      document.getElementById('concept-row').style.display = 'none';
+      document.getElementById('store-summary').textContent = `✅ [${finishedLabel}] 완료! 다음 매장 바코드를 스캔하세요.`;
+      document.getElementById('inp-store').value = '';
+      document.getElementById('inp-tote-id').value = '';
+      setStepText(`✅ [${finishedLabel}] 완료 — 다음 매장 스캔 대기`);
+      document.getElementById('inp-store').focus();
+    }
+
+    // ================= 초기 구동 =================
+    async function boot() {
+      loadTuneSettings();
+      initTerminal();
+      document.getElementById('ui-wk').textContent = WAVEKEY || '(미지정)';
+
+      // 로그인 세션에서 작업자 이름 로드
+      try {
+        const saved = window.loadSceSession ? window.loadSceSession() : null;
+        if (saved && saved.login_id) {
+          const users = await window.sceFetch(`app_users?login_id=eq.${encodeURIComponent(saved.login_id)}&limit=1`);
+          if (users && users.length) {
+            workerName = users[0].display_name || users[0].login_id;
+          } else {
+            workerName = saved.login_id;
+          }
+        }
+      } catch (e) {}
+      document.getElementById('ui-worker').textContent = workerName;
+
+      connectRdt();
+      await reloadWaveData();
+      document.getElementById('inp-store').focus();
+    }
+
+    window.addEventListener('DOMContentLoaded', boot);
+  </script>
+</body>
+</html>

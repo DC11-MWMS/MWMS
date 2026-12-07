@@ -2172,7 +2172,11 @@ ${cdnTag}
   };
 
   window.osoOpenRdtNotice = function() {
-    toast('웹 팝업 RDT 자율주행 전산 피킹은 3단계에서 바로 이 버튼에 연결됩니다!', 'ok');
+    const w = oso.selectedWave;
+    if (!w || !w.wavekey) { toast('Wavekey 정보를 찾을 수 없습니다.', 'err'); return; }
+    const url = `./oso_rdt.html?wavekey=${encodeURIComponent(w.wavekey)}&archived=${w.is_archived ? 'true' : 'false'}`;
+    const pop = window.open(url, 'DC11_OSO_RDT', 'width=1360,height=820,resizable=yes,scrollbars=no');
+    if (!pop) toast('팝업이 차단되었습니다. 브라우저 팝업 허용 후 다시 눌러주세요.', 'err');
   };
 
   // ================= [기능] 통합 설정 모달 (Flagship / 권역 / 라벨 스튜디오) =================
