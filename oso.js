@@ -77,8 +77,79 @@
     studioDragEl: null,
     studioOffsetX: 0,
     studioOffsetY: 0,
-    studioPxPerMm: 5
+    studioPxPerMm: 5,
+
+    // Phase 2.5: Master tab, Center-shared columns & break times, Edit mode, Dashboard
+    masterTab: 'WAVES', // 'WAVES' | 'DASHBOARD'
+    detailColumns: [
+      'sheet_name', 'sort_seq', 'mark_for_key', 'region', 'concept',
+      'loc', 'zone', 'sku', 'qty',
+      'pick_status', 'picked_qty', 'short_qty', 'pick_worker',
+      'sorted_qty', 'sort_status', 'sort_worker',
+      'pc_pick_status', 'pc_pick_worker', 'descr'
+    ],
+    breakTimes: [
+      { label: '오전 휴게', start: '10:40', end: '10:55', enabled: true },
+      { label: '점심 시간', start: '12:00', end: '13:10', enabled: true },
+      { label: '오후 휴게', start: '15:20', end: '15:40', enabled: true },
+      { label: '추가 휴게', start: '18:00', end: '18:30', enabled: false }
+    ],
+    editMode: false,
+    dirtyMap: {},      // rowId -> patch object
+    selectedIds: new Set(),
+    dashProcess: 'PICKING', // 'PICKING' | 'SORTING' | 'PC'
+    dashSheetFilter: 'ALL',
+    dashData: null,
+    colDraft: []
   };
+
+  const DETAIL_COL_CATALOG = [
+    // 기본 / 매장
+    { key: 'sheet_name',      label: '브랜드 시트',    group: '기본 / 매장' },
+    { key: 'sort_seq',        label: '순번',          group: '기본 / 매장' },
+    { key: 'wavekey',         label: 'Wavekey',       group: '기본 / 매장' },
+    { key: 'loadkey',         label: 'Loadkey',       group: '기본 / 매장' },
+    { key: 'brand',           label: 'Brand',         group: '기본 / 매장' },
+    { key: 'mark_for_key',    label: '매장(Mark)',    group: '기본 / 매장' },
+    { key: 'region',          label: '권역',          group: '기본 / 매장' },
+    { key: 'concept',         label: '컨셉',          group: '기본 / 매장' },
+    { key: 'order_date',      label: '주문일자',       group: '기본 / 매장' },
+    // 로케이션 / 상품
+    { key: 'loc',             label: 'LOC',           group: '로케이션 / 상품' },
+    { key: 'zone',            label: 'Zone',          group: '로케이션 / 상품' },
+    { key: 'pickzone',        label: 'Pickzone',      group: '로케이션 / 상품' },
+    { key: 'logic_loc',       label: 'LogicLoc',      group: '로케이션 / 상품' },
+    { key: 'sku',             label: 'SKU',           group: '로케이션 / 상품' },
+    { key: 'manufacturersku', label: 'MfgSKU',        group: '로케이션 / 상품' },
+    { key: 'lot',             label: 'LOT',           group: '로케이션 / 상품' },
+    { key: 'it69',            label: 'IT69',          group: '로케이션 / 상품' },
+    { key: 'lottable12',      label: 'O/N(Lottable12)', group: '로케이션 / 상품' },
+    { key: 'db_status',       label: 'DB상태',        group: '로케이션 / 상품' },
+    { key: 'descr',           label: '상품설명',       group: '로케이션 / 상품' },
+    { key: 'qty',             label: '수량',          group: '로케이션 / 상품' },
+    // 작업 / 실적
+    { key: 'pick_status',     label: '피킹상태',       group: '작업 / 실적', editable: true },
+    { key: 'picked_qty',      label: '피킹수량',       group: '작업 / 실적', editable: true },
+    { key: 'short_qty',       label: '결품수량',       group: '작업 / 실적', editable: true },
+    { key: 'pick_worker',     label: '피킹작업자',     group: '작업 / 실적', editable: true },
+    { key: 'picked_at',       label: '피킹완료시각',    group: '작업 / 실적' },
+    { key: 'sorted_qty',      label: '분류수량',       group: '작업 / 실적', editable: true },
+    { key: 'sort_status',     label: '분류상태',       group: '작업 / 실적', editable: true },
+    { key: 'sort_worker',     label: '분류작업자',     group: '작업 / 실적', editable: true },
+    { key: 'sorted_at',       label: '분류완료시각',    group: '작업 / 실적' },
+    { key: 'pc_pick_status',  label: '전산피킹',       group: '작업 / 실적', editable: true },
+    { key: 'pc_pick_worker',  label: '전산작업자',     group: '작업 / 실적', editable: true },
+    { key: 'pc_picked_at',    label: '전산완료시각',    group: '작업 / 실적' }
+  ];
+  const DETAIL_COL_MAP = {};
+  DETAIL_COL_CATALOG.forEach((c) => { DETAIL_COL_MAP[c.key] = c; });
+  const DEFAULT_DETAIL_COLS = [
+    'sheet_name', 'sort_seq', 'mark_for_key', 'region', 'concept',
+    'loc', 'zone', 'sku', 'qty',
+    'pick_status', 'picked_qty', 'short_qty', 'pick_worker',
+    'sorted_qty', 'sort_status', 'sort_worker',
+    'pc_pick_status', 'pc_pick_worker', 'descr'
+  ];
 
   const esc = (s) => (window.escHtml ? window.escHtml(s) : String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'));
   const toast = (msg, type) => window.showToast ? window.showToast(msg, type) : alert(msg);
@@ -218,6 +289,55 @@
       .oso-qr-lbl { position: absolute; left: 0; width: 100%; top: 50%; margin-top: -10px; font-size: 10px; line-height: 1.1; color: #1D4ED8; background: rgba(255,255,255,0.85); }
       .oso-bc-box { background: #F1F5F9; border: 1px solid #334155; text-align: center; color: #1E293B; font-size: 10px; overflow: hidden; }
       .oso-pager { display: flex; align-items: center; gap: 8px; }
+
+      /* Edit Mode */
+      .oso-edit-bar {
+        display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+        background: #FEF3C7; border: 1.5px solid #F59E0B; border-radius: 5px;
+        padding: 9px 12px; margin-bottom: 10px; font-size: 12.5px; color: #92400E;
+      }
+      .oso-row-dirty td { background: #FEF9C3 !important; }
+      .oso-in-sel, .oso-in-num, .oso-in-txt {
+        height: 26px; padding: 0 5px; border: 1px solid #94A3B8; border-radius: 3px;
+        font-size: 12px; background: #fff; color: #0F172A; font-weight: 600;
+      }
+      .oso-in-num { width: 58px; text-align: right; }
+      .oso-in-txt { width: 88px; }
+      .oso-in-sel { min-width: 68px; }
+
+      /* Column Config Modal */
+      .oso-col-layout { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; }
+      .oso-col-group { background: #F8FAFC; border: 1px solid var(--border); border-radius: 5px; padding: 10px; margin-bottom: 10px; }
+      .oso-col-group h4 { font-size: 12px; color: var(--ms-navy); margin-bottom: 7px; border-bottom: 1px solid var(--border-light); padding-bottom: 4px; }
+      .oso-col-order-list { max-height: 410px; overflow-y: auto; border: 1px solid var(--border); border-radius: 5px; background: #fff; }
+      .oso-col-order-item {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        padding: 6px 10px; border-bottom: 1px solid var(--border-light); font-size: 12px;
+      }
+
+      /* Worker Dashboard */
+      .oso-break-bar {
+        background: #F8FAFC; border: 1px solid var(--border); border-radius: 5px;
+        padding: 10px 12px; margin-bottom: 12px;
+      }
+      .oso-break-list { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+      .oso-break-chip {
+        display: inline-flex; align-items: center; gap: 5px; background: #fff;
+        border: 1px solid #CBD5E1; border-radius: 5px; padding: 5px 8px; font-size: 12px;
+      }
+      .oso-break-chip.off { opacity: 0.55; background: #F1F5F9; }
+      .oso-break-chip input[type="text"] { width: 72px; height: 24px; padding: 0 5px; border: 1px solid #CBD5E1; border-radius: 3px; font-size: 11.5px; font-weight: 700; }
+      .oso-break-chip input[type="time"] { height: 24px; padding: 0 3px; border: 1px solid #CBD5E1; border-radius: 3px; font-size: 11.5px; }
+      .oso-proc-tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
+      .oso-proc-btn {
+        padding: 6px 13px; border-radius: 4px; border: 1px solid var(--border);
+        background: #F1F5F9; color: var(--text-sub); font-weight: 700; font-size: 12.5px; cursor: pointer;
+      }
+      .oso-proc-btn.active { background: var(--ms-navy); color: #fff; border-color: var(--ms-navy); }
+      .oso-uph-pill {
+        display: inline-block; padding: 2px 8px; border-radius: 99px;
+        background: #DBEAFE; color: #1D4ED8; font-weight: 800; font-size: 12px;
+      }
     `;
     document.head.appendChild(style);
   }
@@ -269,11 +389,27 @@
   }
 
   async function loadOsoMasters() {
-    const [fsRows, regRows, lblRows] = await Promise.all([
+    const [fsRows, regRows, lblRows, uiRows] = await Promise.all([
       window.sceFetch('oso_flagship_stores?order=store_code.asc').catch(() => []),
       window.sceFetch('oso_store_regions?order=store_code.asc').catch(() => []),
-      window.sceFetch("oso_label_configs?config_key=eq.OSO_DEFAULT&limit=1").catch(() => [])
+      window.sceFetch("oso_label_configs?config_key=eq.OSO_DEFAULT&limit=1").catch(() => []),
+      window.sceFetch('oso_ui_configs?select=config_key,config_value').catch(() => [])
     ]);
+
+    (uiRows || []).forEach((u) => {
+      if (u.config_key === 'OSO_DETAIL_COLUMNS' && Array.isArray(u.config_value) && u.config_value.length) {
+        const valid = u.config_value.filter((k) => !!DETAIL_COL_MAP[k]);
+        if (valid.length) oso.detailColumns = valid;
+      }
+      if (u.config_key === 'OSO_BREAK_TIMES' && Array.isArray(u.config_value)) {
+        oso.breakTimes = u.config_value.map((b) => ({
+          label: String(b.label || '휴게'),
+          start: String(b.start || '12:00'),
+          end: String(b.end || '13:00'),
+          enabled: b.enabled !== false
+        }));
+      }
+    });
 
     oso.flagships = (fsRows || []).map((x) => String(x.store_code || '').trim().toUpperCase()).filter(Boolean);
     oso.flagshipSet = new Set(oso.flagships);
@@ -373,6 +509,11 @@
         </div>
       </div>
 
+      <div class="oso-tabs" style="margin-bottom:14px;">
+        <button class="oso-tab ${oso.masterTab === 'WAVES' ? 'active' : ''}" onclick="osoSwitchMasterTab('WAVES')">📋 Wavekey 목록</button>
+        <button class="oso-tab ${oso.masterTab === 'DASHBOARD' ? 'active' : ''}" onclick="osoSwitchMasterTab('DASHBOARD')">📊 전체 작업자 현황 (활성 통합)</button>
+      </div>
+      <div id="oso-master-waves-wrap" style="display:${oso.masterTab === 'WAVES' ? 'block' : 'none'};">
       <div class="search-panel" id="sp-oso-master">
         <div class="search-panel-hd" onclick="document.getElementById('sp-oso-master').classList.toggle('collapsed')">
           <span>Wavekey 조회 (DB → MWMS) 및 목록 필터</span>
@@ -439,6 +580,8 @@
           </table>
         </div>
       </div>
+      </div>
+      <div id="oso-master-dash-wrap" style="display:${oso.masterTab === 'DASHBOARD' ? 'block' : 'none'};"></div>
     `;
     updateBridgePillUI();
   }
@@ -657,6 +800,9 @@
     oso.detailStatusFilter = 'ALL';
     oso.detailPage = 1;
     oso.detailRows = [];
+    oso.editMode = false;
+    oso.dirtyMap = {};
+    oso.selectedIds = new Set();
 
     renderDetailShell();
     await loadDetailRows();
@@ -691,6 +837,7 @@
           ${stBadge}
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap;">
+          ${canManage ? `<button id="oso-btn-edit-mode" class="btn ${oso.editMode ? 'btn-primary' : 'btn-outline'}" style="${oso.editMode ? 'background:#D97706;' : ''}" onclick="osoToggleEditMode()">${oso.editMode ? '✏️ 편집 모드 ON' : '✏️ 편집 모드'}</button>` : ''}
           <button class="btn btn-navy" onclick="osoPrintLabels()">🖨️ 매장 라벨 출력</button>
           <button class="btn btn-primary" style="background:#F59E0B;" onclick="osoOpenRdtNotice()">▶ 전산 피킹 (RDT)</button>
           <button class="btn btn-primary" style="background:#10B981;" onclick="osoOpenExcelModal()">📥 엑셀(.xlsx)</button>
@@ -705,6 +852,8 @@
       <div id="oso-detail-kpis" class="oso-kpi-grid"></div>
       <div id="oso-detail-tabs" class="oso-tabs"></div>
 
+      <div id="oso-detail-list-wrap">
+      <div id="oso-edit-bar-wrap"></div>
       <div class="search-panel" id="sp-oso-detail">
         <div class="search-panel-hd" onclick="document.getElementById('sp-oso-detail').classList.toggle('collapsed')">
           <span>상세 항목 필터</span>
@@ -734,34 +883,22 @@
       <div class="table-card">
         <div class="table-toolbar">
           <span id="oso-detail-count">데이터 불러오는 중...</span>
-          <div id="oso-detail-pager" class="oso-pager"></div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn btn-outline btn-sm" onclick="osoOpenColumnConfig()">⚙️ 컬럼 설정</button>
+            <div id="oso-detail-pager" class="oso-pager"></div>
+          </div>
         </div>
         <div class="table-scroll">
           <table>
-            <thead>
-              <tr>
-                <th>브랜드 시트</th>
-                <th>순번</th>
-                <th>매장</th>
-                <th>권역</th>
-                <th>컨셉</th>
-                <th>LOC</th>
-                <th>Zone</th>
-                <th>SKU</th>
-                <th>수량</th>
-                <th>피킹</th>
-                <th>분류</th>
-                <th>작업자(피킹/분류)</th>
-                <th>전산</th>
-                <th>상품설명</th>
-              </tr>
-            </thead>
+            <thead id="oso-detail-thead"></thead>
             <tbody id="oso-detail-tbody">
               <tr><td colspan="14" class="empty-row">상세 데이터를 불러오는 중입니다...</td></tr>
             </tbody>
           </table>
         </div>
       </div>
+      </div>
+      <div id="oso-detail-dash-wrap" style="display:none;"></div>
     `;
   }
 
@@ -843,6 +980,7 @@
       if (!counts[sName]) continue;
       html += `<button class="oso-tab ${oso.detailSheetTab === sName ? 'active' : ''}" onclick="osoSelectDetailTab('${esc(sName)}')">${esc(sName)} (${counts[sName].toLocaleString()})</button>`;
     }
+    html += `<button class="oso-tab ${oso.detailSheetTab === 'DASHBOARD' ? 'active' : ''}" style="margin-left:auto;" onclick="osoSelectDetailTab('DASHBOARD')">📊 작업자 현황</button>`;
     el.innerHTML = html;
   }
 
@@ -850,7 +988,17 @@
     oso.detailSheetTab = tab;
     oso.detailPage = 1;
     renderDetailTabs();
-    renderDetailTable();
+    const listWrap = document.getElementById('oso-detail-list-wrap');
+    const dashWrap = document.getElementById('oso-detail-dash-wrap');
+    if (tab === 'DASHBOARD') {
+      if (listWrap) listWrap.style.display = 'none';
+      if (dashWrap) dashWrap.style.display = 'block';
+      osoLoadAndRenderDashboard('DETAIL');
+    } else {
+      if (listWrap) listWrap.style.display = 'block';
+      if (dashWrap) dashWrap.style.display = 'none';
+      renderDetailTable();
+    }
   };
 
   window.osoOnDetailFilter = function() {
@@ -886,7 +1034,133 @@
     });
   }
 
+  function getEffectiveRow(r) {
+    const patch = oso.dirtyMap[r.id];
+    return patch ? Object.assign({}, r, patch) : r;
+  }
+
+  function renderEditBar() {
+    const wrap = document.getElementById('oso-edit-bar-wrap');
+    if (!wrap) return;
+    if (!oso.editMode) { wrap.innerHTML = ''; return; }
+
+    const dirtyCount = Object.keys(oso.dirtyMap).length;
+    const selCount = oso.selectedIds.size;
+    wrap.innerHTML = `
+      <div class="oso-edit-bar">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong>✏️ 편집 모드 활성</strong>
+          <span>변경된 행: <strong style="color:#B45309;">${dirtyCount}건</strong> · 체크 선택: <strong>${selCount}건</strong></span>
+          <button class="btn btn-primary btn-sm" style="background:#10B981;" ${dirtyCount === 0 ? 'disabled' : ''} onclick="osoSaveEdits()">💾 변경사항 저장 (${dirtyCount}건)</button>
+          <button class="btn btn-outline btn-sm" onclick="osoCancelEdits()">초기화/취소</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('RELEASE')">선택 배정 해제</button>
+          <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PICK_Y')">선택 피킹완료(Y)</button>
+          <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PC_Y')">선택 전산완료(Y)</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderDetailCell(r, key) {
+    const row = getEffectiveRow(r);
+    const id = r.id;
+    const isEdit = oso.editMode;
+
+    if (key === 'sheet_name') {
+      const col = SHEET_COLORS[row.sheet_name] || '#475569';
+      return `<span class="oso-sheet-pill" style="background:${col};">${esc(row.sheet_name)}</span>`;
+    }
+    if (key === 'sort_seq') return `<strong>${esc(row.sort_seq || '-')}</strong>`;
+    if (key === 'wavekey') return `<span style="font-family:Consolas,monospace;">${esc(row.wavekey || '-')}</span>`;
+    if (key === 'loadkey') return `<span style="font-family:Consolas,monospace;">${esc(row.loadkey || '-')}</span>`;
+    if (key === 'brand') return esc(row.brand || '-');
+    if (key === 'mark_for_key') return `<strong>${esc(row.mark_for_key)}</strong>`;
+    if (key === 'region') return esc(getRegion(row.mark_for_key));
+    if (key === 'concept') return esc(row.concept || '-');
+    if (key === 'order_date') return esc(row.order_date || '-');
+    if (key === 'loc') return `<span style="font-family:Consolas,monospace;font-weight:700;">${esc(row.loc)}</span>`;
+    if (key === 'zone') return esc(getDisplayZone(row.loc, row.pickzone));
+    if (key === 'pickzone') return esc(row.pickzone || '-');
+    if (key === 'logic_loc') return `<span style="font-family:Consolas,monospace;">${esc(row.logic_loc || '-')}</span>`;
+    if (key === 'sku') return `<span style="font-family:Consolas,monospace;">${esc(row.sku)}</span>`;
+    if (key === 'manufacturersku') return `<span style="font-family:Consolas,monospace;">${esc(row.manufacturersku || '-')}</span>`;
+    if (key === 'lot') return `<span style="font-family:Consolas,monospace;">${esc(row.lot || '-')}</span>`;
+    if (key === 'it69') return `<span style="font-family:Consolas,monospace;font-size:11px;">${esc(row.it69 || '-')}</span>`;
+    if (key === 'lottable12') return `<span style="font-family:Consolas,monospace;">${esc(row.lottable12 || '-')}</span>`;
+    if (key === 'db_status') return esc(row.db_status || '-');
+    if (key === 'qty') return `<strong>${Number(row.qty) || 0}</strong>`;
+    if (key === 'descr') return `<span style="display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(row.descr)}">${esc(row.descr)}</span>`;
+    if (key === 'picked_at') return `<span style="font-size:11px;color:var(--text-sub);white-space:nowrap;">${esc(formatDT(row.picked_at))}</span>`;
+    if (key === 'sorted_at') return `<span style="font-size:11px;color:var(--text-sub);white-space:nowrap;">${esc(formatDT(row.sorted_at))}</span>`;
+    if (key === 'pc_picked_at') return `<span style="font-size:11px;color:var(--text-sub);white-space:nowrap;">${esc(formatDT(row.pc_picked_at))}</span>`;
+
+    // Editable columns
+    const pst = String(row.pick_status || '').toUpperCase();
+    const sst = String(row.sort_status || '').toUpperCase();
+    const pcst = String(row.pc_pick_status || '').toUpperCase();
+
+    if (key === 'pick_status') {
+      if (isEdit) {
+        return `<select class="oso-in-sel" onchange="osoEditField(${id},'pick_status',this.value)">
+          <option value="" ${pst === '' ? 'selected' : ''}>대기</option>
+          <option value="Y" ${pst === 'Y' ? 'selected' : ''}>Y(완료)</option>
+          <option value="S" ${pst === 'S' ? 'selected' : ''}>S(결품)</option>
+        </select>`;
+      }
+      if (pst === 'Y') return '<span class="oso-st-chip oso-st-y">Y(완료)</span>';
+      if (pst === 'S') return '<span class="oso-st-chip oso-st-s">S(결품)</span>';
+      return '<span class="oso-st-chip oso-st-w">대기</span>';
+    }
+    if (key === 'picked_qty') {
+      if (isEdit) return `<input type="number" class="oso-in-num" min="0" max="${row.qty}" value="${Number(row.picked_qty) || 0}" onchange="osoEditField(${id},'picked_qty',this.value)">`;
+      return String(pst === 'Y' ? (Number(row.picked_qty) || Number(row.qty) || 0) : (Number(row.picked_qty) || 0));
+    }
+    if (key === 'short_qty') {
+      if (isEdit) return `<input type="number" class="oso-in-num" min="0" max="${row.qty}" value="${Number(row.short_qty) || 0}" onchange="osoEditField(${id},'short_qty',this.value)">`;
+      const sq = Number(row.short_qty) || 0;
+      return sq > 0 ? `<strong style="color:#EA580C;">${sq}</strong>` : '0';
+    }
+    if (key === 'pick_worker') {
+      if (isEdit) return `<input type="text" class="oso-in-txt" value="${esc(row.pick_worker || '')}" onchange="osoEditField(${id},'pick_worker',this.value)">`;
+      return esc(row.pick_worker || '-');
+    }
+    if (key === 'sorted_qty') {
+      if (isEdit) return `<input type="number" class="oso-in-num" min="0" max="${row.qty}" value="${Number(row.sorted_qty) || 0}" onchange="osoEditField(${id},'sorted_qty',this.value)">`;
+      return String(Number(row.sorted_qty) || 0);
+    }
+    if (key === 'sort_status') {
+      if (isEdit) {
+        return `<select class="oso-in-sel" onchange="osoEditField(${id},'sort_status',this.value)">
+          <option value="" ${sst === '' ? 'selected' : ''}>대기</option>
+          <option value="Y" ${sst === 'Y' ? 'selected' : ''}>Y(완료)</option>
+        </select>`;
+      }
+      return sst === 'Y' ? '<span class="oso-st-chip oso-st-y">Y</span>' : '<span class="oso-st-chip oso-st-w">-</span>';
+    }
+    if (key === 'sort_worker') {
+      if (isEdit) return `<input type="text" class="oso-in-txt" value="${esc(row.sort_worker || '')}" onchange="osoEditField(${id},'sort_worker',this.value)">`;
+      return esc(row.sort_worker || '-');
+    }
+    if (key === 'pc_pick_status') {
+      if (isEdit) {
+        return `<select class="oso-in-sel" onchange="osoEditField(${id},'pc_pick_status',this.value)">
+          <option value="" ${pcst === '' ? 'selected' : ''}>미완료</option>
+          <option value="Y" ${pcst === 'Y' ? 'selected' : ''}>Y(완료)</option>
+        </select>`;
+      }
+      return pcst === 'Y' ? '<span class="oso-st-chip oso-st-pc">Y</span>' : '<span class="oso-st-chip oso-st-w">-</span>';
+    }
+    if (key === 'pc_pick_worker') {
+      if (isEdit) return `<input type="text" class="oso-in-txt" value="${esc(row.pc_pick_worker || '')}" onchange="osoEditField(${id},'pc_pick_worker',this.value)">`;
+      return esc(row.pc_pick_worker || '-');
+    }
+    return esc(row[key] == null ? '-' : row[key]);
+  }
+
   function renderDetailTable() {
+    renderEditBar();
     const filtered = getFilteredDetailRows();
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / oso.detailPageSize));
@@ -907,58 +1181,605 @@
         : '';
     }
 
+    const cols = oso.detailColumns.filter((k) => !!DETAIL_COL_MAP[k]);
+    const thead = document.getElementById('oso-detail-thead');
+    if (thead) {
+      const allPageChecked = slice.length > 0 && slice.every((r) => oso.selectedIds.has(r.id));
+      const chkTh = oso.editMode
+        ? `<th style="width:32px;text-align:center;"><input type="checkbox" ${allPageChecked ? 'checked' : ''} onchange="osoTogglePageCheck(this.checked)"></th>`
+        : '';
+      thead.innerHTML = `<tr>${chkTh}${cols.map((k) => `<th>${esc(DETAIL_COL_MAP[k].label)}</th>`).join('')}</tr>`;
+    }
+
     const tbody = document.getElementById('oso-detail-tbody');
     if (!tbody) return;
+    const colSpan = cols.length + (oso.editMode ? 1 : 0);
     if (!slice.length) {
-      tbody.innerHTML = '<tr><td colspan="14" class="empty-row">조건에 맞는 작업 행이 없습니다.</td></tr>';
+      tbody.innerHTML = `<tr><td colspan="${colSpan}" class="empty-row">조건에 맞는 작업 행이 없습니다.</td></tr>`;
       return;
     }
 
     tbody.innerHTML = slice.map((r) => {
-      const zone = getDisplayZone(r.loc, r.pickzone);
-      const reg = getRegion(r.mark_for_key);
-      const st = String(r.pick_status || '').toUpperCase();
-      const pc = String(r.pc_pick_status || '').toUpperCase();
-      const targetSort = st === 'S' ? (Number(r.picked_qty) || 0) : (Number(r.qty) || 0);
-      const sQty = Number(r.sorted_qty) || 0;
-
-      const pickChip = st === 'Y'
-        ? `<span class="oso-st-chip oso-st-y">완료 (${r.qty})</span>`
-        : (st === 'S'
-          ? `<span class="oso-st-chip oso-st-s">결품 (${r.picked_qty}/${r.qty})</span>`
-          : '<span class="oso-st-chip oso-st-w">대기</span>');
-
-      const sortChip = (sQty >= targetSort && (st === 'Y' || st === 'S'))
-        ? `<span class="oso-st-chip oso-st-y">${sQty}/${targetSort}</span>`
-        : (sQty > 0
-          ? `<span class="oso-st-chip oso-st-s">${sQty}/${targetSort}</span>`
-          : `<span class="oso-st-chip oso-st-w">0/${targetSort}</span>`);
-
-      const pcChip = pc === 'Y'
-        ? '<span class="oso-st-chip oso-st-pc">Y</span>'
-        : '<span class="oso-st-chip oso-st-w">-</span>';
-
-      const workers = [r.pick_worker, r.sort_worker].filter(Boolean).join(' / ') || '-';
-      const col = SHEET_COLORS[r.sheet_name] || '#475569';
-
-      return `<tr>
-        <td><span class="oso-sheet-pill" style="background:${col};">${esc(r.sheet_name)}</span></td>
-        <td><strong>${esc(r.sort_seq || '-')}</strong></td>
-        <td><strong>${esc(r.mark_for_key)}</strong></td>
-        <td>${esc(reg)}</td>
-        <td>${esc(r.concept || '-')}</td>
-        <td style="font-family:Consolas,monospace;font-weight:700;">${esc(r.loc)}</td>
-        <td>${esc(zone)}</td>
-        <td style="font-family:Consolas,monospace;">${esc(r.sku)}</td>
-        <td><strong>${r.qty}</strong></td>
-        <td>${pickChip}</td>
-        <td>${sortChip}</td>
-        <td style="font-size:11.5px;color:var(--text-sub);">${esc(workers)}</td>
-        <td>${pcChip}</td>
-        <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(r.descr)}">${esc(r.descr)}</td>
-      </tr>`;
+      const dirtyCls = oso.dirtyMap[r.id] ? ' class="oso-row-dirty"' : '';
+      const chkTd = oso.editMode
+        ? `<td style="text-align:center;"><input type="checkbox" class="oso-row-chk" value="${r.id}" ${oso.selectedIds.has(r.id) ? 'checked' : ''} onchange="osoToggleRowCheck(${r.id}, this.checked)"></td>`
+        : '';
+      return `<tr${dirtyCls}>${chkTd}${cols.map((k) => `<td>${renderDetailCell(r, k)}</td>`).join('')}</tr>`;
     }).join('');
   }
+
+  // ================= [기능] Edit 모드 핸들러 =================
+  window.osoToggleEditMode = function() {
+    if (oso.editMode && Object.keys(oso.dirtyMap).length > 0) {
+      if (!confirm('저장하지 않은 변경사항이 있습니다. 편집 모드를 종료하고 취소할까요?')) return;
+    }
+    oso.editMode = !oso.editMode;
+    oso.dirtyMap = {};
+    oso.selectedIds = new Set();
+    const btn = document.getElementById('oso-btn-edit-mode');
+    if (btn) {
+      btn.className = 'btn ' + (oso.editMode ? 'btn-primary' : 'btn-outline');
+      btn.style.background = oso.editMode ? '#D97706' : '';
+      btn.textContent = oso.editMode ? '✏️ 편집 모드 ON' : '✏️ 편집 모드';
+    }
+    if (oso.detailSheetTab === 'DASHBOARD') {
+      osoSelectDetailTab('ALL');
+    } else {
+      renderDetailTable();
+    }
+  };
+
+  window.osoCancelEdits = function() {
+    oso.dirtyMap = {};
+    oso.selectedIds = new Set();
+    renderDetailTable();
+  };
+
+  window.osoToggleRowCheck = function(id, checked) {
+    if (checked) oso.selectedIds.add(id);
+    else oso.selectedIds.delete(id);
+    renderEditBar();
+  };
+
+  window.osoTogglePageCheck = function(checked) {
+    const filtered = getFilteredDetailRows();
+    const start = (oso.detailPage - 1) * oso.detailPageSize;
+    const slice = filtered.slice(start, start + oso.detailPageSize);
+    slice.forEach((r) => {
+      if (checked) oso.selectedIds.add(r.id);
+      else oso.selectedIds.delete(r.id);
+    });
+    renderDetailTable();
+  };
+
+  window.osoEditField = function(id, field, rawVal) {
+    const orig = oso.detailRows.find((x) => x.id === id);
+    if (!orig) return;
+    const cur = getEffectiveRow(orig);
+    const patch = Object.assign({}, oso.dirtyMap[id] || {});
+    const qty = Number(orig.qty) || 0;
+    const nowIso = new Date().toISOString();
+    const me = window.mwms && window.mwms.getUser() ? (window.mwms.getUser().display_name || window.mwms.getUser().login_id) : '';
+
+    if (field === 'pick_status') {
+      const st = String(rawVal || '').toUpperCase();
+      patch.pick_status = st;
+      if (st === 'Y') {
+        patch.picked_qty = qty;
+        patch.short_qty = 0;
+        patch.picked_at = cur.picked_at || nowIso;
+      } else if (st === '') {
+        patch.picked_qty = 0;
+        patch.short_qty = 0;
+        patch.pick_worker = '';
+        patch.picked_at = null;
+      } else if (st === 'S') {
+        const pq = Math.min(qty, Math.max(0, Number(cur.picked_qty) || 0));
+        patch.picked_qty = pq;
+        patch.short_qty = Math.max(0, qty - pq);
+        patch.picked_at = cur.picked_at || nowIso;
+      }
+    } else if (field === 'picked_qty') {
+      const pq = Math.min(qty, Math.max(0, parseInt(rawVal, 10) || 0));
+      patch.picked_qty = pq;
+      if (String(cur.pick_status || '').toUpperCase() === 'S' || pq < qty) {
+        patch.short_qty = Math.max(0, qty - pq);
+        if (pq === qty) { patch.pick_status = 'Y'; patch.short_qty = 0; }
+      }
+    } else if (field === 'short_qty') {
+      const sq = Math.min(qty, Math.max(0, parseInt(rawVal, 10) || 0));
+      patch.short_qty = sq;
+      patch.picked_qty = Math.max(0, qty - sq);
+      patch.pick_status = sq > 0 ? 'S' : 'Y';
+    } else if (field === 'pick_worker') {
+      patch.pick_worker = String(rawVal || '').trim();
+    } else if (field === 'sorted_qty') {
+      const target = String(cur.pick_status || '').toUpperCase() === 'S' ? (Number(cur.picked_qty) || 0) : qty;
+      const sq = Math.min(qty, Math.max(0, parseInt(rawVal, 10) || 0));
+      patch.sorted_qty = sq;
+      patch.sort_status = (sq >= target && target > 0) ? 'Y' : '';
+      patch.sorted_at = sq > 0 ? (cur.sorted_at || nowIso) : null;
+    } else if (field === 'sort_status') {
+      const sst = String(rawVal || '').toUpperCase();
+      const target = String(cur.pick_status || '').toUpperCase() === 'S' ? (Number(cur.picked_qty) || 0) : qty;
+      patch.sort_status = sst;
+      if (sst === 'Y') { patch.sorted_qty = target; patch.sorted_at = cur.sorted_at || nowIso; }
+      else { patch.sorted_at = null; }
+    } else if (field === 'sort_worker') {
+      patch.sort_worker = String(rawVal || '').trim();
+    } else if (field === 'pc_pick_status') {
+      const pcst = String(rawVal || '').toUpperCase();
+      patch.pc_pick_status = pcst;
+      if (pcst === 'Y') {
+        patch.pc_picked_at = cur.pc_picked_at || nowIso;
+        if (!cur.pc_pick_worker) patch.pc_pick_worker = me;
+      } else {
+        patch.pc_picked_at = null;
+      }
+    } else if (field === 'pc_pick_worker') {
+      patch.pc_pick_worker = String(rawVal || '').trim();
+    }
+
+    oso.dirtyMap[id] = patch;
+    renderDetailTable();
+  };
+
+  window.osoBulkAction = function(action) {
+    if (!oso.selectedIds.size) return;
+    const nowIso = new Date().toISOString();
+    const me = window.mwms && window.mwms.getUser() ? (window.mwms.getUser().display_name || window.mwms.getUser().login_id) : '';
+
+    oso.selectedIds.forEach((id) => {
+      const orig = oso.detailRows.find((x) => x.id === id);
+      if (!orig) return;
+      const patch = Object.assign({}, oso.dirtyMap[id] || {});
+      if (action === 'RELEASE') {
+        if (!orig.pick_status) patch.pick_worker = '';
+      } else if (action === 'PICK_Y') {
+        patch.pick_status = 'Y';
+        patch.picked_qty = Number(orig.qty) || 0;
+        patch.short_qty = 0;
+        patch.picked_at = orig.picked_at || nowIso;
+        if (!orig.pick_worker) patch.pick_worker = me;
+      } else if (action === 'PC_Y') {
+        patch.pc_pick_status = 'Y';
+        patch.pc_picked_at = orig.pc_picked_at || nowIso;
+        if (!orig.pc_pick_worker) patch.pc_pick_worker = me;
+      }
+      oso.dirtyMap[id] = patch;
+    });
+    renderDetailTable();
+    toast(`${oso.selectedIds.size}건 반영됨 — [변경사항 저장]을 눌러 DB에 저장하세요.`);
+  };
+
+  window.osoSaveEdits = async function() {
+    const ids = Object.keys(oso.dirtyMap);
+    if (!ids.length) return;
+    try {
+      for (const idStr of ids) {
+        const patch = oso.dirtyMap[idStr];
+        await window.sceFetch(`oso_tasks?id=eq.${encodeURIComponent(idStr)}`, {
+          method: 'PATCH',
+          headers: { 'Prefer': 'return=minimal' },
+          body: JSON.stringify(patch)
+        });
+      }
+      toast(`${ids.length}건의 수정 사항이 저장되었습니다!`);
+      oso.dirtyMap = {};
+      oso.selectedIds = new Set();
+      await loadDetailRows();
+    } catch (err) {
+      toast('저장 실패: ' + err.message, 'err');
+    }
+  };
+
+  // ================= [기능] 센터 공용 컬럼 설정 모달 =================
+  function ensureColumnConfigModal() {
+    if (document.getElementById('modal-oso-cols')) return;
+    const div = document.createElement('div');
+    div.className = 'modal-backdrop';
+    div.id = 'modal-oso-cols';
+    div.innerHTML = `
+      <div class="modal" style="max-width:740px;width:95vw;">
+        <div class="modal-hd">
+          <span>⚙️ 상세 리스트 컬럼 설정 (센터 공용 저장)</span>
+          <button class="modal-close" onclick="closeModal('modal-oso-cols')">&times;</button>
+        </div>
+        <div class="modal-bd">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;color:var(--text-sub);">체크한 컬럼만 표시되며, 우측에서 순서(▲/▼)를 바꿀 수 있습니다. 저장 시 전 PC에 공용 반영됩니다.</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-outline btn-sm" onclick="osoColPreset('DEFAULT')">기본 보기 복원</button>
+              <button class="btn btn-outline btn-sm" onclick="osoColPreset('ALL')">전체 선택</button>
+            </div>
+          </div>
+          <div class="oso-col-layout">
+            <div id="oso-col-checks"></div>
+            <div>
+              <div style="font-size:12px;font-weight:700;color:var(--ms-navy);margin-bottom:6px;">표시 순서 (<span id="oso-col-cnt">0</span>개 선택됨)</div>
+              <div id="oso-col-order" class="oso-col-order-list"></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-ft">
+          <button class="btn btn-outline" onclick="closeModal('modal-oso-cols')">취소</button>
+          <button class="btn btn-primary" onclick="osoSaveColumnConfig()">💾 센터 공용 저장</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(div);
+  }
+
+  window.osoOpenColumnConfig = function() {
+    ensureColumnConfigModal();
+    oso.colDraft = oso.detailColumns.slice();
+    renderColumnConfigBody();
+    openModal('modal-oso-cols');
+  };
+
+  function renderColumnConfigBody() {
+    const groups = ['기본 / 매장', '로케이션 / 상품', '작업 / 실적'];
+    const draftSet = new Set(oso.colDraft);
+
+    const chkWrap = document.getElementById('oso-col-checks');
+    chkWrap.innerHTML = groups.map((g) => {
+      const items = DETAIL_COL_CATALOG.filter((c) => c.group === g);
+      return `<div class="oso-col-group">
+        <h4>${esc(g)}</h4>
+        <div class="chk-grid" style="border:none;padding:0;background:transparent;">
+          ${items.map((c) => `
+            <label class="chk-item">
+              <input type="checkbox" ${draftSet.has(c.key) ? 'checked' : ''} onchange="osoToggleColDraft('${c.key}', this.checked)">
+              <span>${esc(c.label)}${c.editable ? ' <small style="color:#D97706;">(편집)</small>' : ''}</span>
+            </label>
+          `).join('')}
+        </div>
+      </div>`;
+    }).join('');
+
+    document.getElementById('oso-col-cnt').textContent = oso.colDraft.length;
+    const ordWrap = document.getElementById('oso-col-order');
+    ordWrap.innerHTML = oso.colDraft.map((k, i) => `
+      <div class="oso-col-order-item">
+        <span><strong>${i + 1}.</strong> ${esc(DETAIL_COL_MAP[k] ? DETAIL_COL_MAP[k].label : k)}</span>
+        <div style="display:flex;gap:4px;">
+          <button class="btn btn-outline btn-sm" ${i === 0 ? 'disabled' : ''} onclick="osoMoveColDraft(${i}, -1)">▲</button>
+          <button class="btn btn-outline btn-sm" ${i === oso.colDraft.length - 1 ? 'disabled' : ''} onclick="osoMoveColDraft(${i}, 1)">▼</button>
+        </div>
+      </div>
+    `).join('') || '<div style="padding:16px;text-align:center;color:var(--text-muted);">선택된 컬럼이 없습니다.</div>';
+  }
+
+  window.osoToggleColDraft = function(key, checked) {
+    if (checked) {
+      if (!oso.colDraft.includes(key)) oso.colDraft.push(key);
+    } else {
+      oso.colDraft = oso.colDraft.filter((k) => k !== key);
+    }
+    renderColumnConfigBody();
+  };
+
+  window.osoMoveColDraft = function(idx, delta) {
+    const ni = idx + delta;
+    if (ni < 0 || ni >= oso.colDraft.length) return;
+    const tmp = oso.colDraft[idx];
+    oso.colDraft[idx] = oso.colDraft[ni];
+    oso.colDraft[ni] = tmp;
+    renderColumnConfigBody();
+  };
+
+  window.osoColPreset = function(mode) {
+    oso.colDraft = (mode === 'ALL') ? DETAIL_COL_CATALOG.map((c) => c.key) : DEFAULT_DETAIL_COLS.slice();
+    renderColumnConfigBody();
+  };
+
+  window.osoSaveColumnConfig = async function() {
+    if (!oso.colDraft.length) { toast('최소 1개 이상의 컬럼을 선택하세요.', 'err'); return; }
+    try {
+      const u = window.mwms && window.mwms.getUser() ? window.mwms.getUser().login_id : '';
+      await window.sceFetch('oso_ui_configs', {
+        method: 'POST',
+        headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          config_key: 'OSO_DETAIL_COLUMNS',
+          config_value: oso.colDraft,
+          updated_by: u,
+          updated_at: new Date().toISOString()
+        })
+      });
+      oso.detailColumns = oso.colDraft.slice();
+      closeModal('modal-oso-cols');
+      renderDetailTable();
+      toast('상세 컬럼 설정이 센터 공용으로 저장되었습니다!');
+    } catch (err) {
+      toast('컬럼 설정 저장 실패: ' + err.message, 'err');
+    }
+  };
+
+  // ================= [기능] 작업자 현황 대시보드 (통합 + Wavekey 상세) =================
+  window.osoSwitchMasterTab = function(tab) {
+    oso.masterTab = tab;
+    renderMasterShell();
+    if (tab === 'DASHBOARD') {
+      osoLoadAndRenderDashboard('MASTER');
+    } else {
+      loadWaveSummaries();
+    }
+  };
+
+  function calcBreakOverlapMinutes(startIso, endIso) {
+    if (!startIso || !endIso) return 0;
+    const s = new Date(startIso);
+    const e = new Date(endIso);
+    if (isNaN(s.getTime()) || isNaN(e.getTime()) || e <= s) return 0;
+
+    let overlapMs = 0;
+    const dayCursor = new Date(s.getFullYear(), s.getMonth(), s.getDate());
+    const endDay = new Date(e.getFullYear(), e.getMonth(), e.getDate());
+
+    while (dayCursor <= endDay) {
+      for (const b of oso.breakTimes) {
+        if (!b.enabled || !b.start || !b.end) continue;
+        const [sh, sm] = b.start.split(':').map((x) => parseInt(x, 10) || 0);
+        const [eh, em] = b.end.split(':').map((x) => parseInt(x, 10) || 0);
+        const bs = new Date(dayCursor.getFullYear(), dayCursor.getMonth(), dayCursor.getDate(), sh, sm, 0);
+        const be = new Date(dayCursor.getFullYear(), dayCursor.getMonth(), dayCursor.getDate(), eh, em, 0);
+        if (be <= bs) continue;
+        const os = Math.max(s.getTime(), bs.getTime());
+        const oe = Math.min(e.getTime(), be.getTime());
+        if (oe > os) overlapMs += (oe - os);
+      }
+      dayCursor.setDate(dayCursor.getDate() + 1);
+    }
+    return Math.round(overlapMs / 60000);
+  }
+
+  function fmtTimeHM(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '-';
+    const p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  function fmtMins(mins) {
+    const m = Math.max(0, Math.round(mins));
+    const h = Math.floor(m / 60), r = m % 60;
+    return h > 0 ? `${h}시간 ${r}분` : `${r}분`;
+  }
+
+  async function osoLoadAndRenderDashboard(scope) {
+    const containerId = (scope === 'MASTER') ? 'oso-master-dash-wrap' : 'oso-detail-dash-wrap';
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = '<div class="table-card" style="padding:28px;text-align:center;color:var(--text-muted);">작업자 현황을 집계하는 중입니다...</div>';
+
+    try {
+      const payload = {
+        p_storerkey: 'HMOMNI',
+        p_wavekey: (scope === 'DETAIL' && oso.selectedWave) ? oso.selectedWave.wavekey : null,
+        p_is_archived: (scope === 'DETAIL' && oso.selectedWave) ? !!oso.selectedWave.is_archived : false,
+        p_sheet_name: oso.dashSheetFilter === 'ALL' ? null : oso.dashSheetFilter
+      };
+      oso.dashData = await window.sceFetch('rpc/oso_get_worker_dashboard', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      renderDashboardUI(scope);
+    } catch (err) {
+      el.innerHTML = `<div class="table-card" style="padding:24px;text-align:center;color:var(--danger);">집계 실패: ${esc(err.message)}</div>`;
+    }
+  }
+  window.osoRefreshDashboard = osoLoadAndRenderDashboard;
+
+  function renderDashboardUI(scope) {
+    const containerId = (scope === 'MASTER') ? 'oso-master-dash-wrap' : 'oso-detail-dash-wrap';
+    const el = document.getElementById(containerId);
+    if (!el) return;
+
+    const d = oso.dashData || { activePickers: [], pickingStats: [], sortingStats: [], pcPickingStats: [] };
+    const role = window.mwms && window.mwms.getUser() ? window.mwms.getUser().role : 'WORKER';
+    const canManage = (role === 'ADMIN' || role === 'MANAGER');
+
+    // 1. 휴게시간 설정 바
+    const breakHtml = `
+      <div class="oso-break-bar">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:12.5px;color:var(--ms-navy);">⏱️ 휴게 / 점심 시간 설정 (체크된 구간만 순수 작업시간에서 자동 차감)</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${canManage ? '<button class="btn btn-outline btn-sm" onclick="osoAddBreakTime(\'' + scope + '\')">+ 휴게 추가</button>' : ''}
+            ${canManage ? '<button class="btn btn-primary btn-sm" onclick="osoSaveBreakTimes(\'' + scope + '\')">💾 휴게시간 저장</button>' : ''}
+            <button class="btn btn-outline btn-sm" onclick="osoRefreshDashboard(\'' + scope + '\')">🔄 새로고침</button>
+          </div>
+        </div>
+        <div class="oso-break-list">
+          ${oso.breakTimes.map((b, i) => `
+            <div class="oso-break-chip ${b.enabled ? '' : 'off'}">
+              <input type="checkbox" ${b.enabled ? 'checked' : ''} ${canManage ? '' : 'disabled'} onchange="osoChangeBreak(${i},'enabled',this.checked,'${scope}')">
+              <input type="text" value="${esc(b.label)}" ${canManage ? '' : 'disabled'} onchange="osoChangeBreak(${i},'label',this.value,'${scope}')">
+              <input type="time" value="${esc(b.start)}" ${canManage ? '' : 'disabled'} onchange="osoChangeBreak(${i},'start',this.value,'${scope}')">
+              <span>~</span>
+              <input type="time" value="${esc(b.end)}" ${canManage ? '' : 'disabled'} onchange="osoChangeBreak(${i},'end',this.value,'${scope}')">
+              ${canManage ? `<button class="btn btn-danger-outline btn-sm" style="height:22px;padding:0 6px;" onclick="osoDelBreakTime(${i},'${scope}')">&times;</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    // 2. 실시간 피킹 투입 현황
+    const activeRows = (d.activePickers || []).map((a) => `
+      <tr>
+        <td><strong>${esc(a.worker)}</strong></td>
+        <td>${(a.zones || []).map((z) => `<span class="oso-sheet-pill" style="background:#0284C7;">${esc(z)}</span>`).join(' ') || '-'}</td>
+        <td><strong>${Number(a.remain_lines || 0).toLocaleString()}</strong>건</td>
+        <td><strong>${Number(a.remain_qty || 0).toLocaleString()}</strong>개</td>
+        ${canManage ? `<td style="width:130px;"><button class="btn btn-danger-outline btn-sm" onclick="osoReleaseWorker('${esc(a.worker)}','${scope}')">미피킹 배정 해제</button></td>` : ''}
+      </tr>
+    `).join('') || `<tr><td colspan="${canManage ? 5 : 4}" class="empty-row">현재 피킹 투입(미완료 배정) 중인 작업자가 없습니다.</td></tr>`;
+
+    // 3. 공정별 실적 표
+    const statsList = oso.dashProcess === 'PICKING'
+      ? (d.pickingStats || [])
+      : (oso.dashProcess === 'SORTING' ? (d.sortingStats || []) : (d.pcPickingStats || []));
+
+    const statsRows = statsList.map((s) => {
+      const startIso = s.start_at, endIso = s.end_at;
+      const totalMin = (startIso && endIso) ? Math.max(1, Math.round((new Date(endIso) - new Date(startIso)) / 60000)) : 0;
+      const breakMin = calcBreakOverlapMinutes(startIso, endIso);
+      const pureMin = totalMin > 0 ? Math.max(1, totalMin - breakMin) : 0;
+      const qty = Number(s.done_qty) || 0;
+      const uph = pureMin > 0 ? Math.round((qty / pureMin) * 60) : 0;
+      const shortTxt = (oso.dashProcess === 'PICKING' && Number(s.short_qty) > 0)
+        ? ` <span style="color:#EA580C;font-size:11px;">(결품 ${s.short_qty})</span>` : '';
+      const zoneTd = oso.dashProcess === 'PICKING'
+        ? `<td>${(s.zones || []).join(', ') || '-'}</td>` : '';
+
+      return `<tr>
+        <td><strong>${esc(s.worker)}</strong></td>
+        ${zoneTd}
+        <td>${Number(s.done_lines || 0).toLocaleString()}건</td>
+        <td><strong>${qty.toLocaleString()}개</strong>${shortTxt}</td>
+        <td>${esc(fmtTimeHM(startIso))}</td>
+        <td>${esc(fmtTimeHM(endIso))}</td>
+        <td>${fmtMins(totalMin)}</td>
+        <td style="color:var(--text-sub);">${breakMin > 0 ? `-${breakMin}분` : '0분'}</td>
+        <td><strong>${fmtMins(pureMin)}</strong></td>
+        <td><span class="oso-uph-pill">${uph.toLocaleString()} /h</span></td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="${oso.dashProcess === 'PICKING' ? 10 : 9}" class="empty-row">집계된 작업 실적이 없습니다.</td></tr>`;
+
+    const sheetOpts = ['ALL', ...OSO_SHEETS].map((sn) =>
+      `<option value="${esc(sn)}" ${oso.dashSheetFilter === sn ? 'selected' : ''}>${sn === 'ALL' ? '전체 브랜드' : sn}</option>`
+    ).join('');
+
+    el.innerHTML = `
+      ${breakHtml}
+
+      <div class="table-card" style="margin-bottom:14px;">
+        <div class="table-toolbar">
+          <strong>🏃 현재 피킹 투입(배정) 현황 (${(d.activePickers || []).length}명)</strong>
+          <span style="font-size:11.5px;color:var(--text-muted);">* PDA 작업자 이탈 시 [미피킹 배정 해제]로 남은 작업을 회수할 수 있습니다.</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>작업자</th>
+                <th>선택 / 배정 구역(Zone)</th>
+                <th>잔여 라인</th>
+                <th>잔여 수량</th>
+                ${canManage ? '<th>관리</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>${activeRows}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="oso-proc-tabs">
+        <button class="oso-proc-btn ${oso.dashProcess === 'PICKING' ? 'active' : ''}" onclick="osoSwitchDashProcess('PICKING','${scope}')">📦 피킹 실적 (${(d.pickingStats || []).length})</button>
+        <button class="oso-proc-btn ${oso.dashProcess === 'SORTING' ? 'active' : ''}" onclick="osoSwitchDashProcess('SORTING','${scope}')">🔀 분류(Sorting) 실적 (${(d.sortingStats || []).length})</button>
+        <button class="oso-proc-btn ${oso.dashProcess === 'PC' ? 'active' : ''}" onclick="osoSwitchDashProcess('PC','${scope}')">💻 전산 피킹(RDT) 실적 (${(d.pcPickingStats || []).length})</button>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:6px;">
+          <label style="font-size:12px;font-weight:700;color:var(--text-sub);">브랜드:</label>
+          <select class="form-control" style="height:30px;width:130px;" onchange="osoChangeDashSheet(this.value,'${scope}')">${sheetOpts}</select>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-toolbar">
+          <span>공정별 작업자 생산성 (시작: 첫 스캔 완료 시각 / 종료: 마지막 완료 시각)</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>작업자</th>
+                ${oso.dashProcess === 'PICKING' ? '<th>담당 구역</th>' : ''}
+                <th>완료 라인</th>
+                <th>완료 수량</th>
+                <th>시작</th>
+                <th>종료</th>
+                <th>총 경과</th>
+                <th>휴게 차감</th>
+                <th>순수 작업시간</th>
+                <th>생산성 (UPH)</th>
+              </tr>
+            </thead>
+            <tbody>${statsRows}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  window.osoSwitchDashProcess = function(proc, scope) {
+    oso.dashProcess = proc;
+    renderDashboardUI(scope);
+  };
+
+  window.osoChangeDashSheet = function(val, scope) {
+    oso.dashSheetFilter = val;
+    osoLoadAndRenderDashboard(scope);
+  };
+
+  window.osoChangeBreak = function(idx, field, val, scope) {
+    if (!oso.breakTimes[idx]) return;
+    oso.breakTimes[idx][field] = val;
+    renderDashboardUI(scope);
+  };
+
+  window.osoAddBreakTime = function(scope) {
+    oso.breakTimes.push({ label: '추가 휴게', start: '18:00', end: '18:30', enabled: true });
+    renderDashboardUI(scope);
+  };
+
+  window.osoDelBreakTime = function(idx, scope) {
+    oso.breakTimes.splice(idx, 1);
+    renderDashboardUI(scope);
+  };
+
+  window.osoSaveBreakTimes = async function(scope) {
+    try {
+      const u = window.mwms && window.mwms.getUser() ? window.mwms.getUser().login_id : '';
+      await window.sceFetch('oso_ui_configs', {
+        method: 'POST',
+        headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          config_key: 'OSO_BREAK_TIMES',
+          config_value: oso.breakTimes,
+          updated_by: u,
+          updated_at: new Date().toISOString()
+        })
+      });
+      toast('휴게시간 설정이 센터 공용으로 저장되었습니다!');
+      renderDashboardUI(scope);
+    } catch (err) {
+      toast('휴게시간 저장 실패: ' + err.message, 'err');
+    }
+  };
+
+  window.osoReleaseWorker = async function(workerName, scope) {
+    if (!confirm(`[${workerName}] 작업자에게 배정된 미피킹 작업을 모두 해제하시겠습니까?`)) return;
+    try {
+      let path = `oso_tasks?storerkey=eq.HMOMNI&pick_worker=eq.${encodeURIComponent(workerName)}&pick_status=eq.`;
+      if (scope === 'DETAIL' && oso.selectedWave) {
+        path += `&wavekey=eq.${encodeURIComponent(oso.selectedWave.wavekey)}&is_archived=eq.${oso.selectedWave.is_archived ? 'true' : 'false'}`;
+      } else {
+        path += `&is_archived=eq.false`;
+      }
+      await window.sceFetch(path, {
+        method: 'PATCH',
+        headers: { 'Prefer': 'return=minimal' },
+        body: JSON.stringify({ pick_worker: '' })
+      });
+      toast(`[${workerName}] 미피킹 배정이 해제되었습니다.`);
+      osoLoadAndRenderDashboard(scope);
+    } catch (err) {
+      toast('배정 해제 실패: ' + err.message, 'err');
+    }
+  };
 
   // ================= [기능] 엑셀(.xlsx) 다중 시트 다운로드 =================
   function ensureExcelModal() {
