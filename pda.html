@@ -1,465 +1,2254 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>DC11 MWMS - PDA</title>
-<link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
-<script src="./config.js"></script>
-<style>
-  :root {
-    --ms-navy: #00243D;
-    --ms-topbar: #3196C4;
-    --ms-blue: #42B0D5;
-    --bg: #F1F5F9;
-    --card: #FFFFFF;
-    --border: #CBD5E1;
-    --text: #0F172A;
-    --sub: #475569;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Pretendard', 'Malgun Gothic', sans-serif; -webkit-tap-highlight-color: transparent; }
-  body { background: #0B1926; min-height: 100vh; display: flex; justify-content: center; }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>DC11 MWMS - PDA</title>
+  <script src="./config.js"></script>
+  <style>
+    html, body {
+      margin: 0; padding: 0; background-color: #0f172a; color: #f1f5f9;
+      font-family: 'Malgun Gothic', 'Noto Sans KR', -apple-system, sans-serif;
+      -webkit-user-select: none; overflow-x: hidden;
+    }
+    body { padding: 10px; box-sizing: border-box; }
+    .pda-panel { width: 480px; max-width: 100%; margin: 0 auto; box-sizing: border-box; text-align: left; }
+    .card {
+      background: #1e293b; padding: 12px 14px; border-radius: 12px;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3); margin-bottom: 8px;
+      border: 2px solid #334155;
+      transition: background-color 0.08s ease, border-color 0.08s ease, box-shadow 0.08s ease;
+    }
+    .top-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; gap: 6px; }
+    .title-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px; border-bottom: 2px solid #334155; padding-bottom: 6px; margin-bottom: 7px; }
 
-  .device {
-    width: 100%;
-    max-width: 480px;
-    min-height: 100vh;
-    background: var(--bg);
-    display: flex;
-    flex-direction: column;
-  }
+    /* Auth / Home */
+    .brand-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: #00243D; border: 1px solid #3196C4; border-bottom: 3px solid #42B0D5;
+      padding: 10px 12px; border-radius: 10px; margin-bottom: 10px;
+    }
+    .brand-left { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 15px; color: #fff; }
+    .brand-user { font-size: 12px; color: #93c5fd; font-weight: 700; text-align: right; }
+    .auth-input {
+      background: #0f172a !important; color: #fff !important; border: 2px solid #475569 !important;
+      text-align: left !important; padding: 12px !important; font-size: 15px !important;
+    }
+    .auth-input:focus { outline: none; border-color: #42B0D5 !important; }
+    .auth-alert {
+      display: none; margin-top: 10px; padding: 10px; border-radius: 8px;
+      background: #450a0a; border: 1px solid #f43f5e; color: #fecaca; font-size: 13px; text-align: center;
+    }
+    .auth-alert.show { display: block; }
+    .module-tile {
+      width: 100%; text-align: left; padding: 16px 14px; border-radius: 10px; margin-top: 8px;
+      background: linear-gradient(135deg, #0369a1 0%, #0284c7 100%);
+      border: 2px solid #38bdf8; color: #fff; cursor: pointer;
+    }
+    .module-tile:active { transform: scale(0.99); }
+    .module-tile.disabled {
+      background: #1e293b; border: 1px dashed #475569; color: #64748b; cursor: default;
+    }
+    .tile-title { font-size: 17px; font-weight: 900; display: flex; justify-content: space-between; align-items: center; }
+    .tile-sub { font-size: 12px; color: #e0f2fe; margin-top: 4px; font-weight: 500; }
+    .module-tile.disabled .tile-sub { color: #64748b; }
+    .worker-banner {
+      background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px;
+      display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 10px;
+    }
 
-  /* Login View */
-  #pda-login {
-    flex: 1;
-    background: linear-gradient(160deg, #001A2C 0%, #00243D 65%, #1A6285 100%);
-    padding: 28px 20px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-  }
-  .pda-login-card {
-    background: #fff;
-    border-radius: 12px;
-    overflow: hidden;
-    box-shadow: 0 14px 36px rgba(0,0,0,0.35);
-  }
-  .pda-login-hd {
-    background: var(--ms-navy);
-    color: #fff;
-    padding: 20px;
-    border-bottom: 4px solid var(--ms-blue);
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .pda-login-hd h1 { font-size: 18px; font-weight: 700; }
-  .pda-login-hd p { font-size: 11.5px; color: #9EC4DB; margin-top: 2px; }
-  .pda-login-bd { padding: 20px; }
-  .fld { margin-bottom: 14px; }
-  .fld label { display: block; font-size: 12.5px; font-weight: 700; color: var(--sub); margin-bottom: 5px; }
-  .fld input {
-    width: 100%;
-    height: 46px;
-    padding: 0 12px;
-    font-size: 16px;
-    border: 2px solid var(--border);
-    border-radius: 8px;
-  }
-  .fld input:focus { outline: none; border-color: var(--ms-topbar); }
-  .btn-big {
-    width: 100%;
-    height: 48px;
-    background: var(--ms-topbar);
-    color: #fff;
-    border: none;
-    border-radius: 8px;
-    font-size: 16px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .btn-big:active { transform: scale(0.99); background: #2680AA; }
-  .pda-err {
-    margin-top: 12px;
-    padding: 10px;
-    border-radius: 6px;
-    background: #FEE2E2;
-    color: #991B1B;
-    font-size: 12.5px;
-    font-weight: 600;
-    display: none;
-  }
-  .pda-err.show { display: block; }
+    /* Sort flash / state */
+    .sort-card-flash { background-color: #059669 !important; border-color: #34d399 !important; box-shadow: 0 0 18px rgba(52, 211, 153, 0.55) !important; }
+    .sort-card-flash .sort-seq-num, .sort-card-flash .sort-store-num { color: #ffffff; }
+    .sort-card-checking { background-color: #1e293b !important; border-color: #f59e0b !important; }
+    .sort-card-err { background-color: #450a0a !important; border-color: #f43f5e !important; box-shadow: 0 0 14px rgba(244, 63, 94, 0.35) !important; }
 
-  /* Main PDA App */
-  #pda-app { display: none; flex: 1; flex-direction: column; }
-  .pda-hdr {
-    background: var(--ms-navy);
-    color: #fff;
-    padding: 12px 14px;
-    border-bottom: 3px solid var(--ms-blue);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-  }
-  .pda-brand-title { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
-  .pda-subbar {
-    background: var(--ms-topbar);
-    color: #fff;
-    padding: 8px 14px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    font-size: 12.5px;
-    font-weight: 700;
-  }
-  .pda-storer-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: rgba(0, 36, 61, 0.4);
-    padding: 4px 10px;
-    border-radius: 5px;
-    border: 1px solid rgba(255,255,255,0.3);
-  }
-  .pda-storer-sel {
-    background: var(--ms-navy);
-    color: #fff;
-    border: 1px solid rgba(255,255,255,0.4);
-    border-radius: 5px;
-    padding: 5px 8px;
-    font-size: 13px;
-    font-weight: 700;
-  }
-  .pda-logout {
-    background: rgba(255,255,255,0.14);
-    color: #fff;
-    border: 1px solid rgba(255,255,255,0.28);
-    border-radius: 5px;
-    padding: 5px 10px;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-  }
+    /* OSO Picking & Sorting Typography */
+    .location { font-size: clamp(28px, 9.5vw, 46px); font-weight: 900; color: #f43f5e; text-align: center; line-height: 1.08; margin: 2px 0 5px 0; letter-spacing: -0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .large-text { font-size: clamp(19px, 5.6vw, 26px); font-weight: 900; color: #ffffff; line-height: 1.2; text-align: center; margin: 6px 0; word-break: break-all; }
+    .item-descr { font-size: clamp(18px, 5vw, 23px); color: #fef08a; display: block; margin-top: 5px; font-weight: 800; line-height: 1.25; word-break: break-word; max-height: 3.85em; overflow: hidden; }
+    .large-qty { font-size: clamp(22px, 6.5vw, 31px); font-weight: 900; color: #34d399; text-align: center; margin: 5px 0; }
 
-  .pda-body { padding: 14px; flex: 1; }
-  .info-card {
-    background: #fff;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 14px;
-    margin-bottom: 14px;
-  }
-  .info-row {
-    display: flex;
-    justify-content: space-between;
-    padding: 6px 0;
-    border-bottom: 1px solid #F1F5F9;
-    font-size: 13px;
-  }
-  .info-row:last-child { border-bottom: none; }
-  .info-row .k { color: var(--sub); font-weight: 600; }
-  .info-row .v { font-weight: 700; color: var(--ms-navy); }
+    .sort-code { text-align: center; margin: 6px 0 6px 0; padding: 4px 0; line-height: 1.0; text-shadow: 0 3px 8px rgba(0,0,0,0.65); }
+    .sort-seq-num { font-size: clamp(96px, 32vw, 148px); font-weight: 900; color: #38bdf8; letter-spacing: -2px; line-height: 0.92; white-space: nowrap; }
+    .sort-seq-num.seq-3digit { font-size: clamp(78px, 25vw, 118px); }
+    .sort-seq-num.seq-4digit { font-size: clamp(64px, 20vw, 96px); }
+    .sort-store-sub { font-size: clamp(22px, 6.8vw, 34px); font-weight: 900; color: #fde047; margin-top: 6px; letter-spacing: 0.3px; line-height: 1.1; word-break: keep-all; }
+    .sort-concept-top { font-size: clamp(32px, 10.5vw, 50px); font-weight: 900; color: #fde047; margin-bottom: 4px; letter-spacing: 0.5px; line-height: 1.05; word-break: keep-all; }
+    .sort-store-num { font-size: clamp(84px, 28vw, 130px); font-weight: 900; color: #38bdf8; letter-spacing: -1px; line-height: 0.95; white-space: nowrap; }
+    .sort-store-num.len-md { font-size: clamp(58px, 19vw, 90px); }
+    .sort-store-num.len-sm { font-size: clamp(38px, 13vw, 60px); }
+    .sort-msg-text { font-size: clamp(28px, 9vw, 44px); font-weight: 900; color: #94a3b8; padding: 18px 0; }
 
-  .sec-title { font-size: 12px; font-weight: 700; color: var(--sub); margin: 4px 0 8px 2px; text-transform: uppercase; letter-spacing: 0.4px; }
-  .menu-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
-  .menu-tile {
-    background: #fff;
-    border: 1.5px solid var(--border);
-    border-radius: 10px;
-    padding: 16px;
-    text-align: left;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    cursor: pointer;
-  }
-  .menu-tile.disabled { opacity: 0.65; cursor: default; border-style: dashed; }
-  .menu-tile strong { display: block; font-size: 15px; color: var(--ms-navy); margin-bottom: 3px; }
-  .menu-tile span { font-size: 12px; color: var(--sub); }
-  .tile-tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 4px; background: #E0F2FE; color: #0369A1; }
+    #sortItemName { font-size: clamp(13px, 3.6vw, 15px); font-weight: 700; color: #cbd5e1; line-height: 1.2; margin: 4px 0 2px 0; }
+    #sortItemName .item-descr { font-size: clamp(11px, 3vw, 13px); color: #94a3b8; font-weight: 500; margin-top: 2px; line-height: 1.2; max-height: 1.35em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #sortQtyDisplay { font-size: clamp(16px, 4.5vw, 20px); margin: 3px 0; }
 
-  .ping-btn {
-    margin-top: 12px;
-    width: 100%;
-    height: 42px;
-    background: var(--ms-navy);
-    color: #fff;
-    border: none;
-    border-radius: 8px;
-    font-size: 13.5px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .ping-res {
-    margin-top: 8px;
-    padding: 9px;
-    border-radius: 6px;
-    font-size: 12.5px;
-    font-weight: 700;
-    text-align: center;
-    display: none;
-  }
-  .ping-res.ok { display: block; background: #DCFCE7; color: #166534; }
-  .ping-res.err { display: block; background: #FEE2E2; color: #991B1B; }
-</style>
+    .store-remain-info { text-align: center; font-size: clamp(13px, 3.8vw, 15px); font-weight: bold; color: #fbbf24; margin-bottom: 4px; min-height: 18px; line-height: 1.25; }
+    .sort-summary-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+    .sort-summary-badge { flex: 1; background-color: #fef3c7; color: #92400e; border: 1px solid #fde68a; padding: 5px 8px; border-radius: 6px; font-size: clamp(11px, 3.3vw, 13px); font-weight: bold; text-align: center; line-height: 1.25; }
+    .btn-store-list { width: auto; margin-top: 0; padding: 5px 10px; font-size: 13px; background-color: #334155; border: 1px solid #475569; white-space: nowrap; }
+
+    .btn-tts { width: auto; margin-top: 0; padding: 4px 10px; font-size: 12px; border-radius: 6px; font-weight: 900; white-space: nowrap; background-color: #065f46; color: #6ee7b7; border: 1px solid #10b981; }
+    .btn-tts.off { background-color: #334155; color: #94a3b8; border-color: #475569; }
+
+    input, select, button { font-size: 15px; padding: 11px; width: 100%; margin-top: 6px; border-radius: 8px; box-sizing: border-box; font-weight: bold; }
+    input { border: 3px solid #f43f5e; text-align: center; background-color: #ffffff; color: #000000; }
+    input:disabled { background-color: #cbd5e1; color: #475569; }
+    button { background-color: #2563eb; color: white; border: none; cursor: pointer; transition: background 0.15s; }
+    button:active { background-color: #1d4ed8; }
+    .btn-sub { background-color: #475569; margin-top: 6px; }
+    .btn-short { background-color: #ea580c; margin-top: 6px; }
+    .btn-skip { background-color: #0284c7; margin-top: 6px; }
+    .btn-skip:active { background-color: #0369a1; }
+
+    #authView, #homeView, #sheetSelectView, #loginView, #pdaView, #sortingView { display: none; }
+    #status, #sortStatus { margin-top: 5px; font-size: 14px; font-weight: bold; text-align: center; min-height: 20px; word-break: break-all; }
+    .progress-container { width: 100%; border-radius: 10px; height: 11px; margin: 6px 0 2px 0; overflow: hidden; background: #475569; }
+    .progress-bar { background-color: #10b981; height: 100%; width: 0%; transition: width 0.15s ease-in-out; }
+    .badge { background-color: #eff6ff; color: #1d4ed8; padding: 2px 7px; border-radius: 6px; font-size: 11px; border: 1px solid #bfdbfe; white-space: nowrap; font-weight: bold; }
+    .badge-mode { background-color: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; padding: 4px; border-radius: 6px; font-size: 13px; font-weight: bold; display: inline-block; margin-bottom: 5px; text-align: center; width: 100%; box-sizing: border-box; }
+    .badge-skip { background-color: #fef3c7; color: #92400e; border: 1px solid #f59e0b; padding: 4px; border-radius: 6px; font-size: 13px; font-weight: 900; display: inline-block; margin-bottom: 5px; text-align: center; width: 100%; box-sizing: border-box; }
+    .next-preview { background: #1e293b; border: 1px solid #475569; padding: 8px 10px; border-radius: 10px; text-align: center; font-size: clamp(16px, 4.6vw, 20px); color: #f1f5f9; font-weight: 900; line-height: 1.3; word-break: break-all; }
+    .sync-pill { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: #0f172a; color: #34d399; border: 1px solid #334155; white-space: nowrap; font-weight: bold; }
+    .slot-badge { display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 4px; background: #0f172a; color: #38bdf8; border: 1px solid #334155; font-size: 11px; font-weight: bold; }
+    .seq-pill { display: inline-block; padding: 2px 7px; border-radius: 5px; background: #0284c7; color: #ffffff; font-weight: 900; font-size: 13px; margin-right: 6px; min-width: 34px; text-align: center; }
+
+    .dropdown-btn { background: #0f172a; color: white; border: 2px solid #475569; padding: 11px; border-radius: 8px; text-align: left; font-size: 14px; cursor: pointer; position: relative; margin-top: 6px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 30px; }
+    .dropdown-btn::after { content: '▼'; position: absolute; right: 12px; top: 11px; font-size: 13px; color: #94a3b8; }
+    .dropdown-content { display: none; background: #1e293b; border: 1px solid #475569; border-radius: 8px; margin-top: 5px; max-height: 320px; overflow-y: auto; position: relative; }
+    .dropdown-content.show { display: block; }
+    .zone-item { display: flex; align-items: center; padding: 9px 10px; background: #334155; border-bottom: 1px solid #1e293b; cursor: pointer; font-size: 14px; }
+    .zone-item input[type="checkbox"] { width: 20px; height: 20px; margin: 0 10px 0 0; }
+    .zone-group-header { display: flex; align-items: center; padding: 8px 10px; background: #0f172a; border-top: 2px solid #475569; border-bottom: 1px solid #334155; font-size: 13px; font-weight: 900; color: #38bdf8; }
+    .zone-group-header.ret-header { color: #c4b5fd; }
+    .zone-group-header.box-header { color: #fb923c; }
+    .zone-group-header input[type="checkbox"] { width: 18px; height: 18px; margin: 0 8px 0 0; }
+    .zone-ret-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: #1e293b; }
+    .zone-ret-grid .zone-item { padding: 8px 6px; font-size: 13px; border-bottom: none; }
+    .zone-ret-grid .zone-item input[type="checkbox"] { width: 18px; height: 18px; margin: 0 6px 0 0; flex-shrink: 0; }
+    .worker-tag { display: inline-block; font-size: 10px; padding: 1px 5px; border-radius: 4px; margin-left: 4px; font-weight: bold; }
+    .worker-tag.mine { background: #065f46; color: #6ee7b7; }
+    .worker-tag.other { background: #7c2d12; color: #fdba74; }
+
+    .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(15, 23, 42, 0.85); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 12px; opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
+    .modal-overlay.active { opacity: 1; pointer-events: auto; }
+    .modal-box { background-color: #1e293b; border: 2px solid #475569; padding: 20px; border-radius: 14px; width: 100%; max-width: 360px; text-align: center; }
+    .modal-title { font-size: 18px; font-weight: 900; margin-bottom: 10px; color: #ffffff; }
+    .modal-msg { font-size: 14px; color: #cbd5e1; line-height: 1.5; margin-bottom: 16px; word-break: keep-all; white-space: pre-wrap; }
+    .modal-buttons { display: flex; gap: 8px; }
+    .modal-btn { flex: 1; padding: 10px; border-radius: 8px; font-weight: bold; border: none; font-size: 15px; }
+    .modal-btn-confirm { background-color: #2563eb; color: white; }
+    .modal-btn-cancel { background-color: #475569; color: white; }
+    .modal-input { width: 100%; padding: 10px; background: #0f172a; color: white; border: 2px solid #475569; border-radius: 8px; font-size: 16px; margin-bottom: 12px; text-align: center; }
+
+    .store-remain-list { max-height: 300px; overflow-y: auto; margin-bottom: 12px; }
+    .store-remain-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 8px 10px; background: #334155; border-radius: 6px; margin-bottom: 5px; font-size: 13px; }
+    .store-tag { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: bold; margin-left: 4px; }
+    .tag-done { background: #065f46; color: #6ee7b7; }
+    .tag-wait { background: #7c2d12; color: #fdba74; }
+    .tag-ready { background: #713f12; color: #fde047; }
+
+    @media (max-width: 400px), (max-height: 680px) {
+      body { padding: 6px; }
+      .card { padding: 8px 10px; margin-bottom: 5px; border-radius: 10px; }
+      .top-nav { margin-bottom: 4px; font-size: 13px; }
+      .title-header { padding-bottom: 4px; margin-bottom: 4px; }
+      .location { margin: 1px 0 3px 0; }
+      .large-text { margin: 3px 0; }
+      .item-descr { margin-top: 3px; }
+      .large-qty { margin: 3px 0; }
+      .sort-code { margin: 4px 0 4px 0; padding: 2px 0; }
+      .sort-store-sub { margin-top: 4px; }
+      .progress-container { height: 9px; margin: 4px 0 2px 0; }
+      .next-preview { padding: 6px 8px; }
+      input, select, button { padding: 9px 10px; font-size: 14px; margin-top: 5px; }
+      .btn-tts { padding: 4px 8px; font-size: 12px; margin-top: 0; }
+      .btn-store-list { padding: 5px 8px; font-size: 12px; margin-top: 0; }
+      #status, #sortStatus { margin-top: 4px; font-size: 13px; min-height: 18px; }
+    }
+  </style>
 </head>
 <body>
-<div class="device">
 
-  <!-- PDA LOGIN -->
-  <div id="pda-login">
-    <div class="pda-login-card">
-      <div class="pda-login-hd">
-        <svg width="28" height="28" viewBox="0 0 36 36" fill="none">
-          <rect width="36" height="36" rx="5" fill="#42B0D5"/>
-          <path d="M18 5L20.3 13.4L28.4 10.2L22.6 16.9L30.5 21.3L21.7 21.8L23.5 30.3L18 23.6L12.5 30.3L14.3 21.8L5.5 21.3L13.4 16.9L7.6 10.2L15.7 13.4L18 5Z" fill="#FFFFFF"/>
-        </svg>
-        <div>
-          <h1>DC11 MWMS PDA</h1>
-          <p>DC11-1 작업자 단말 로그인</p>
+  <div class="pda-panel">
+
+    <!-- [-2] PDA 로그인 화면 -->
+    <div id="authView">
+      <div class="brand-bar">
+        <div class="brand-left">
+          <svg width="24" height="24" viewBox="0 0 36 36" fill="none">
+            <rect width="36" height="36" rx="5" fill="#42B0D5"/>
+            <path d="M18 5L20.3 13.4L28.4 10.2L22.6 16.9L30.5 21.3L21.7 21.8L23.5 30.3L18 23.6L12.5 30.3L14.3 21.8L5.5 21.3L13.4 16.9L7.6 10.2L15.7 13.4L18 5Z" fill="#FFFFFF"/>
+          </svg>
+          <span>DC11 MWMS PDA</span>
+        </div>
+        <span style="font-size:11px;color:#cbd5e1;">현장 작업 단말</span>
+      </div>
+      <div class="card" style="padding:18px 16px;">
+        <h3 style="margin:0 0 12px 0;text-align:center;color:#fff;font-size:18px;">작업자 로그인</h3>
+        <form onsubmit="handlePdaLogin(event)">
+          <div style="font-size:12px;color:#94a3b8;font-weight:bold;margin-top:4px;">아이디 (ID / 사번)</div>
+          <input type="text" id="pdaLoginId" class="auth-input" placeholder="아이디 입력" autocomplete="username" required>
+          <div style="font-size:12px;color:#94a3b8;font-weight:bold;margin-top:10px;">비밀번호</div>
+          <input type="password" id="pdaLoginPw" class="auth-input" placeholder="비밀번호 입력" autocomplete="current-password" required>
+          <button type="submit" id="pdaLoginBtn" style="margin-top:14px;background-color:#3196C4;padding:13px;font-size:16px;">로그인</button>
+        </form>
+        <div id="pdaAuthAlert" class="auth-alert"></div>
+        <div style="margin-top:14px;text-align:center;font-size:12px;color:#64748b;">
+          <a href="./index.html" style="color:#38bdf8;text-decoration:none;font-weight:bold;">PC 관리자 포털로 이동 →</a>
         </div>
       </div>
-      <div class="pda-login-bd">
-        <form onsubmit="pdaLogin(event)">
-          <div class="fld">
-            <label>아이디 / 사번</label>
-            <input type="text" id="pl-id" placeholder="ID 입력 또는 사번 스캔" autocomplete="username" required autofocus>
+    </div>
+
+    <!-- [-1] PDA 메인 허브 (모듈 선택) -->
+    <div id="homeView">
+      <div class="brand-bar">
+        <div class="brand-left">
+          <svg width="22" height="22" viewBox="0 0 36 36" fill="none">
+            <rect width="36" height="36" rx="5" fill="#42B0D5"/>
+            <path d="M18 5L20.3 13.4L28.4 10.2L22.6 16.9L30.5 21.3L21.7 21.8L23.5 30.3L18 23.6L12.5 30.3L14.3 21.8L5.5 21.3L13.4 16.9L7.6 10.2L15.7 13.4L18 5Z" fill="#FFFFFF"/>
+          </svg>
+          <span>DC11 MWMS</span>
+        </div>
+        <div class="brand-user">
+          <div id="homeUserLabel" style="color:#fff;">-</div>
+          <div id="homeStorerLabel" style="font-size:11px;color:#38bdf8;">-</div>
+        </div>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;color:#94a3b8;font-weight:bold;margin-bottom:4px;">실행할 현장 작업을 선택하세요</div>
+        <div id="homeModuleList"></div>
+        <div style="display:flex;gap:8px;margin-top:14px;">
+          <button class="btn-sub" style="flex:1;margin-top:0;font-size:13px;" onclick="window.location.href='./index.html'">PC 화면</button>
+          <button class="btn-sub" style="flex:1;margin-top:0;font-size:13px;background:#7f1d1d;" onclick="pdaLogout()">로그아웃</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- [0] OSO 작업 목록(Wavekey · 시트) 및 모드 선택 -->
+    <div class="card" id="sheetSelectView">
+      <div class="top-nav">
+        <span onclick="goBackToHome()" style="color:#38bdf8; font-size:14px; cursor:pointer; font-weight:bold;">&lt; PDA 홈</span>
+        <div>
+          <span onclick="showProgressStatus()" style="color:#a78bfa; font-size:14px; cursor:pointer; font-weight:bold; margin-right:10px;">진행현황</span>
+          <span onclick="refreshTargets()" style="color:#34d399; font-size:14px; cursor:pointer; font-weight:bold;">새로고침</span>
+        </div>
+      </div>
+      <h3 style="margin:0 0 8px 0; text-align:center; color:#ffffff;">OSO 현장 작업 설정</h3>
+
+      <div class="worker-banner">
+        <span style="color:#94a3b8;">작업자 (로그인 자동적용)</span>
+        <strong id="autoWorkerLabel" style="color:#34d399;font-size:15px;">-</strong>
+      </div>
+
+      <div style="font-size:13px; font-weight:bold; margin-top:8px; color:#94a3b8;">1. 작업 대상 선택 (Wavekey · 브랜드 시트):</div>
+      <select id="sheetSelect" style="background:#0f172a; color:white; border: 2px solid #475569; margin-top:6px;"><option value="">로딩 중...</option></select>
+      <div style="font-size:11px; color:#64748b; margin-top:4px; text-align:right;">* 미완료된 활성 Wavekey만 표시됩니다.</div>
+
+      <div style="font-size:13px; font-weight:bold; margin-top:14px; color:#94a3b8;">2. 작업 모드 선택:</div>
+      <div style="display:flex; gap:8px; margin-top:6px;">
+        <button onclick="goToMode('PICKING')" style="flex:1; background-color:#10b981; padding:16px 8px; font-size:17px;">피킹 작업</button>
+        <button onclick="goToMode('SORTING')" style="flex:1; background-color:#f59e0b; padding:16px 8px; font-size:17px;">분류(Sorting)</button>
+      </div>
+    </div>
+
+    <!-- [1-A] 피킹 구역 설정 -->
+    <div class="card" id="loginView">
+      <div class="top-nav">
+        <span onclick="goBackToSheetSelect()" style="color:#38bdf8; font-size:14px; cursor:pointer; font-weight:bold;">&lt; 작업 목록</span>
+      </div>
+      <h3 style="margin:0 0 6px 0; text-align:center; color:#ffffff;">피킹 구역 설정</h3>
+      <div style="text-align:center; font-size:13px; color:#10b981; margin-bottom:8px;">
+        작업자: <span id="pickWorkerLabel"></span> | <span id="currentTargetLabel" style="color:#fde047;"></span>
+      </div>
+
+      <div class="dropdown-btn" onclick="toggleZoneDropdown()"><span id="selectedZonesText">구역을 선택하세요</span></div>
+      <div class="dropdown-content" id="zoneDropdownContent"></div>
+
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <select id="qtySelect" style="flex:1; background:#0f172a; color:white; border: 2px solid #475569; margin:0;">
+          <option value="ALL">전체 물량</option><option value="SINGLE">싱글피킹(1개)</option><option value="MULTI">멀티피킹(2개↑)</option>
+        </select>
+        <select id="directionSelect" style="flex:1; background:#0f172a; color:white; border: 2px solid #475569; margin:0;">
+          <option value="SMART">AI추천</option>
+          <option value="FORWARD">정방향(오름차순)</option>
+          <option value="REVERSE">역방향(내림차순)</option>
+        </select>
+      </div>
+      <button onclick="startPicking()" style="margin-top:12px; background-color:#10b981;">피킹 시작</button>
+    </div>
+
+    <!-- [1-B] 분류(Sorting) 메인 화면 -->
+    <div id="sortingView">
+      <div id="sortMainContent">
+        <div class="card" id="sortCard">
+          <div class="top-nav">
+            <span onclick="goBackToSheetSelect()" style="color:#38bdf8; font-size:14px; cursor:pointer; font-weight:bold;">&lt; 작업 목록</span>
+            <button id="sortTtsBtn" class="btn-tts" onclick="toggleSortTts()">🔊 음성 ON</button>
+            <div>
+              <span onclick="showProgressStatus()" style="color:#a78bfa; font-size:14px; cursor:pointer; font-weight:bold; margin-right:10px;">현황</span>
+              <span onclick="manualRefreshSort()" style="color:#34d399; font-size:14px; cursor:pointer; font-weight:bold;">새로고침</span>
+            </div>
           </div>
-          <div class="fld">
-            <label>비밀번호</label>
-            <input type="password" id="pl-pw" placeholder="비밀번호 입력" autocomplete="current-password" required>
+
+          <div style="text-align:center; font-size:12px; color:#cbd5e1; margin-bottom:5px;">
+            작업자: <span id="sortWorkerLabel" style="color:white; font-weight:bold;"></span> | <span id="sortTargetLabel" style="color:#fde047; font-weight:bold;"></span>
+            <span id="sortSlotBadge" class="slot-badge">1번·정방향</span>
           </div>
-          <div style="margin-bottom:14px;font-size:13px;color:var(--sub);">
-            <label style="display:flex;align-items:center;gap:7px;">
-              <input type="checkbox" id="pl-rem" checked style="width:16px;height:16px;"> 이 단말에서 로그인 유지
-            </label>
+
+          <div class="sort-summary-row">
+            <div class="sort-summary-badge" id="sortTotalRemainBadge">조회 중...</div>
+            <button class="btn-store-list" onclick="showStoreRemainModal()">매장별 현황</button>
           </div>
-          <button type="submit" id="pl-btn" class="btn-big">PDA 로그인</button>
-          <div id="pl-err" class="pda-err"></div>
-        </form>
+
+          <div class="sort-code" id="sortCodeDisplay"><div class="sort-msg-text">-</div></div>
+          <div class="store-remain-info" id="sortStoreRemainDisplay"></div>
+          <div id="sortItemName" class="large-text" style="color:#94a3b8;">상품 바코드를 스캔해 주세요.</div>
+          <div class="large-qty" id="sortQtyDisplay" style="color:#f59e0b;">0 / 0 개 [0%]</div>
+          <div class="progress-container"><div class="progress-bar" id="sortProgressBar" style="background-color:#f59e0b;"></div></div>
+        </div>
+        <div style="display:flex; gap:6px; margin-top:6px;">
+          <input type="text" id="sortBarcode" placeholder="상품 바코드 스캔" inputmode="none" autofocus style="flex:1; margin-top:0; border-color:#f59e0b;">
+          <button id="kbSortBtn" onclick="toggleKeyboard('sortBarcode', this)" style="width:52px; margin-top:0; background-color:#475569; padding:0; font-size:20px;">⌨</button>
+        </div>
+        <div id="sortStatus">대기 중</div>
+      </div>
+
+      <div id="sortDoneContent" style="display:none;">
+        <div class="card" style="padding: 28px 15px; text-align:center;">
+          <h2 style="margin:15px 0 12px 0; color:#10b981;">전체 분류 작업 완료</h2>
+          <p style="color:#cbd5e1; font-size:14px; margin-bottom:30px;">모든 피킹 및 상품 분류가 100% 완료되었습니다.</p>
+          <button onclick="goBackToSheetSelect()" style="background-color:#2563eb;">작업 목록으로 이동</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- [2] 피킹 스캔 화면 -->
+    <div id="pdaView">
+      <div id="pdaMainContent">
+        <div class="card">
+          <div class="top-nav">
+            <span onclick="goBackToZoneSelect()" style="color:#38bdf8; font-size:14px; cursor:pointer; font-weight:bold;">&lt; 뒤로가기</span>
+            <span id="syncPill" class="sync-pill">동기화 완료</span>
+            <div>
+              <span onclick="showProgressStatus()" style="color:#a78bfa; font-size:14px; cursor:pointer; font-weight:bold; margin-right:10px;">현황</span>
+              <span onclick="refreshTask()" style="color:#34d399; font-size:14px; cursor:pointer; font-weight:bold;">새로고침</span>
+            </div>
+          </div>
+          <div class="title-header">
+            <span style="font-size:12px; color:#94a3b8; font-weight:bold;">작업자: <span id="nameLabel" style="color:#ffffff;"></span></span>
+            <span class="badge" id="pickzoneLabel" style="background-color:#dcfce7; color:#166534; border-color:#86efac;">P/Z: -</span>
+            <span class="badge" id="loadkeyLabel" style="background-color:#e0e7ff; color:#4338ca; border-color:#c7d2fe;">L/K: -</span>
+            <span class="badge" id="onLabel">W/K: -</span>
+          </div>
+          <div style="display:flex; justify-content:center; align-items:center; margin-bottom:4px;">
+            <span class="badge" id="totalRemainBadge" style="background-color:#fef3c7; color:#b45309; border-color:#fde68a; font-size:13px; font-weight:bold; width:100%; text-align:center; padding:4px;">총 잔여: -개</span>
+          </div>
+
+          <div id="skipBadge" class="badge-skip" style="display:none;">[스킵 재피킹] 보류했던 로케이션입니다</div>
+          <div id="modeBadge" class="badge-mode" style="display:none;">박스 ID(UCC) 피킹 모드</div>
+          <div class="location" id="locDisplay">-</div>
+          <div id="itemName" class="large-text">-</div>
+          <div class="large-qty" id="qtyDisplay">0 / 0 개 [0%]</div>
+          <div class="progress-container"><div class="progress-bar" id="pdaProgressBar"></div></div>
+        </div>
+        <div class="next-preview"><span style="color:#94a3b8;">다음: </span><span id="nextLocDisplay" style="color:#fb923c;">-</span></div>
+        <div style="display:flex; gap:6px; margin-top:6px;">
+          <input type="text" id="barcode" placeholder="바코드 스캔" inputmode="none" autofocus style="flex:1; margin-top:0;">
+          <button id="kbPickBtn" onclick="toggleKeyboard('barcode', this)" style="width:52px; margin-top:0; background-color:#475569; padding:0; font-size:20px;">⌨</button>
+        </div>
+        <div id="status">대기 중</div>
+
+        <div style="display:flex; gap:8px; margin-top:6px;">
+          <button class="btn-short" style="flex:1; margin-top:0; font-size:15px; padding:11px;" onclick="doShortPick()">결품 처리</button>
+          <button class="btn-skip" style="flex:1; margin-top:0; font-size:15px; padding:11px;" onclick="doSkipTask()">스킵(나중에)</button>
+        </div>
+      </div>
+
+      <div id="pdaDoneContent" style="display:none;">
+        <div class="card" style="padding: 28px 15px; text-align:center;">
+          <h2 style="margin:15px 0 30px 0; color:#10b981;">선택 구역 피킹 완료</h2>
+          <button onclick="goBackToZoneSelectPrompt()" style="background-color:#f59e0b; margin-bottom:8px;">다른 구역 계속 피킹하기</button>
+          <button onclick="goBackToSheetSelect()" style="background-color:#475569;">작업 목록으로 이동</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- PDA MAIN -->
-  <div id="pda-app">
-    <div class="pda-hdr">
-      <div class="pda-brand-title">
-        <svg width="20" height="20" viewBox="0 0 36 36" fill="none">
-          <rect width="36" height="36" rx="4" fill="#42B0D5"/>
-          <path d="M18 5L20.3 13.4L28.4 10.2L22.6 16.9L30.5 21.3L21.7 21.8L23.5 30.3L18 23.6L12.5 30.3L14.3 21.8L5.5 21.3L13.4 16.9L7.6 10.2L15.7 13.4L18 5Z" fill="#FFFFFF"/>
-        </svg>
-        <span>DC11 MWMS PDA</span>
+  <!-- 공통 알림/확인 모달 -->
+  <div class="modal-overlay" id="customModal">
+    <div class="modal-box">
+      <div class="modal-title" id="modalTitle">알림</div>
+      <div class="modal-msg" id="modalMsg">내용</div>
+      <input type="text" id="modalPromptInput" class="modal-input" style="display:none;" autocomplete="off">
+      <div class="modal-buttons">
+        <button class="modal-btn modal-btn-cancel" id="modalCancelBtn" style="display:none;">취소</button>
+        <button class="modal-btn modal-btn-confirm" id="modalConfirmBtn">확인</button>
       </div>
-      <button class="pda-logout" onclick="pdaLogout()">로그아웃</button>
-    </div>
-
-    <div class="pda-subbar">
-      <div id="pda-storer-slot"></div>
-      <span id="pda-user-label">-</span>
-    </div>
-
-    <div class="pda-body">
-      <div class="info-card">
-        <div class="info-row"><span class="k">작업자</span><span class="v" id="pi-user">-</span></div>
-        <div class="info-row"><span class="k">StorerKey / Facility</span><span class="v" id="pi-storer">-</span></div>
-        <div class="info-row"><span class="k">권한 등급</span><span class="v" id="pi-role">-</span></div>
-        <button class="ping-btn" onclick="testDbPing()">DB 실시간 연결 상태 확인</button>
-        <div id="ping-res" class="ping-res"></div>
-      </div>
-
-      <div class="sec-title">PDA 작업 메뉴 (StorerKey 자동 분기)</div>
-      <div class="menu-grid" id="pda-menu-grid"></div>
     </div>
   </div>
 
-</div>
+  <!-- 실시간 진행현황 모달 -->
+  <div class="modal-overlay" id="progressModal">
+    <div class="modal-box" style="max-width: 400px; text-align:left;">
+      <div class="modal-title" style="text-align:center;">실시간 진행 현황</div>
+      <div id="progressContent" style="color:#cbd5e1; font-size:14px; margin-bottom:16px;">로딩 중...</div>
+      <button class="modal-btn modal-btn-confirm" style="width:100%;" onclick="closeProgressModal()">닫기</button>
+    </div>
+  </div>
 
-<script>
-  const escHtml = window.escHtml || function(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  };
+  <!-- 매장별 분류 현황 모달 -->
+  <div class="modal-overlay" id="storeRemainModal">
+    <div class="modal-box" style="max-width: 420px; text-align:left;">
+      <div class="modal-title" style="text-align:center;">매장별 분류 진행 현황</div>
+      <div id="storeRemainList" class="store-remain-list"></div>
+      <button class="modal-btn modal-btn-confirm" style="width:100%;" onclick="closeStoreRemainModal()">닫기</button>
+    </div>
+  </div>
 
-  // 추후 오토핫키 PDA 모듈을 하나씩 이식할 때 여기에 등록합니다.
-  const PDA_MODULES = [
-    { id: 'PDA_SLOT_1', title: 'Manual PTL / Picking (이식 대기)', desc: '오토핫키 로직 이식 시 자동 활성화됩니다.', storers: ['HMOMNI'], disabled: true },
-    { id: 'PDA_SLOT_2', title: 'VFKR 매뉴얼 작업 (이식 대기)', desc: 'VFKR 전용 작업 모듈 추가 예정', storers: ['VFKR'], disabled: true },
-    { id: 'PDA_SLOT_3', title: '공용 작업자 타각 (이식 대기)', desc: '전체 브랜드 공용 모듈 추가 예정', storers: ['ALL'], disabled: true }
-  ];
+  <script>
+    // =========================================================
+    // DC11 MWMS PDA 인증 & 세션 관리
+    // =========================================================
+    var authUser = null;
+    var allowedStorers = [];
 
-  const pState = { user: null, storers: [], allowedStorers: [], activeStorer: '' };
+    var selectedWavekey = "", selectedSheet = "", worker = "";
+    var task = null, selectedZones = [], qtyType = "ALL", routeDir = "SMART";
+    var currentScanCount = 0;
+    var input = document.getElementById('barcode');
+    var statusDiv = document.getElementById('status');
+    var sortInput = document.getElementById('sortBarcode');
+    var sortDataCache = [];
 
-  function checkPdaConfig() {
-    if (!window.SCE_CONFIG || typeof window.isSceConfigured !== 'function' || typeof window.sceFetch !== 'function') {
-      showPdaErr('config.js 파일이 정상 로드되지 않았습니다. GitHub에 최신 config.js를 업로드했는지 확인해 주세요.');
-      return false;
+    var prefetchQueue = [];
+    var nextAfterBuffer = "없음 (마지막 작업)";
+    var completedRowSet = {};
+    var curTotalRemainQty = 0;
+    var curTotalRemainBox = 0;
+    var pickSaveQueue = [];
+    var isSavingPick = false;
+    var waitingForServerTask = false;
+    var skippedRows = [];
+
+    var mySortSlot = 0;
+    var sortVerifyQueue = [];
+    var isVerifyingSort = false;
+    var lastActiveSortCode = null;
+    var lastActiveSortSeq = "";
+    var isSortLiveChecking = false;
+    var sortDelayTimer = null;
+    var sortDelayTriggered = false;
+    var sortFlashTimer = null;
+    var sortDebounceTimer = null;
+
+    var sortTtsEnabled = true;
+    var sortTtsTimer = null;
+
+    function esc(s) {
+      if (window.escHtml) return window.escHtml(s);
+      return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
-    if (!window.isSceConfigured()) {
-      showPdaErr('config.js에 SUPABASE_ANON_KEY를 먼저 입력해 주세요.');
-      return false;
-    }
-    return true;
-  }
 
-  async function bootPda() {
-    if (!checkPdaConfig()) {
-      showPdaLogin();
-      return;
+    function showOnlyView(viewId) {
+      ['authView', 'homeView', 'sheetSelectView', 'loginView', 'pdaView', 'sortingView'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.style.display = (id === viewId) ? 'block' : 'none';
+      });
     }
-    const saved = window.loadSceSession();
-    if (saved && saved.login_id) {
-      try {
-        await hydratePda(saved.login_id, saved.activeStorer);
+
+    function showAuthAlert(msg) {
+      var el = document.getElementById('pdaAuthAlert');
+      el.textContent = msg;
+      el.classList.add('show');
+    }
+
+    async function rpcCall(fnName, params) {
+      return await window.sceFetch('rpc/' + fnName, {
+        method: 'POST',
+        body: JSON.stringify(params || {})
+      });
+    }
+
+    async function bootPda() {
+      updateTtsButtonUI();
+      if (!window.SCE_CONFIG || typeof window.isSceConfigured !== 'function' || !window.isSceConfigured()) {
+        showOnlyView('authView');
+        showAuthAlert('config.js 설정을 확인해 주세요.');
         return;
-      } catch (e) {
-        window.clearSceSession();
+      }
+
+      var saved = window.loadSceSession();
+      if (saved && saved.login_id) {
+        try {
+          await hydratePdaSession(saved.login_id);
+          return;
+        } catch (e) {
+          window.clearSceSession();
+        }
+      }
+      showOnlyView('authView');
+      setTimeout(function() { document.getElementById('pdaLoginId').focus(); }, 100);
+    }
+
+    async function handlePdaLogin(e) {
+      e.preventDefault();
+      var loginId = document.getElementById('pdaLoginId').value.trim();
+      var pw = document.getElementById('pdaLoginPw').value;
+      var btn = document.getElementById('pdaLoginBtn');
+      document.getElementById('pdaAuthAlert').classList.remove('show');
+      if (!loginId || !pw) return;
+
+      btn.disabled = true;
+      btn.textContent = '확인 중...';
+      try {
+        var rows = await window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1');
+        if (!rows || !rows.length) throw new Error('등록되지 않은 아이디입니다.');
+        var u = rows[0];
+        if (!u.is_active) throw new Error('비활성화된 계정입니다. 관리자에게 문의하세요.');
+        if (u.password_hash !== window.sceSha256(pw)) throw new Error('비밀번호가 일치하지 않습니다.');
+
+        window.sceFetch('app_users?id=eq.' + u.id, {
+          method: 'PATCH',
+          body: JSON.stringify({ last_login_at: new Date().toISOString() })
+        }).catch(function(){});
+
+        window.saveSceSession({ login_id: u.login_id, activeStorer: u.default_storerkey || 'HMOMNI' }, true);
+        document.getElementById('pdaLoginPw').value = '';
+        await hydratePdaSession(u.login_id);
+      } catch (err) {
+        showAuthAlert(err.message || '로그인 실패');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '로그인';
       }
     }
-    showPdaLogin();
-  }
 
-  function showPdaLogin() {
-    document.getElementById('pda-login').style.display = 'flex';
-    document.getElementById('pda-app').style.display = 'none';
-  }
+    async function hydratePdaSession(loginId) {
+      var results = await Promise.all([
+        window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1'),
+        window.sceFetch('storer_masters?order=storerkey.asc')
+      ]);
+      var users = results[0], storers = results[1] || [];
+      if (!users || !users.length || !users[0].is_active) throw new Error('유효하지 않은 계정입니다.');
 
-  function showPdaErr(msg) {
-    const el = document.getElementById('pl-err');
-    el.textContent = msg;
-    el.classList.add('show');
-  }
+      authUser = users[0];
+      worker = String(authUser.display_name || authUser.login_id || '').trim();
 
-  async function pdaLogin(e) {
-    e.preventDefault();
-    if (!checkPdaConfig()) return;
+      var allowedKeys = Array.isArray(authUser.allowed_storerkeys) ? authUser.allowed_storerkeys : [];
+      var activeMasters = storers.filter(function(s) { return s.is_active; });
+      allowedStorers = activeMasters.filter(function(s) { return allowedKeys.includes(s.storerkey); });
+      if (!allowedStorers.length && authUser.role === 'ADMIN') allowedStorers = activeMasters;
 
-    const id = document.getElementById('pl-id').value.trim();
-    const pw = document.getElementById('pl-pw').value;
-    const rem = document.getElementById('pl-rem').checked;
-    const btn = document.getElementById('pl-btn');
-    btn.disabled = true;
-    btn.textContent = '로그인 중...';
-    document.getElementById('pl-err').classList.remove('show');
-
-    try {
-      const rows = await window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(id) + '&limit=1');
-      if (!rows || !rows.length) throw new Error('등록되지 않은 아이디입니다.');
-      const u = rows[0];
-      if (!u.is_active) throw new Error('비활성화된 계정입니다.');
-      if (u.password_hash !== window.sceSha256(pw)) throw new Error('비밀번호가 일치하지 않습니다.');
-
-      await window.sceFetch('app_users?id=eq.' + u.id, {
-        method: 'PATCH',
-        body: JSON.stringify({ last_login_at: new Date().toISOString() })
-      }).catch(() => {});
-
-      await hydratePda(u.login_id, null, rem);
-      document.getElementById('pl-pw').value = '';
-    } catch (err) {
-      showPdaErr(err.message || '로그인 오류');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'PDA 로그인';
-    }
-  }
-
-  async function hydratePda(loginId, preferredStorer, rememberFlag) {
-    const [users, storers] = await Promise.all([
-      window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1'),
-      window.sceFetch('storer_masters?is_active=eq.true&order=storerkey.asc')
-    ]);
-    if (!users || !users.length || !users[0].is_active) throw new Error('계정 오류');
-
-    pState.user = users[0];
-    pState.storers = storers || [];
-    const allowedKeys = Array.isArray(pState.user.allowed_storerkeys) ? pState.user.allowed_storerkeys : [];
-    pState.allowedStorers = pState.storers.filter(s => allowedKeys.includes(s.storerkey));
-    if (!pState.allowedStorers.length && pState.user.role === 'ADMIN') {
-      pState.allowedStorers = pState.storers;
+      renderPdaHome();
     }
 
-    const codes = pState.allowedStorers.map(s => s.storerkey);
-    if (preferredStorer && codes.includes(preferredStorer)) {
-      pState.activeStorer = preferredStorer;
-    } else if (codes.includes(pState.user.default_storerkey)) {
-      pState.activeStorer = pState.user.default_storerkey;
-    } else {
-      pState.activeStorer = codes[0] || '';
+    function renderPdaHome() {
+      document.getElementById('homeUserLabel').textContent = worker + ' (' + authUser.role + ')';
+      document.getElementById('homeStorerLabel').textContent = allowedStorers.map(function(s) { return s.storerkey; }).join(', ') || '권한 없음';
+
+      var hasHm = allowedStorers.some(function(s) { return s.storerkey === 'HMOMNI'; });
+      var listEl = document.getElementById('homeModuleList');
+      var html = '';
+
+      if (hasHm) {
+        html += '<button class="module-tile" onclick="openOsoModule()">'
+          + '<div class="tile-title"><span>OSO Manual Picking</span><span style="font-size:12px;background:#00243D;padding:2px 7px;border-radius:4px;">HMOMNI</span></div>'
+          + '<div class="tile-sub">피킹 작업 · 상품 분류(Sorting) · 실시간 현황</div>'
+          + '</button>';
+      } else {
+        html += '<div style="padding:14px;background:#0f172a;border-radius:8px;color:#fbbf24;font-size:13px;text-align:center;">현재 계정에 HMOMNI 브랜드 권한이 없습니다.<br>관리자에게 문의하세요.</div>';
+      }
+
+      html += '<button class="module-tile disabled" disabled>'
+        + '<div class="tile-title"><span>Manual PTL 분류</span><span style="font-size:11px;">이식 예정</span></div>'
+        + '<div class="tile-sub">추후 확장 모듈 슬롯</div>'
+        + '</button>';
+
+      listEl.innerHTML = html;
+      showOnlyView('homeView');
     }
 
-    const keepPersistent = rememberFlag !== undefined ? rememberFlag : !!localStorage.getItem(window.SCE_SESSION_KEY);
-    window.saveSceSession({ login_id: pState.user.login_id, activeStorer: pState.activeStorer }, keepPersistent);
-
-    document.getElementById('pda-login').style.display = 'none';
-    document.getElementById('pda-app').style.display = 'flex';
-    renderPdaShell();
-  }
-
-  function renderPdaShell() {
-    const u = pState.user;
-    const st = pState.allowedStorers.find(s => s.storerkey === pState.activeStorer);
-
-    document.getElementById('pda-user-label').textContent = u.display_name;
-    document.getElementById('pi-user').textContent = `${u.display_name} (${u.login_id})`;
-    document.getElementById('pi-storer').textContent = st ? `${st.storerkey} · ${st.facility} (${st.storer_name})` : '-';
-    document.getElementById('pi-role').textContent = u.role;
-
-    const slot = document.getElementById('pda-storer-slot');
-    if (pState.allowedStorers.length <= 1) {
-      slot.innerHTML = st
-        ? `<span class="pda-storer-badge">${escHtml(st.storerkey)} · ${escHtml(st.facility)}</span>`
-        : '<span class="pda-storer-badge">권한 없음</span>';
-    } else {
-      slot.innerHTML = '<select class="pda-storer-sel" onchange="switchPdaStorer(this.value)">' +
-        pState.allowedStorers.map(s =>
-          `<option value="${escHtml(s.storerkey)}" ${s.storerkey === pState.activeStorer ? 'selected' : ''}>${escHtml(s.storerkey + ' · ' + s.facility)}</option>`
-        ).join('') + '</select>';
+    function pdaLogout() {
+      window.clearSceSession();
+      authUser = null;
+      worker = '';
+      showOnlyView('authView');
     }
 
-    const visible = PDA_MODULES.filter(m => m.storers.includes('ALL') || m.storers.includes(pState.activeStorer));
-    document.getElementById('pda-menu-grid').innerHTML = visible.map(m => `
-      <button class="menu-tile ${m.disabled ? 'disabled' : ''}" ${m.disabled ? 'disabled' : ''}>
-        <div>
-          <strong>${escHtml(m.title)}</strong>
-          <span>${escHtml(m.desc)}</span>
-        </div>
-        <span class="tile-tag">${escHtml(m.storers.join('/'))}</span>
-      </button>
-    `).join('');
-  }
-
-  function switchPdaStorer(key) {
-    pState.activeStorer = key;
-    const keepPersistent = !!localStorage.getItem(window.SCE_SESSION_KEY);
-    window.saveSceSession({ login_id: pState.user.login_id, activeStorer: key }, keepPersistent);
-    renderPdaShell();
-  }
-
-  async function testDbPing() {
-    const el = document.getElementById('ping-res');
-    const t0 = performance.now();
-    try {
-      await window.sceFetch('storer_masters?select=storerkey&limit=1');
-      const ms = Math.round(performance.now() - t0);
-      el.className = 'ping-res ok';
-      el.textContent = `정상 연결됨 (${ms}ms) · Storer: ${pState.activeStorer}`;
-    } catch (err) {
-      el.className = 'ping-res err';
-      el.textContent = '연결 오류: ' + err.message;
+    function openOsoModule() {
+      document.getElementById('autoWorkerLabel').textContent = worker;
+      showOnlyView('sheetSelectView');
+      refreshTargets();
     }
-  }
 
-  function pdaLogout() {
-    window.clearSceSession();
-    showPdaLogin();
-  }
+    function goBackToHome() {
+      clearSortDelayTimer();
+      stopTTS();
+      renderPdaHome();
+    }
 
-  bootPda();
-</script>
+    // =========================================================
+    // 유틸 / 비프 / 진동 / 한국어 TTS
+    // =========================================================
+    function strip0(str) {
+      if (!str) return "0";
+      var result = String(str).replace(/^0+/, '');
+      return result === "" ? "0" : result;
+    }
+
+    function vibratePattern(type) {
+      try {
+        if (!navigator.vibrate) return;
+        if (type === 'ok') navigator.vibrate(45);
+        else navigator.vibrate([220, 80, 220, 80, 220]);
+      } catch (e) {}
+    }
+
+    function beep(s) {
+      try {
+        var c = new (window.AudioContext || window.webkitAudioContext)();
+        var o = c.createOscillator(), g = c.createGain();
+        o.connect(g); g.connect(c.destination);
+        if (s) { o.type = 'triangle'; o.frequency.value = 1000; g.gain.value = 0.35; o.start(); o.stop(c.currentTime + 0.10); }
+        else { o.type = 'sawtooth'; o.frequency.value = 140; g.gain.value = 1.5; o.start(); o.stop(c.currentTime + 0.45); }
+      } catch (e) {}
+    }
+
+    function numberToSinoKorean(num) {
+      var n = parseInt(num, 10);
+      if (isNaN(n) || n <= 0) return String(num);
+      var digits = ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"];
+      var res = "";
+      var th = Math.floor(n / 1000);
+      var hu = Math.floor((n % 1000) / 100);
+      var te = Math.floor((n % 100) / 10);
+      var on = n % 10;
+      if (th > 0) res += (th === 1 ? "" : digits[th]) + "천";
+      if (hu > 0) res += (hu === 1 ? "" : digits[hu]) + "백";
+      if (te > 0) res += (te === 1 ? "" : digits[te]) + "십";
+      if (on > 0) res += digits[on];
+      return res;
+    }
+
+    function updateTtsButtonUI() {
+      var btn = document.getElementById('sortTtsBtn');
+      if (!btn) return;
+      if (sortTtsEnabled) {
+        btn.innerText = "🔊 음성 ON";
+        btn.classList.remove('off');
+      } else {
+        btn.innerText = "🔇 음성 OFF";
+        btn.classList.add('off');
+      }
+    }
+
+    function unlockTTS() {
+      try {
+        if (!('speechSynthesis' in window)) return;
+        window.speechSynthesis.getVoices();
+        window.speechSynthesis.cancel();
+        var dummy = new SpeechSynthesisUtterance("");
+        dummy.volume = 0;
+        window.speechSynthesis.speak(dummy);
+      } catch (e) {}
+    }
+
+    function stopTTS() {
+      if (sortTtsTimer) { clearTimeout(sortTtsTimer); sortTtsTimer = null; }
+      try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+    }
+
+    function toggleSortTts() {
+      sortTtsEnabled = !sortTtsEnabled;
+      updateTtsButtonUI();
+      if (sortTtsEnabled) unlockTTS();
+      else stopTTS();
+      setTimeout(function() {
+        if (document.getElementById('sortingView').style.display === 'block' && !isSortLiveChecking) {
+          sortInput.focus();
+        }
+      }, 60);
+    }
+
+    function resolveSortSeq(rawCode, explicitSeq) {
+      var s = String(explicitSeq || "").trim();
+      if (s !== "") return s;
+      if (!rawCode) return "";
+      for (var i = 0; i < sortDataCache.length; i++) {
+        if (sortDataCache[i].sortCode === rawCode && sortDataCache[i].sortSeq) {
+          return String(sortDataCache[i].sortSeq).trim();
+        }
+      }
+      return "";
+    }
+
+    function speakStoreNumber(rawCode, sortSeq) {
+      if (!sortTtsEnabled) return;
+      if (!('speechSynthesis' in window)) return;
+
+      var seq = resolveSortSeq(rawCode, sortSeq);
+      var spokenText = "";
+      if (seq !== "") {
+        if (seq.indexOf("-") !== -1) {
+          var sp = seq.split("-");
+          var p1 = /^\d+$/.test(sp[0]) ? numberToSinoKorean(sp[0]) : sp[0];
+          var p2 = /^\d+$/.test(sp[1]) ? numberToSinoKorean(sp[1]) : sp[1];
+          spokenText = p1 + " 다시 " + p2 + "번";
+        } else {
+          spokenText = /^\d+$/.test(seq) ? (numberToSinoKorean(seq) + "번") : (seq + "번");
+        }
+      } else {
+        var p = parseSortCodeParts(rawCode);
+        var storeStr = String(p.store || "").trim();
+        if (!storeStr || storeStr === "-") return;
+        spokenText = /^\d+$/.test(storeStr) ? (numberToSinoKorean(storeStr) + "번") : storeStr;
+      }
+
+      stopTTS();
+      sortTtsTimer = setTimeout(function() {
+        try {
+          window.speechSynthesis.cancel();
+          var utter = new SpeechSynthesisUtterance(spokenText);
+          utter.lang = 'ko-KR';
+          utter.rate = 1.35;
+          utter.pitch = 1.0;
+          utter.volume = 1.0;
+          window.speechSynthesis.speak(utter);
+        } catch (e) {}
+      }, 65);
+    }
+
+    function updateSortSlotBadge(slot) {
+      mySortSlot = parseInt(slot, 10) || 0;
+      var dirNames = ["정방향", "역방향", "중간정", "중간역"];
+      var badge = document.getElementById('sortSlotBadge');
+      if (badge) badge.innerText = (mySortSlot + 1) + "번·" + dirNames[mySortSlot % 4];
+    }
+
+    function parseSortCodeParts(rawCode) {
+      if (!rawCode) return { store: "-", concept: "" };
+      var parts = String(rawCode).split('/');
+      var store = parts[0].trim().replace(/^KR/i, '');
+      var concept = parts.length > 1 ? parts.slice(1).join(' ').trim() : '';
+      return { store: store || "-", concept: concept };
+    }
+
+    function renderSortCodeMain(rawCode, sortSeq) {
+      var el = document.getElementById('sortCodeDisplay');
+      var p = parseSortCodeParts(rawCode);
+      var seq = resolveSortSeq(rawCode, sortSeq);
+
+      if (seq !== "") {
+        var seqCls = seq.length >= 4 ? ' seq-4digit' : (seq.length >= 3 ? ' seq-3digit' : '');
+        var subText = p.concept ? (p.store + ' · ' + p.concept) : p.store;
+        el.innerHTML = '<div class="sort-seq-num' + seqCls + '">' + esc(seq) + '</div><div class="sort-store-sub">' + esc(subText) + '</div>';
+      } else {
+        var lenCls = p.store.length >= 7 ? ' len-sm' : (p.store.length >= 5 ? ' len-md' : '');
+        if (p.concept) {
+          el.innerHTML = '<div class="sort-concept-top">' + esc(p.concept) + '</div><div class="sort-store-num' + lenCls + '">' + esc(p.store) + '</div>';
+        } else {
+          el.innerHTML = '<div class="sort-store-num' + lenCls + '">' + esc(p.store) + '</div>';
+        }
+      }
+    }
+
+    function renderSortCodeMessage(msg, color) {
+      document.getElementById('sortCodeDisplay').innerHTML =
+        '<div class="sort-msg-text" style="color:' + (color || '#94a3b8') + ';">' + esc(msg) + '</div>';
+    }
+
+    function formatSortCodePlain(rawCode, sortSeq) {
+      var p = parseSortCodeParts(rawCode);
+      var seq = resolveSortSeq(rawCode, sortSeq);
+      var base = p.concept ? (p.store + ' · ' + p.concept) : p.store;
+      return seq !== "" ? ('[' + seq + '번] ' + base) : base;
+    }
+
+    function setSortCardState(state) {
+      var card = document.getElementById('sortCard');
+      if (!card) return;
+      if (sortFlashTimer) { clearTimeout(sortFlashTimer); sortFlashTimer = null; }
+      card.classList.remove('sort-card-flash', 'sort-card-checking', 'sort-card-err');
+      if (state === 'checking') card.classList.add('sort-card-checking');
+      else if (state === 'err') card.classList.add('sort-card-err');
+    }
+
+    function triggerSortFlash() {
+      var card = document.getElementById('sortCard');
+      if (!card) return;
+      if (sortFlashTimer) { clearTimeout(sortFlashTimer); sortFlashTimer = null; }
+      card.classList.remove('sort-card-flash', 'sort-card-checking', 'sort-card-err');
+      void card.offsetWidth;
+      card.classList.add('sort-card-flash');
+      sortFlashTimer = setTimeout(function() {
+        card.classList.remove('sort-card-flash');
+        sortFlashTimer = null;
+      }, 250);
+    }
+
+    function clearSortDelayTimer() {
+      if (sortDelayTimer) { clearTimeout(sortDelayTimer); sortDelayTimer = null; }
+    }
+
+    function startSortDelayTimer() {
+      clearSortDelayTimer();
+      sortDelayTriggered = false;
+      sortDelayTimer = setTimeout(function() {
+        if (isVerifyingSort) {
+          sortDelayTriggered = true;
+          stopTTS();
+          beep(false);
+          vibratePattern('err');
+          setSortCardState('err');
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#f43f5e;'>⚠️ 통신 지연(12초↑) - 잠시 멈춤</span>";
+        }
+      }, 12000);
+    }
+
+    function setSyncPill(text, color) {
+      var pill = document.getElementById('syncPill');
+      if (!pill) return;
+      pill.innerText = text;
+      pill.style.color = color || '#34d399';
+    }
+
+    function toggleKeyboard(inputId, btn) {
+      var inp = document.getElementById(inputId);
+      if (inp.getAttribute('inputmode') === 'none') {
+        inp.setAttribute('inputmode', 'text');
+        btn.style.backgroundColor = '#3b82f6';
+        inp.focus();
+      } else {
+        inp.setAttribute('inputmode', 'none');
+        btn.style.backgroundColor = '#475569';
+        inp.blur(); setTimeout(function() { inp.focus(); }, 100);
+      }
+    }
+
+    // =========================================================
+    // [0] 작업 대상(Wavekey · 시트) 목록 & 실시간 진행현황
+    // =========================================================
+    function parseSelectedTarget() {
+      var raw = document.getElementById('sheetSelect').value;
+      if (!raw || raw.indexOf('||') === -1) return null;
+      var parts = raw.split('||');
+      return { wavekey: parts[0], sheetName: parts[1] };
+    }
+
+    async function refreshTargets() {
+      var sel = document.getElementById('sheetSelect');
+      var prevVal = sel.value;
+      sel.innerHTML = '<option value="">작업 목록 불러오는 중...</option>';
+      try {
+        var targets = await rpcCall('oso_pda_get_available_targets', { p_storerkey: 'HMOMNI' });
+        sel.innerHTML = '';
+        if (!targets || targets.length === 0) {
+          sel.innerHTML = '<option value="">작업 가능한 Wavekey 없음</option>';
+          return;
+        }
+        targets.forEach(function(t) {
+          var opt = document.createElement('option');
+          opt.value = t.wavekey + '||' + t.sheet_name;
+          opt.innerText = '[' + t.wavekey + '] ' + t.sheet_name + ' (피킹 ' + t.pick_pct + '% / 분류 ' + t.sort_pct + '%)';
+          if (opt.value === prevVal) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      } catch (err) {
+        sel.innerHTML = '<option value="">목록 조회 오류 (Phase 2 SQL 확인)</option>';
+      }
+    }
+
+    async function showProgressStatus() {
+      var wk = selectedWavekey, sh = selectedSheet;
+      if (document.getElementById('sheetSelectView').style.display === 'block') {
+        var parsed = parseSelectedTarget();
+        if (!parsed) { showModal('alert', '안내', '작업할 대상을 먼저 선택해 주세요.'); return; }
+        wk = parsed.wavekey; sh = parsed.sheetName;
+      }
+      if (!wk || !sh) { showModal('alert', '안내', '작업할 대상을 먼저 선택해 주세요.'); return; }
+
+      document.getElementById('progressContent').innerHTML = '<div style="text-align:center;">데이터를 불러오는 중...</div>';
+      document.getElementById('progressModal').classList.add('active');
+      try {
+        var r = await rpcCall('oso_pda_get_progress', { p_wavekey: wk, p_sheet_name: sh });
+        if (!r) { document.getElementById('progressContent').innerHTML = '데이터 없음'; return; }
+        var p = r.total > 0 ? Math.round((r.picked / r.total) * 100) : 0;
+        var html = '<div style="text-align:center; font-size:12px; color:#94a3b8; margin-bottom:6px;">[' + esc(wk) + '] ' + esc(sh) + '</div>';
+        html += '<div style="text-align:center; font-size:17px; margin-bottom:12px; background:#0f172a; padding:10px; border-radius:8px;">전체 피킹 진척률: <b style="color:#10b981;">' + r.picked + '</b> / ' + r.total + ' 개 [' + p + '%]</div>';
+        html += '<div style="font-weight:bold; color:#38bdf8; margin-bottom:6px;">[현재 투입된 작업자 현황]</div>';
+        var workers = r.workers || [];
+        if (workers.length === 0) html += '<div style="color:#94a3b8;">현재 작업 중인 인원이 없습니다.</div>';
+        workers.forEach(function(w) {
+          html += '<div style="margin-bottom:6px; padding:8px; background:#334155; border-radius:6px; border-left:4px solid #10b981;"><b>' + esc(w.name) + '</b><br><span style="font-size:13px; color:#cbd5e1; display:inline-block; margin-top:4px; line-height:1.4;">' + esc(w.locs) + '</span></div>';
+        });
+        document.getElementById('progressContent').innerHTML = html;
+      } catch (err) {
+        document.getElementById('progressContent').innerHTML = '<div style="color:#f43f5e;">조회 오류: ' + esc(err.message) + '</div>';
+      }
+    }
+
+    function closeProgressModal() {
+      document.getElementById('progressModal').classList.remove('active');
+    }
+
+    // =========================================================
+    // 모달 & 저장 대기
+    // =========================================================
+    function showModal(type, title, msg, def, inputMode) {
+      return new Promise(function(resolve) {
+        document.getElementById('modalTitle').innerText = title;
+        document.getElementById('modalMsg').innerText = msg;
+        var pInp = document.getElementById('modalPromptInput');
+        var cBtn = document.getElementById('modalCancelBtn');
+        var cfBtn = document.getElementById('modalConfirmBtn');
+        if (type === 'alert') { pInp.style.display = 'none'; cBtn.style.display = 'none'; }
+        else if (type === 'confirm') { pInp.style.display = 'none'; cBtn.style.display = 'block'; }
+        else if (type === 'prompt') {
+          pInp.style.display = 'block'; pInp.value = def || ''; cBtn.style.display = 'block';
+          if (inputMode === 'numeric') { pInp.type = 'number'; pInp.setAttribute('inputmode', 'numeric'); }
+          else { pInp.type = 'text'; pInp.setAttribute('inputmode', 'text'); }
+          setTimeout(function() { pInp.focus(); }, 150);
+        }
+        document.getElementById('customModal').classList.add('active');
+        cfBtn.onclick = function() { closeModal(); resolve(type === 'prompt' ? pInp.value : true); };
+        cBtn.onclick = function() { closeModal(); resolve(type === 'prompt' ? null : false); };
+      });
+    }
+
+    function closeModal() {
+      document.getElementById('customModal').classList.remove('active');
+      setTimeout(function() {
+        if (document.getElementById('pdaMainContent').style.display !== 'none' && document.getElementById('pdaView').style.display === 'block') input.focus();
+        if (document.getElementById('sortMainContent').style.display !== 'none' && document.getElementById('sortingView').style.display === 'block' && !isSortLiveChecking) sortInput.focus();
+      }, 100);
+    }
+
+    function waitPendingSavesThen(callback) {
+      if (sortDebounceTimer) {
+        clearTimeout(sortDebounceTimer);
+        sortDebounceTimer = null;
+        flushSortVerifyQueue();
+      }
+      if (!isSavingPick && pickSaveQueue.length === 0 && !isVerifyingSort && sortVerifyQueue.length === 0 && !isSortLiveChecking) {
+        callback();
+        return;
+      }
+      setSyncPill("저장 마무리 중...", "#fbbf24");
+      if (document.getElementById('sortingView').style.display === 'block') {
+        document.getElementById('sortStatus').innerHTML = "<span style='color:#fde047;'>저장 마무리 중...</span>";
+      }
+      setTimeout(function() { waitPendingSavesThen(callback); }, 180);
+    }
+
+    function goBackToSheetSelect() {
+      waitPendingSavesThen(function() {
+        clearSortDelayTimer();
+        stopTTS();
+        if (selectedWavekey && selectedSheet && worker && document.getElementById('pdaView').style.display === 'block') {
+          rpcCall('oso_pda_release_reservations', {
+            p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker
+          }).catch(function(){});
+        }
+        prefetchQueue = [];
+        completedRowSet = {};
+        skippedRows = [];
+        showOnlyView('sheetSelectView');
+        refreshTargets();
+      });
+    }
+
+    function goBackToZoneSelect() {
+      waitPendingSavesThen(async function() {
+        if (selectedWavekey && selectedSheet && worker) {
+          try {
+            await rpcCall('oso_pda_release_reservations', {
+              p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker
+            });
+          } catch (e) {}
+        }
+        prefetchQueue = [];
+        completedRowSet = {};
+        skippedRows = [];
+        showOnlyView('loginView');
+        loadZonesFromServer();
+      });
+    }
+
+    function goBackToZoneSelectPrompt() {
+      showModal('confirm', '구역 변경 확인', '현재 구역의 피킹이 완료되었습니다.\n다른 구역을 이어서 피킹하시겠습니까?').then(function(c) {
+        if (!c) return;
+        skippedRows = [];
+        showOnlyView('loginView');
+        loadZonesFromServer();
+      });
+    }
+
+    // =========================================================
+    // 모드 진입 (피킹 / 분류)
+    // =========================================================
+    async function goToMode(mode) {
+      var parsed = parseSelectedTarget();
+      if (!parsed) { showModal('alert', '안내', '진행할 작업 대상(Wavekey · 시트)을 선택해 주세요.'); return; }
+
+      selectedWavekey = parsed.wavekey;
+      selectedSheet = parsed.sheetName;
+      var targetStr = selectedWavekey + ' · ' + selectedSheet;
+
+      if (mode === 'PICKING') {
+        skippedRows = [];
+        document.getElementById('currentTargetLabel').innerText = targetStr;
+        document.getElementById('pickWorkerLabel').innerText = worker;
+        showOnlyView('loginView');
+        loadZonesFromServer();
+      } else if (mode === 'SORTING') {
+        clearSortDelayTimer();
+        stopTTS();
+        if (sortTtsEnabled) unlockTTS();
+
+        lastActiveSortCode = null;
+        lastActiveSortSeq = "";
+        sortDataCache = [];
+        sortVerifyQueue = [];
+        isVerifyingSort = false;
+        isSortLiveChecking = false;
+
+        updateTtsButtonUI();
+        document.getElementById('sortTargetLabel').innerText = targetStr;
+        document.getElementById('sortWorkerLabel').innerText = worker;
+        document.getElementById('sortSlotBadge').innerText = "순번 배정중";
+        showOnlyView('sortingView');
+        document.getElementById('sortMainContent').style.display = 'block';
+        document.getElementById('sortDoneContent').style.display = 'none';
+
+        setSortCardState('neutral');
+        document.getElementById('sortTotalRemainBadge').innerText = "데이터 조회 중...";
+        renderSortCodeMessage("조회 중", "#94a3b8");
+        document.getElementById('sortStoreRemainDisplay').innerText = "";
+        document.getElementById('sortItemName').innerText = "분류 데이터를 불러오는 중입니다...";
+        document.getElementById('sortQtyDisplay').innerText = "- / -";
+        document.getElementById('sortProgressBar').style.width = "0%";
+        document.getElementById('sortStatus').innerText = "대기 중";
+        sortInput.disabled = true;
+
+        try {
+          var res = await rpcCall('oso_pda_load_sorting_state', {
+            p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker, p_register: true
+          });
+          sortDataCache = (res && res.rows) ? res.rows : [];
+          updateSortSlotBadge(res ? res.workerSlot : 0);
+          var summary = updateSortSummaryUI(null);
+
+          if (summary.totalTarget === 0 || (summary.totalRemain === 0 && summary.totalPendingPick === 0)) {
+            showSortDoneView();
+            return;
+          }
+
+          if (summary.readyToSortRemain === 0 && summary.totalPendingPick > 0) {
+            renderSortCodeMessage("피킹 대기", "#fb923c");
+            document.getElementById('sortItemName').innerText = "피킹 완료된 물량이 내려오면 스캔해 주세요.";
+            document.getElementById('sortStatus').innerHTML = "<span style='color:#38bdf8;'>피킹 대기 " + summary.totalPendingPick + "개</span>";
+          } else {
+            renderSortCodeMessage("대기", "#94a3b8");
+            document.getElementById('sortItemName').innerText = "상품 바코드를 스캔해 주세요.";
+          }
+          document.getElementById('sortQtyDisplay').innerText = "0 / 0 개 [0%]";
+          sortInput.disabled = false;
+          sortInput.focus();
+        } catch (err) {
+          vibratePattern('err');
+          setSortCardState('err');
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#ef4444;'>데이터 로드 오류: " + esc(err.message) + "</span>";
+        }
+      }
+    }
+
+    // =========================================================
+    // [1-A] 피킹 구역 조회 & 선택
+    // =========================================================
+    function toggleZoneDropdown() { document.getElementById('zoneDropdownContent').classList.toggle('show'); }
+
+    async function loadZonesFromServer() {
+      var c = document.getElementById('zoneDropdownContent');
+      var t = document.getElementById('selectedZonesText');
+      t.innerText = '구역 목록 조회 중...';
+      c.innerHTML = '<div style="text-align:center; padding:10px;">조회 중...</div>';
+
+      try {
+        var zs = await rpcCall('oso_pda_get_zones', {
+          p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker
+        });
+        c.innerHTML = '';
+        if (zs && zs.length > 0) {
+          zs.sort(function(a, b) {
+            return String(a.zoneCode || '').localeCompare(String(b.zoneCode || ''), undefined, { numeric: true });
+          });
+
+          c.innerHTML += '<div class="zone-item" style="background:#1e293b; border-bottom:1px solid #0f172a;"><input type="checkbox" id="zone_all_check" value="ALL" onchange="toggleAllZones(this)"> <span style="color:#34d399; font-weight:bold;">전체 구역 일괄 선택</span></div>';
+
+          var normalList = [], retGroups = {}, boxList = [];
+          zs.forEach(function(z) {
+            if (z.isRet) {
+              var pzKey = (z.pickzone || "RET").toUpperCase();
+              if (!retGroups[pzKey]) retGroups[pzKey] = [];
+              retGroups[pzKey].push(z);
+            } else if (z.isBox || (z.zoneCode && String(z.zoneCode).toUpperCase().indexOf("VV") === 0)) {
+              boxList.push(z);
+            } else {
+              normalList.push(z);
+            }
+          });
+
+          function makeWorkerTags(z) {
+            var html = '';
+            if (z.hasMine) html += '<span class="worker-tag mine">★내작업</span>';
+            if (z.otherWorkers && z.otherWorkers.length > 0) {
+              html += '<span class="worker-tag other">👤' + esc(z.otherWorkers[0]) + (z.otherWorkers.length > 1 ? ' 외' : '') + '</span>';
+            }
+            return html;
+          }
+
+          var groupIdx = 0;
+
+          if (normalList.length > 0) {
+            var gId = 'grp_' + (groupIdx++);
+            var sumQty = normalList.reduce(function(acc, x) { return acc + (Number(x.remainQty) || 0); }, 0);
+            var html = '<div class="zone-group-header"><input type="checkbox" class="zone-grp-cb" data-grp="' + gId + '" onchange="toggleGroupZones(\'' + gId + '\', this)"> <span>📦 일반 구역 (총 ' + sumQty + '개)</span></div>';
+            normalList.forEach(function(z) {
+              html += '<div class="zone-item"><input type="checkbox" class="zone-cb" data-grp="' + gId + '" data-ret="0" value="' + esc(z.zoneCode) + '" onchange="onZoneCheckboxChange()"> <span>' + esc(z.zoneCode) + ' <b style="color:#f59e0b; font-size:13px;">(' + z.remainQty + '개)</b>' + makeWorkerTags(z) + '</span></div>';
+            });
+            c.innerHTML += html;
+          }
+
+          var retKeys = Object.keys(retGroups).sort();
+          retKeys.forEach(function(pzKey) {
+            var list = retGroups[pzKey];
+            var gId = 'grp_' + (groupIdx++);
+            var sumQty = list.reduce(function(acc, x) { return acc + (Number(x.remainQty) || 0); }, 0);
+            var html = '<div class="zone-group-header ret-header"><input type="checkbox" class="zone-grp-cb" data-grp="' + gId + '" onchange="toggleGroupZones(\'' + gId + '\', this)"> <span>🟣 리턴존 · ' + esc(pzKey) + ' (총 ' + sumQty + '개)</span></div>';
+            html += '<div class="zone-ret-grid">';
+            list.forEach(function(z) {
+              html += '<div class="zone-item"><input type="checkbox" class="zone-cb" data-grp="' + gId + '" data-ret="1" value="' + esc(z.zoneCode) + '" onchange="onZoneCheckboxChange()"> <span style="line-height:1.2;"><b>' + esc(z.zoneCode) + '</b> <b style="color:#f59e0b; font-size:12px;">(' + z.remainQty + ')</b>' + makeWorkerTags(z) + '</span></div>';
+            });
+            html += '</div>';
+            c.innerHTML += html;
+          });
+
+          if (boxList.length > 0) {
+            var gId = 'grp_' + (groupIdx++);
+            var sumBox = boxList.reduce(function(acc, x) { return acc + (Number(x.remainBox) || 0); }, 0);
+            var sumQty = boxList.reduce(function(acc, x) { return acc + (Number(x.remainQty) || 0); }, 0);
+            var html = '<div class="zone-group-header box-header"><input type="checkbox" class="zone-grp-cb" data-grp="' + gId + '" onchange="toggleGroupZones(\'' + gId + '\', this)"> <span>🟧 박스(VV) 구역 (총 ' + sumBox + '박스 / ' + sumQty + '개)</span></div>';
+            boxList.forEach(function(z) {
+              html += '<div class="zone-item"><input type="checkbox" class="zone-cb" data-grp="' + gId + '" data-ret="0" value="' + esc(z.zoneCode) + '" onchange="onZoneCheckboxChange()"> <span>' + esc(z.zoneCode) + ' <b style="color:#f59e0b; font-size:13px;">(' + z.remainBox + '박스/' + z.remainQty + '개)</b>' + makeWorkerTags(z) + '</span></div>';
+            });
+            c.innerHTML += html;
+          }
+
+          updateDropdownText();
+        } else {
+          t.innerText = '선택 가능한 구역 없음';
+          c.innerHTML = '<div style="color:#ef4444; padding:10px;">선택 가능한 구역이 없습니다.</div>';
+        }
+      } catch (err) {
+        t.innerText = '구역 조회 오류';
+        c.innerHTML = '<div style="color:#ef4444; padding:10px;">오류: ' + esc(err.message) + '</div>';
+      }
+    }
+
+    function toggleAllZones(m) {
+      var cbs = document.getElementsByClassName('zone-cb');
+      for (var i = 0; i < cbs.length; i++) cbs[i].checked = m.checked;
+      var grps = document.getElementsByClassName('zone-grp-cb');
+      for (var g = 0; g < grps.length; g++) grps[g].checked = m.checked;
+      updateDropdownText();
+    }
+
+    function toggleGroupZones(gId, grpCb) {
+      var cbs = document.getElementsByClassName('zone-cb');
+      for (var i = 0; i < cbs.length; i++) {
+        if (cbs[i].getAttribute('data-grp') === gId) cbs[i].checked = grpCb.checked;
+      }
+      onZoneCheckboxChange();
+    }
+
+    function onZoneCheckboxChange() {
+      var cbs = document.getElementsByClassName('zone-cb');
+      var grps = document.getElementsByClassName('zone-grp-cb');
+      var allChecked = (cbs.length > 0);
+
+      for (var g = 0; g < grps.length; g++) {
+        var gId = grps[g].getAttribute('data-grp');
+        var gAll = true, gHas = false;
+        for (var i = 0; i < cbs.length; i++) {
+          if (cbs[i].getAttribute('data-grp') === gId) {
+            gHas = true;
+            if (!cbs[i].checked) gAll = false;
+          }
+        }
+        grps[g].checked = (gHas && gAll);
+      }
+
+      for (var j = 0; j < cbs.length; j++) {
+        if (!cbs[j].checked) { allChecked = false; break; }
+      }
+      var m = document.getElementById('zone_all_check');
+      if (m) m.checked = allChecked;
+      updateDropdownText();
+    }
+
+    function updateDropdownText() {
+      var m = document.getElementById('zone_all_check');
+      var cbs = document.getElementsByClassName('zone-cb');
+      var textSpan = document.getElementById('selectedZonesText');
+      if (m && m.checked) { textSpan.innerText = "전체 구역 일괄 선택"; return; }
+      var count = 0, firstStr = "", firstIsRet = false;
+      for (var i = 0; i < cbs.length; i++) {
+        if (cbs[i].checked) {
+          count++;
+          if (count === 1) {
+            firstStr = cbs[i].value;
+            firstIsRet = (cbs[i].getAttribute('data-ret') === '1');
+          }
+        }
+      }
+      var firstLabel = firstIsRet ? ("[리턴] " + firstStr) : firstStr;
+      if (count === 0) textSpan.innerText = "구역을 선택하세요";
+      else if (count === 1) textSpan.innerText = firstLabel + " 구역";
+      else textSpan.innerText = firstLabel + " 외 " + (count - 1) + "개";
+    }
+
+    // =========================================================
+    // [2] 피킹 작업 (4건 프리패치 무대기 + 스킵 + 결품)
+    // =========================================================
+    function startPicking() {
+      qtyType = document.getElementById('qtySelect').value;
+      routeDir = document.getElementById('directionSelect').value;
+      selectedZones = [];
+      var m = document.getElementById('zone_all_check');
+      if (m && m.checked) selectedZones = ["ALL"];
+      else {
+        var c = document.getElementsByClassName('zone-cb');
+        for (var i = 0; i < c.length; i++) if (c[i].checked) selectedZones.push(c[i].value);
+      }
+      if (selectedZones.length === 0) { showModal('alert', '안내', '구역을 최소 하나 이상 선택해 주세요.'); return; }
+
+      skippedRows = [];
+      document.getElementById('nameLabel').innerText = worker;
+      showOnlyView('pdaView');
+      fetchTaskFromServer();
+    }
+
+    function showFastLoadingUI(msg) {
+      input.disabled = true;
+      document.getElementById('locDisplay').innerText = "조회 중";
+      document.getElementById('itemName').innerHTML = "<span style='color:#34d399; font-size:20px;'>" + esc(msg) + "</span>";
+      document.getElementById('qtyDisplay').innerText = "- / -";
+      document.getElementById('pdaProgressBar').style.width = "100%";
+      statusDiv.innerHTML = "<span style='color:#94a3b8'>데이터 동기화 중...</span>";
+    }
+
+    function fetchTaskFromServer() {
+      waitPendingSavesThen(async function() {
+        prefetchQueue = [];
+        completedRowSet = {};
+        waitingForServerTask = true;
+        showFastLoadingUI("작업을 불러오는 중입니다...");
+        setSyncPill("조회 중...", "#fbbf24");
+        document.getElementById('pdaMainContent').style.display = 'block';
+        document.getElementById('pdaDoneContent').style.display = 'none';
+
+        try {
+          var r = await rpcCall('oso_assign_pick_tasks', {
+            p_wavekey: selectedWavekey,
+            p_sheet_name: selectedSheet,
+            p_worker_name: worker,
+            p_zones: selectedZones,
+            p_qty_type: qtyType,
+            p_route_dir: routeDir,
+            p_skipped_ids: skippedRows.slice(),
+            p_held_ids: [],
+            p_limit: 4
+          });
+          waitingForServerTask = false;
+          setSyncPill("동기화 완료", "#34d399");
+          var assigned = (r && r.assigned) ? r.assigned : [];
+          applyTaskPayload({
+            task: assigned.length > 0 ? assigned[0] : null,
+            prefetchList: assigned.slice(1),
+            nextAfterBuffer: r ? r.nextAfterBuffer : "없음 (마지막 작업)",
+            totalRemainQty: r ? r.totalRemainQty : 0,
+            totalRemainBox: r ? r.totalRemainBox : 0
+          });
+        } catch (err) {
+          waitingForServerTask = false;
+          input.disabled = false;
+          setSyncPill("통신 오류", "#f43f5e");
+          statusDiv.innerHTML = "<span style='color:#ef4444;'>조회 오류: " + esc(err.message) + "</span>";
+        }
+      });
+    }
+
+    function refreshTask() { fetchTaskFromServer(); }
+
+    function renderRemainBadge() {
+      var badgeText = "총 잔여: ";
+      if (curTotalRemainBox > 0) badgeText += curTotalRemainBox + "박스 / ";
+      badgeText += Math.max(0, curTotalRemainQty) + "개";
+      if (skippedRows.length > 0) badgeText += " (스킵보류 " + skippedRows.length + "건)";
+      document.getElementById('totalRemainBadge').innerText = badgeText;
+    }
+
+    function renderCurrentTaskUI(t, nextLocText) {
+      task = t;
+      currentScanCount = 0;
+      input.disabled = false;
+
+      document.getElementById('pdaMainContent').style.display = 'block';
+      document.getElementById('pdaDoneContent').style.display = 'none';
+
+      document.getElementById('locDisplay').innerText = task.location;
+      document.getElementById('pickzoneLabel').innerText = "P/Z: " + (task.pickzone || task.zone || "-");
+      document.getElementById('onLabel').innerText = "W/K: " + (task.on || "-");
+      document.getElementById('loadkeyLabel').innerText = "L/K: " + (task.loadkey || "-");
+      document.getElementById('nextLocDisplay').innerText = nextLocText || "없음 (마지막 작업)";
+
+      renderRemainBadge();
+
+      document.getElementById('skipBadge').style.display = task.isSkipped ? 'block' : 'none';
+
+      var isID = task.location && String(task.location).toUpperCase().indexOf("VV") === 0;
+      var b = document.getElementById('modeBadge');
+      var iEl = document.getElementById('itemName');
+
+      if (isID) {
+        b.style.display = 'block';
+        iEl.innerHTML = '박스 ID: <span style="color:#f43f5e;">' + esc(task.id) + '</span><span class="item-descr">' + esc(task.descr) + '</span>';
+      } else {
+        b.style.display = 'none';
+        iEl.innerHTML = esc(task.sku) + '<span class="item-descr">' + esc(task.descr) + '</span>';
+      }
+
+      updateProgress(0);
+      statusDiv.innerHTML = task.isSkipped
+        ? "<span style='color:#fbbf24;'>[스킵 재피킹] 보류했던 로케이션을 피킹해 주세요.</span>"
+        : "<span style='color:#94a3b8'>위치 이동 후 바코드를 스캔해 주세요.</span>";
+      input.focus();
+    }
+
+    function applyTaskPayload(r) {
+      if (r && r.task) {
+        curTotalRemainQty = Number(r.totalRemainQty) || 0;
+        curTotalRemainBox = Number(r.totalRemainBox) || 0;
+        prefetchQueue = r.prefetchList ? r.prefetchList.slice() : [];
+        nextAfterBuffer = r.nextAfterBuffer || "없음 (마지막 작업)";
+        var nextLoc = prefetchQueue.length > 0 ? prefetchQueue[0].location : nextAfterBuffer;
+        renderCurrentTaskUI(r.task, nextLoc);
+      } else {
+        task = null;
+        prefetchQueue = [];
+        completedRowSet = {};
+        skippedRows = [];
+        document.getElementById('pdaMainContent').style.display = 'none';
+        document.getElementById('pdaDoneContent').style.display = 'block';
+      }
+    }
+
+    function enqueuePickComplete(completedId, pickedQty, shortQty, activeId) {
+      var bufIds = [];
+      for (var i = 0; i < prefetchQueue.length; i++) bufIds.push(Number(prefetchQueue[i].row));
+      pickSaveQueue.push({
+        completedId: Number(completedId),
+        pickedQty: Number(pickedQty) || 0,
+        shortQty: Number(shortQty) || 0,
+        activeId: activeId ? Number(activeId) : null,
+        bufferedIds: bufIds,
+        skippedSnapshot: skippedRows.slice()
+      });
+      flushPickSaveQueue();
+    }
+
+    async function flushPickSaveQueue() {
+      if (isSavingPick || pickSaveQueue.length === 0) return;
+      isSavingPick = true;
+      var job = pickSaveQueue.shift();
+      setSyncPill("저장 중(" + (pickSaveQueue.length + 1) + ")", "#fbbf24");
+
+      try {
+        var r = await rpcCall('oso_pda_complete_and_prefetch', {
+          p_wavekey: selectedWavekey,
+          p_sheet_name: selectedSheet,
+          p_completed_id: job.completedId,
+          p_picked_qty: job.pickedQty,
+          p_short_qty: job.shortQty,
+          p_active_id: job.activeId,
+          p_buffered_ids: job.bufferedIds,
+          p_worker_name: worker,
+          p_zones: selectedZones,
+          p_qty_type: qtyType,
+          p_route_dir: routeDir,
+          p_skipped_ids: job.skippedSnapshot
+        });
+        isSavingPick = false;
+
+        if (r && r.mode === "PREFETCH") {
+          if (!waitingForServerTask && task) {
+            var newList = r.newPrefetchList || [];
+            for (var i = 0; i < newList.length; i++) {
+              var nt = newList[i];
+              var rowKey = String(nt.row);
+              if (completedRowSet[rowKey] || String(task.row) === rowKey) continue;
+              var exists = false;
+              for (var j = 0; j < prefetchQueue.length; j++) {
+                if (String(prefetchQueue[j].row) === rowKey) { exists = true; break; }
+              }
+              if (!exists) prefetchQueue.push(nt);
+            }
+            nextAfterBuffer = r.nextAfterBuffer || "없음 (마지막 작업)";
+            curTotalRemainQty = Number(r.totalRemainQty) || 0;
+            curTotalRemainBox = Number(r.totalRemainBox) || 0;
+            document.getElementById('nextLocDisplay').innerText =
+              prefetchQueue.length > 0 ? prefetchQueue[0].location : nextAfterBuffer;
+            renderRemainBadge();
+          }
+        } else if (pickSaveQueue.length === 0) {
+          waitingForServerTask = false;
+          applyTaskPayload(r);
+        }
+
+        if (pickSaveQueue.length > 0) {
+          flushPickSaveQueue();
+          return;
+        }
+        setSyncPill("동기화 완료", "#34d399");
+      } catch (err) {
+        isSavingPick = false;
+        setSyncPill("저장 오류", "#f43f5e");
+        if (waitingForServerTask) {
+          waitingForServerTask = false;
+          input.disabled = false;
+        }
+        statusDiv.innerHTML = "<span style='color:#ef4444;'>저장 오류(새로고침 필요): " + esc(err.message) + "</span>";
+      }
+    }
+
+    function completeCurrentTaskZeroWait(pickedQty, shortQty) {
+      var doneTask = task;
+      var isID = doneTask.location && String(doneTask.location).toUpperCase().indexOf("VV") === 0;
+      completedRowSet[String(doneTask.row)] = true;
+
+      var sIdx = skippedRows.indexOf(Number(doneTask.row));
+      if (sIdx !== -1) skippedRows.splice(sIdx, 1);
+
+      if (shortQty === 0 && prefetchQueue.length > 0) {
+        var nextT = prefetchQueue.shift();
+        var nextAfterLoc = prefetchQueue.length > 0 ? prefetchQueue[0].location : nextAfterBuffer;
+
+        curTotalRemainQty = Math.max(0, curTotalRemainQty - Number(doneTask.qty));
+        if (isID && curTotalRemainBox > 0) curTotalRemainBox -= 1;
+
+        renderCurrentTaskUI(nextT, nextAfterLoc);
+        enqueuePickComplete(doneTask.row, pickedQty, 0, nextT.row);
+      } else {
+        prefetchQueue = [];
+        waitingForServerTask = true;
+        showFastLoadingUI(shortQty > 0 ? "결품 기록 중..." : "피킹 완료 처리 중...");
+        enqueuePickComplete(doneTask.row, pickedQty, shortQty, null);
+      }
+    }
+
+    function doSkipTask() {
+      if (!task || waitingForServerTask) return;
+
+      var executeSkip = function() {
+        var targetId = Number(task.row);
+        var prevIdx = skippedRows.indexOf(targetId);
+        if (prevIdx !== -1) skippedRows.splice(prevIdx, 1);
+        skippedRows.push(targetId);
+
+        waitPendingSavesThen(async function() {
+          prefetchQueue = [];
+          completedRowSet = {};
+          waitingForServerTask = true;
+          showFastLoadingUI("현재 로케이션 보류 후 다음 작업 조회 중...");
+          setSyncPill("스킵 처리 중...", "#fbbf24");
+
+          try {
+            var r = await rpcCall('oso_pda_skip_task', {
+              p_wavekey: selectedWavekey,
+              p_sheet_name: selectedSheet,
+              p_target_id: targetId,
+              p_skipped_ids: skippedRows.slice(),
+              p_worker_name: worker,
+              p_zones: selectedZones,
+              p_qty_type: qtyType,
+              p_route_dir: routeDir
+            });
+            waitingForServerTask = false;
+            setSyncPill("동기화 완료", "#34d399");
+            applyTaskPayload(r);
+            if (r && r.task && Number(r.task.row) === targetId) {
+              statusDiv.innerHTML = "<span style='color:#fbbf24;'>마지막 남은 로케이션입니다. (스킵 재피킹)</span>";
+            }
+          } catch (err) {
+            waitingForServerTask = false;
+            input.disabled = false;
+            setSyncPill("통신 오류", "#f43f5e");
+            statusDiv.innerHTML = "<span style='color:#ef4444;'>스킵 처리 오류: " + esc(err.message) + "</span>";
+          }
+        });
+      };
+
+      if (currentScanCount > 0) {
+        showModal('confirm', '스킵 확인', '현재 로케이션에서 ' + currentScanCount + '개를 이미 스캔했습니다.\n스킵하면 현재 스캔 수량이 초기화되고 나중에 다시 피킹합니다.\n진행하시겠습니까?').then(function(ok) {
+          if (ok) executeSkip();
+        });
+      } else {
+        executeSkip();
+      }
+    }
+
+    function updateProgress(c) {
+      if (!task) return;
+      currentScanCount = c;
+      var p = (c / task.qty) * 100;
+      document.getElementById('pdaProgressBar').style.width = p + "%";
+
+      var isID = task.location && String(task.location).toUpperCase().indexOf("VV") === 0;
+      if (isID) {
+        if (c >= task.qty) document.getElementById('qtyDisplay').innerText = "1 / 1 박스 [완료]";
+        else document.getElementById('qtyDisplay').innerText = "0 / 1 박스 (참고: " + task.qty + "개)";
+      } else {
+        document.getElementById('qtyDisplay').innerText = c + " / " + task.qty + " 개 [" + Math.round(p) + "%]";
+      }
+    }
+
+    var pickScanTimer;
+    input.addEventListener('input', function() {
+      if (input.getAttribute('inputmode') === 'none') {
+        clearTimeout(pickScanTimer);
+        pickScanTimer = setTimeout(function() {
+          if (input.value.trim().length > 5) processPickScan();
+        }, 300);
+      }
+    });
+    input.addEventListener('keypress', function(e) {
+      if (e.key === 'Enter') {
+        clearTimeout(pickScanTimer);
+        processPickScan();
+      }
+    });
+
+    function processPickScan() {
+      var rawVal = input.value;
+      var s = rawVal.trim().replace(/[^a-zA-Z0-9]/g, '');
+      input.value = '';
+      if (!task || s.length === 0) return;
+
+      try {
+        var m = false;
+        var isID = task.location && String(task.location).toUpperCase().indexOf("VV") === 0;
+
+        var t_id = task.id ? strip0(String(task.id).replace(/[^a-zA-Z0-9]/g, '')) : "";
+        var t_sku = task.sku ? strip0(String(task.sku).replace(/[^a-zA-Z0-9]/g, '')) : "";
+        var t_on = task.on ? strip0(String(task.on).replace(/[^a-zA-Z0-9]/g, '')) : "";
+        var t_msku = task.msku ? strip0(String(task.msku).replace(/[^a-zA-Z0-9]/g, '')) : "";
+
+        if (isID) {
+          if (strip0(s) === t_id) m = true;
+        } else {
+          var cleanS = strip0(s);
+          if (cleanS === t_sku || (s.length === 16 && cleanS !== t_id && cleanS !== t_msku)) {
+            beep(false);
+            vibratePattern('err');
+            statusDiv.innerHTML = "<span style='color:#f43f5e; font-weight:bold;'>⛔ 16자리 SKU 직접 스캔 불가 — 상품 택(IT69/Pricetag)을 스캔하세요</span>";
+            input.focus();
+            return;
+          }
+          if ((t_id && cleanS === t_id) || (t_msku && cleanS === t_msku)) {
+            m = true;
+          } else if (s.length === 29) {
+            var pSku = s.substring(2, 12) + s.substring(17, 19) + s.substring(20, 21) + s.substring(12, 15);
+            var pOn = s.substring(21, 27);
+            if (strip0(pSku) === t_sku && strip0(pOn) === t_on) m = true;
+          } else if (s.length >= 50) {
+            var parsedMsku = s.substring(1, 15);
+            var parsedMsku2 = s.substring(2, 16);
+            if (strip0(parsedMsku) === t_msku || strip0(parsedMsku2) === t_msku) m = true;
+          }
+        }
+
+        if (m) {
+          if (isID) {
+            updateProgress(task.qty);
+            beep(true);
+            vibratePattern('ok');
+            completeCurrentTaskZeroWait(task.qty, 0);
+          } else {
+            var nc = currentScanCount + 1;
+            updateProgress(nc);
+            if (nc < task.qty) {
+              beep(true);
+              vibratePattern('ok');
+              statusDiv.innerHTML = "<span style='color:#38bdf8; font-weight:bold;'>[검수 진행 중] " + nc + "개 스캔 완료</span>";
+            } else {
+              beep(true);
+              vibratePattern('ok');
+              completeCurrentTaskZeroWait(task.qty, 0);
+            }
+          }
+        } else {
+          beep(false);
+          vibratePattern('err');
+          statusDiv.innerHTML = "<span style='color:#f43f5e; font-weight:bold;'>바코드 불일치 [길이:" + s.length + "] " + esc(s.substring(0, 16)) + "...</span>";
+        }
+      } catch (err) {
+        beep(false);
+        vibratePattern('err');
+        statusDiv.innerHTML = "<span style='color:#ef4444; font-size:13px;'>시스템 오류: " + esc(err.message) + "</span>";
+      }
+      input.focus();
+    }
+
+    function doShortPick() {
+      if (!task) return;
+      var s = task.qty - currentScanCount;
+      showModal('confirm', '결품 처리', "잔여 수량 " + s + "개를 결품 처리하시겠습니까?").then(function(c) {
+        if (c) {
+          beep(false);
+          vibratePattern('err');
+          completeCurrentTaskZeroWait(currentScanCount, s);
+        }
+      });
+    }
+
+    // =========================================================
+    // [1-B] 분류(Sorting) 로직 (로컬 즉시 반응 + Supabase RPC 원자적 검증)
+    // =========================================================
+    function compareSortSeqLocal(seqA, seqB) {
+      var a = String(seqA || "").trim();
+      var b = String(seqB || "").trim();
+      if (!a && !b) return 0;
+      if (!a) return 1;
+      if (!b) return -1;
+      var pa = a.split("-"), pb = b.split("-");
+      var a1 = parseInt(pa[0], 10) || 0, b1 = parseInt(pb[0], 10) || 0;
+      if (a1 !== b1) return a1 - b1;
+      var a2 = pa.length > 1 ? (parseInt(pa[1], 10) || 0) : 0;
+      var b2 = pb.length > 1 ? (parseInt(pb[1], 10) || 0) : 0;
+      return a2 - b2;
+    }
+
+    function orderRowsBySlotLocal(availRows, workerSlot) {
+      var n = availRows.length;
+      if (n <= 1) return availRows.slice();
+      var mode = ((parseInt(workerSlot, 10) || 0) % 4 + 4) % 4;
+      var ordered = [];
+      if (mode === 0) return availRows.slice();
+      if (mode === 1) return availRows.slice().reverse();
+      if (mode === 2) {
+        var midF = Math.floor(n / 2);
+        for (var i = 0; i < n; i++) ordered.push(availRows[(midF + i) % n]);
+        return ordered;
+      }
+      var midR = Math.floor((n - 1) / 2);
+      for (var j = 0; j < n; j++) ordered.push(availRows[(midR - j + n) % n]);
+      return ordered;
+    }
+
+    function selectBestSortRowLocal(matchedRows, workerName, workerSlot) {
+      var avail = [];
+      var myStores = {};
+      var otherStores = {};
+      var wName = String(workerName || "").trim();
+
+      for (var i = 0; i < matchedRows.length; i++) {
+        var r = matchedRows[i];
+        if (r.sortedQty > 0 && r.sortWorker) {
+          if (r.sortWorker === wName) myStores[r.sortCode] = true;
+          else otherStores[r.sortCode] = true;
+        }
+        if (r.sortedQty < r.pickedQty) avail.push(r);
+      }
+      if (avail.length === 0) return null;
+
+      avail.sort(function(x, y) {
+        var seqCmp = compareSortSeqLocal(x.sortSeq, y.sortSeq);
+        if (seqCmp !== 0) return seqCmp;
+        if (x.sortCode !== y.sortCode) return x.sortCode < y.sortCode ? -1 : 1;
+        return x.rowNum - y.rowNum;
+      });
+
+      var ordered = orderRowsBySlotLocal(avail, workerSlot);
+
+      for (var a = 0; a < ordered.length; a++) {
+        if (ordered[a].sortWorker === wName && ordered[a].sortedQty > 0) return ordered[a];
+      }
+      for (var b = 0; b < ordered.length; b++) {
+        if (myStores[ordered[b].sortCode] && !otherStores[ordered[b].sortCode]) return ordered[b];
+      }
+      for (var c = 0; c < ordered.length; c++) {
+        if (!otherStores[ordered[c].sortCode] && (!ordered[c].sortWorker || ordered[c].sortedQty === 0)) {
+          return ordered[c];
+        }
+      }
+      return ordered[0];
+    }
+
+    function getSortSummary() {
+      var totalTarget = 0, totalPicked = 0, totalSorted = 0, totalPendingPick = 0, readyToSortRemain = 0;
+      var storeMap = {};
+
+      for (var i = 0; i < sortDataCache.length; i++) {
+        var r = sortDataCache[i];
+        var tQty = parseInt(r.targetQty, 10) || 0;
+        var pQty = parseInt(r.pickedQty, 10) || 0;
+        var sQty = parseInt(r.sortedQty, 10) || 0;
+        var pend = parseInt(r.pendingPickQty, 10) || 0;
+        var readyRem = Math.max(0, pQty - sQty);
+
+        totalTarget += tQty;
+        totalPicked += pQty;
+        totalSorted += sQty;
+        totalPendingPick += pend;
+        readyToSortRemain += readyRem;
+
+        var sc = r.sortCode || "미분류";
+        if (!storeMap[sc]) {
+          storeMap[sc] = { sortSeq: r.sortSeq || "", target: 0, picked: 0, sorted: 0, pendingPick: 0, readyRemain: 0, totalRemain: 0, pct: 0 };
+        }
+        if (!storeMap[sc].sortSeq && r.sortSeq) storeMap[sc].sortSeq = r.sortSeq;
+        storeMap[sc].target += tQty;
+        storeMap[sc].picked += pQty;
+        storeMap[sc].sorted += sQty;
+        storeMap[sc].pendingPick += pend;
+        storeMap[sc].readyRemain += readyRem;
+      }
+
+      var storeKeys = Object.keys(storeMap).sort(function(a, b) {
+        var seqCmp = compareSortSeqLocal(storeMap[a].sortSeq, storeMap[b].sortSeq);
+        if (seqCmp !== 0) return seqCmp;
+        return a < b ? -1 : (a > b ? 1 : 0);
+      });
+
+      var doneStores = 0;
+      for (var k = 0; k < storeKeys.length; k++) {
+        var st = storeMap[storeKeys[k]];
+        st.totalRemain = Math.max(0, st.target - st.sorted);
+        st.pct = st.target > 0 ? Math.round((st.sorted / st.target) * 100) : 0;
+        if (st.totalRemain === 0 && st.pendingPick === 0) doneStores++;
+      }
+
+      var totalRemain = Math.max(0, totalTarget - totalSorted);
+      var totalPct = totalTarget > 0 ? Math.round((totalSorted / totalTarget) * 100) : 0;
+
+      return {
+        totalTarget: totalTarget, totalPicked: totalPicked, totalSorted: totalSorted,
+        totalRemain: totalRemain, totalPendingPick: totalPendingPick, readyToSortRemain: readyToSortRemain,
+        totalPct: totalPct, storeMap: storeMap, storeKeys: storeKeys, storeCount: storeKeys.length, doneStores: doneStores
+      };
+    }
+
+    function updateSortSummaryUI(activeSortCode, activeSortSeq) {
+      if (activeSortCode !== undefined) {
+        lastActiveSortCode = activeSortCode;
+        lastActiveSortSeq = activeSortCode ? resolveSortSeq(activeSortCode, activeSortSeq) : "";
+      }
+      var summary = getSortSummary();
+
+      var badgeText = "전체 " + summary.totalSorted + "/" + summary.totalTarget + " [" + summary.totalPct + "%] · 분류가능 " + summary.readyToSortRemain;
+      if (summary.totalPendingPick > 0) badgeText += " · 피킹대기 " + summary.totalPendingPick;
+      document.getElementById('sortTotalRemainBadge').innerText = badgeText;
+
+      var storeRemainEl = document.getElementById('sortStoreRemainDisplay');
+      if (lastActiveSortCode && summary.storeMap[lastActiveSortCode]) {
+        var st = summary.storeMap[lastActiveSortCode];
+        var seqPrefix = st.sortSeq ? (st.sortSeq + "번 ") : "매장 ";
+        if (st.totalRemain === 0 && st.pendingPick === 0) {
+          storeRemainEl.style.color = '#6ee7b7';
+          storeRemainEl.innerText = seqPrefix + st.sorted + " / " + st.target + "개 [100%] · 마감 가능";
+        } else if (st.pendingPick > 0) {
+          storeRemainEl.style.color = '#fb923c';
+          storeRemainEl.innerText = seqPrefix + st.sorted + " / " + st.target + "개 [" + st.pct + "%] (피킹대기 " + st.pendingPick + "개)";
+        } else {
+          storeRemainEl.style.color = '#fde047';
+          storeRemainEl.innerText = seqPrefix + st.sorted + " / " + st.target + "개 [" + st.pct + "%] (잔여 " + st.totalRemain + "개)";
+        }
+      } else if (activeSortCode === null) {
+        storeRemainEl.innerText = "";
+      }
+      return summary;
+    }
+
+    function applyServerRowStates(rowStates) {
+      if (!rowStates || rowStates.length === 0) return;
+      var stateMap = {};
+      for (var i = 0; i < rowStates.length; i++) stateMap[rowStates[i][0]] = rowStates[i];
+      for (var j = 0; j < sortDataCache.length; j++) {
+        var r = sortDataCache[j];
+        var srv = stateMap[r.rowNum];
+        if (srv) {
+          r.targetQty = srv[1];
+          r.pickedQty = srv[2];
+          r.pendingPickQty = srv[3];
+          r.sortedQty = srv[4];
+          r.sortWorker = srv[5] || "";
+        }
+      }
+      for (var q = 0; q < sortVerifyQueue.length; q++) {
+        var pendingJob = sortVerifyQueue[q];
+        if (pendingJob.predictedRowNum > 0 && pendingJob.addedQty > 0) {
+          for (var k = 0; k < sortDataCache.length; k++) {
+            if (sortDataCache[k].rowNum === pendingJob.predictedRowNum) {
+              sortDataCache[k].sortedQty = Math.min(sortDataCache[k].pickedQty, sortDataCache[k].sortedQty + pendingJob.addedQty);
+              sortDataCache[k].sortWorker = worker;
+              break;
+            }
+          }
+        }
+      }
+      updateSortSummaryUI();
+    }
+
+    function renderStoreRemainModalContent() {
+      var summary = getSortSummary();
+      var listEl = document.getElementById('storeRemainList');
+      if (summary.storeKeys.length === 0) {
+        listEl.innerHTML = '<div style="text-align:center; color:#34d399; padding:12px;">분류 대상 매장이 없습니다.</div>';
+        return;
+      }
+
+      var html = '<div style="text-align:center; font-size:13px; margin-bottom:8px; background:#0f172a; padding:8px; border-radius:8px; color:#cbd5e1;">'
+        + '전체 <b>' + summary.totalSorted + '/' + summary.totalTarget + '개 [' + summary.totalPct + '%]</b><br>'
+        + '분류가능 <b style="color:#fde047;">' + summary.readyToSortRemain + '</b> · 피킹대기 <b style="color:#fdba74;">' + summary.totalPendingPick + '</b> · 마감매장 <b style="color:#6ee7b7;">' + summary.doneStores + '/' + summary.storeCount + '</b>'
+        + '</div>';
+
+      var orderedKeys = summary.storeKeys.slice().sort(function(a, b) {
+        var sa = summary.storeMap[a], sb = summary.storeMap[b];
+        var aDone = (sa.totalRemain === 0 && sa.pendingPick === 0) ? 1 : 0;
+        var bDone = (sb.totalRemain === 0 && sb.pendingPick === 0) ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+        var seqCmp = compareSortSeqLocal(sa.sortSeq, sb.sortSeq);
+        if (seqCmp !== 0) return seqCmp;
+        return a < b ? -1 : (a > b ? 1 : 0);
+      });
+
+      for (var i = 0; i < orderedKeys.length; i++) {
+        var sc = orderedKeys[i];
+        var st = summary.storeMap[sc];
+        var p = parseSortCodeParts(sc);
+        var seqBadge = st.sortSeq ? ('<span class="seq-pill">' + esc(st.sortSeq) + '번</span>') : '';
+        var storeText = p.concept ? (esc(p.store) + ' <span style="color:#fde047; font-size:12px;">· ' + esc(p.concept) + '</span>') : esc(p.store);
+        var storeHtml = '<span style="color:#ffffff; font-weight:bold; display:flex; align-items:center; flex-wrap:wrap;">' + seqBadge + '<span>' + storeText + '</span></span>';
+
+        var tagHtml = "";
+        if (st.totalRemain === 0 && st.pendingPick === 0) {
+          tagHtml = '<span class="store-tag tag-done">마감가능</span>';
+        } else {
+          if (st.readyRemain > 0) tagHtml += '<span class="store-tag tag-ready">분류 ' + st.readyRemain + '</span>';
+          if (st.pendingPick > 0) tagHtml += '<span class="store-tag tag-wait">피킹대기 ' + st.pendingPick + '</span>';
+        }
+        html += '<div class="store-remain-row">'
+          + storeHtml
+          + '<span style="text-align:right; color:#e2e8f0; font-weight:bold; white-space:nowrap;">' + st.sorted + '/' + st.target + ' [' + st.pct + '%]' + tagHtml + '</span>'
+          + '</div>';
+      }
+      listEl.innerHTML = html;
+    }
+
+    async function showStoreRemainModal() {
+      renderStoreRemainModalContent();
+      document.getElementById('storeRemainModal').classList.add('active');
+
+      if (!isVerifyingSort && sortVerifyQueue.length === 0) {
+        try {
+          var res = await rpcCall('oso_pda_load_sorting_state', {
+            p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker, p_register: false
+          });
+          if (res && res.rows) {
+            sortDataCache = res.rows;
+            if (res.workerSlot !== undefined) updateSortSlotBadge(res.workerSlot);
+            updateSortSummaryUI();
+            renderStoreRemainModalContent();
+          }
+        } catch (e) {}
+      }
+    }
+
+    function closeStoreRemainModal() {
+      document.getElementById('storeRemainModal').classList.remove('active');
+      setTimeout(function() {
+        if (document.getElementById('sortingView').style.display === 'block' &&
+            document.getElementById('sortMainContent').style.display !== 'none' && !isSortLiveChecking) {
+          sortInput.focus();
+        }
+      }, 100);
+    }
+
+    function manualRefreshSort() {
+      waitPendingSavesThen(async function() {
+        setSortCardState('neutral');
+        document.getElementById('sortStatus').innerHTML = "<span style='color:#fde047;'>최신 현황 동기화 중...</span>";
+        try {
+          var res = await rpcCall('oso_pda_load_sorting_state', {
+            p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker, p_register: false
+          });
+          sortDataCache = (res && res.rows) ? res.rows : [];
+          if (res && res.workerSlot !== undefined) updateSortSlotBadge(res.workerSlot);
+          var summary = updateSortSummaryUI();
+          if (summary.totalTarget > 0 && summary.totalRemain === 0 && summary.totalPendingPick === 0) {
+            showSortDoneView();
+            return;
+          }
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#34d399;'>최신 피킹/분류 현황이 반영되었습니다.</span>";
+          sortInput.focus();
+        } catch (err) {
+          vibratePattern('err');
+          setSortCardState('err');
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#ef4444;'>조회 오류: " + esc(err.message) + "</span>";
+        }
+      });
+    }
+
+    function showSortDoneView() {
+      clearSortDelayTimer();
+      stopTTS();
+      document.getElementById('sortMainContent').style.display = 'none';
+      document.getElementById('sortDoneContent').style.display = 'block';
+    }
+
+    function isBarcodeMatchedLocal(s, t) {
+      var isID = (t.zone && String(t.zone).toUpperCase().indexOf("VV") === 0) || (t.loc && String(t.loc).toUpperCase().indexOf("VV") === 0);
+      var t_id = t.id ? strip0(String(t.id).replace(/[^a-zA-Z0-9]/g, '')) : "";
+      var t_sku = t.sku ? strip0(String(t.sku).replace(/[^a-zA-Z0-9]/g, '')) : "";
+      var t_on = t.on ? strip0(String(t.on).replace(/[^a-zA-Z0-9]/g, '')) : "";
+      var t_msku = t.msku ? strip0(String(t.msku).replace(/[^a-zA-Z0-9]/g, '')) : "";
+
+      if (isID) return strip0(s) === t_id;
+      var cleanS = strip0(s);
+      if (cleanS === t_sku) return false;
+      if ((t_id && cleanS === t_id) || (t_msku && cleanS === t_msku)) return true;
+      if (s.length === 29) {
+        var pSku = s.substring(2, 12) + s.substring(17, 19) + s.substring(20, 21) + s.substring(12, 15);
+        var pOn = s.substring(21, 27);
+        if (strip0(pSku) === t_sku && strip0(pOn) === t_on) return true;
+      }
+      if (s.length >= 50) {
+        var parsedMsku = s.substring(1, 15);
+        var parsedMsku2 = s.substring(2, 16);
+        if (strip0(parsedMsku) === t_msku || strip0(parsedMsku2) === t_msku) return true;
+      }
+      return false;
+    }
+
+    var sortScanTimer;
+    sortInput.addEventListener('input', function() {
+      if (sortInput.getAttribute('inputmode') === 'none') {
+        clearTimeout(sortScanTimer);
+        sortScanTimer = setTimeout(function() {
+          if (sortInput.value.trim().length > 5) processSortScan();
+        }, 250);
+      }
+    });
+    sortInput.addEventListener('keypress', function(e) {
+      if (e.key === 'Enter') {
+        clearTimeout(sortScanTimer);
+        processSortScan();
+      }
+    });
+
+    function processSortScan() {
+      if (isSortLiveChecking) return;
+      var rawVal = sortInput.value.trim();
+      var s = rawVal.replace(/[^a-zA-Z0-9]/g, '');
+      sortInput.value = '';
+      if (!s) return;
+
+      var isAllowed16 = false;
+      var cleanS0 = strip0(s);
+      for (var v = 0; v < sortDataCache.length; v++) {
+        var rowV = sortDataCache[v];
+        var vid = rowV.id ? strip0(String(rowV.id).replace(/[^a-zA-Z0-9]/g, '')) : "";
+        var vmsku = rowV.msku ? strip0(String(rowV.msku).replace(/[^a-zA-Z0-9]/g, '')) : "";
+        if ((vid && cleanS0 === vid) || (vmsku && cleanS0 === vmsku)) { isAllowed16 = true; break; }
+      }
+      if (!isAllowed16 && s.length === 16) {
+        stopTTS();
+        beep(false);
+        vibratePattern('err');
+        setSortCardState('err');
+        renderSortCodeMessage("SKU 스캔 불가", "#f43f5e");
+        document.getElementById('sortStoreRemainDisplay').innerText = "";
+        document.getElementById('sortStatus').innerHTML = "<span style='color:#f43f5e;'>⛔ 16자리 SKU 직접 스캔 불가 — 상품 택(IT69/Pricetag)을 스캔하세요</span>";
+        sortInput.focus();
+        return;
+      }
+
+      var matchedRows = [];
+      for (var i = 0; i < sortDataCache.length; i++) {
+        if (isBarcodeMatchedLocal(s, sortDataCache[i])) matchedRows.push(sortDataCache[i]);
+      }
+
+      var totalTarget = 0, totalPicked = 0, totalSorted = 0, totalPending = 0;
+      for (var j = 0; j < matchedRows.length; j++) {
+        totalTarget += matchedRows[j].targetQty;
+        totalPicked += matchedRows[j].pickedQty;
+        totalSorted += matchedRows[j].sortedQty;
+        totalPending += matchedRows[j].pendingPickQty;
+      }
+
+      var targetTask = selectBestSortRowLocal(matchedRows, worker, mySortSlot);
+
+      if (targetTask) {
+        var t_id = targetTask.id ? strip0(String(targetTask.id).replace(/[^a-zA-Z0-9]/g, '')) : "";
+        var isIDMatch = ((targetTask.zone && String(targetTask.zone).toUpperCase().indexOf("VV") === 0) ||
+                         (targetTask.loc && String(targetTask.loc).toUpperCase().indexOf("VV") === 0)) &&
+                        (strip0(s) === t_id);
+        var addedQty = isIDMatch ? (targetTask.pickedQty - targetTask.sortedQty) : 1;
+
+        targetTask.sortedQty += addedQty;
+        targetTask.sortWorker = worker;
+        totalSorted += addedQty;
+
+        triggerSortFlash();
+        beep(true);
+        vibratePattern('ok');
+        speakStoreNumber(targetTask.sortCode, targetTask.sortSeq);
+
+        renderSortCodeMain(targetTask.sortCode, targetTask.sortSeq);
+        document.getElementById('sortItemName').innerHTML = esc(targetTask.sku) + '<span class="item-descr">' + esc(targetTask.descr) + '</span>';
+        var pct = totalTarget > 0 ? Math.round((totalSorted / totalTarget) * 100) : 0;
+        document.getElementById('sortProgressBar').style.width = pct + "%";
+        document.getElementById('sortQtyDisplay').innerText = totalSorted + " / " + totalTarget + " 개 [" + pct + "%]";
+
+        var summary = updateSortSummaryUI(targetTask.sortCode, targetTask.sortSeq);
+
+        if (summary.totalRemain <= 0 && summary.totalPendingPick <= 0) {
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#34d399;'>[마지막 상품] 최종 저장 중...</span>";
+        } else if (summary.readyToSortRemain === 0 && summary.totalPendingPick > 0) {
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#38bdf8;'>[현재 피킹분 분류 완료] 피킹 대기 " + summary.totalPendingPick + "개</span>";
+        } else if (totalSorted >= totalTarget) {
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#34d399;'>[해당 상품 분류 완료] 다음 상품을 스캔해 주세요.</span>";
+        } else if (totalSorted >= totalPicked && totalPending > 0) {
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#38bdf8;'>[해당 상품 피킹분 완료] 추가 피킹 대기 " + totalPending + "개</span>";
+        } else {
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#f59e0b;'>[분류 진행 중] 계속 스캔해 주세요.</span>";
+        }
+
+        enqueueSortVerify({
+          rawVal: rawVal,
+          predictedRowNum: targetTask.rowNum,
+          predictedSortCode: targetTask.sortCode,
+          predictedSortSeq: targetTask.sortSeq || "",
+          addedQty: addedQty,
+          isLiveFallback: false
+        });
+        sortInput.focus();
+        return;
+      }
+
+      stopTTS();
+      isSortLiveChecking = true;
+      sortInput.disabled = true;
+      setSortCardState('checking');
+      renderSortCodeMessage("⏳ 확인 중...", "#fde047");
+      document.getElementById('sortStoreRemainDisplay').innerText = "";
+      document.getElementById('sortStatus').innerHTML = "<span style='color:#fde047;'>최신 피킹 내역을 서버에서 확인 중입니다...</span>";
+
+      enqueueSortVerify({
+        rawVal: rawVal,
+        predictedRowNum: 0,
+        predictedSortCode: "",
+        predictedSortSeq: "",
+        addedQty: 0,
+        isLiveFallback: true
+      });
+    }
+
+    function enqueueSortVerify(job) {
+      sortVerifyQueue.push(job);
+      if (job.isLiveFallback || sortVerifyQueue.length >= 5) {
+        if (sortDebounceTimer) { clearTimeout(sortDebounceTimer); sortDebounceTimer = null; }
+        flushSortVerifyQueue();
+        return;
+      }
+      if (sortDebounceTimer) clearTimeout(sortDebounceTimer);
+      // Supabase RPC는 수십 ms 내 응답하므로 500ms 배치로 쾌적하게 동기화
+      sortDebounceTimer = setTimeout(function() {
+        sortDebounceTimer = null;
+        flushSortVerifyQueue();
+      }, 500);
+    }
+
+    async function flushSortVerifyQueue() {
+      if (isVerifyingSort || sortVerifyQueue.length === 0) return;
+      isVerifyingSort = true;
+
+      var batch = sortVerifyQueue.splice(0, sortVerifyQueue.length);
+      var hasLiveFallback = false;
+      var payloadItems = [];
+      for (var i = 0; i < batch.length; i++) {
+        if (batch[i].isLiveFallback) hasLiveFallback = true;
+        payloadItems.push({
+          rawVal: batch[i].rawVal,
+          predictedRowNum: batch[i].predictedRowNum,
+          predictedSortCode: batch[i].predictedSortCode,
+          predictedSortSeq: batch[i].predictedSortSeq || "",
+          isLiveFallback: batch[i].isLiveFallback
+        });
+      }
+
+      startSortDelayTimer();
+
+      try {
+        var batchRes = await rpcCall('oso_pda_verify_sort_batch', {
+          p_wavekey: selectedWavekey,
+          p_sheet_name: selectedSheet,
+          p_worker_name: worker,
+          p_worker_slot: mySortSlot,
+          p_items: payloadItems
+        });
+
+        clearSortDelayTimer();
+        isVerifyingSort = false;
+        if (hasLiveFallback) {
+          isSortLiveChecking = false;
+          sortInput.disabled = false;
+        }
+
+        if (batchRes && batchRes.rowStates) {
+          applyServerRowStates(batchRes.rowStates);
+        }
+
+        var results = (batchRes && batchRes.results) ? batchRes.results : [];
+        var hasErrorState = false;
+        var collisionMsgs = [];
+
+        for (var rIdx = 0; rIdx < results.length; rIdx++) {
+          var res = results[rIdx];
+          if (!res) continue;
+
+          if (res.result === "OK") {
+            if (res.isLiveFallback) {
+              triggerSortFlash();
+              beep(true);
+              vibratePattern('ok');
+              speakStoreNumber(res.sortCode, res.sortSeq);
+              renderSortCodeMain(res.sortCode, res.sortSeq);
+              document.getElementById('sortItemName').innerHTML = esc(res.sku) + '<span class="item-descr">' + esc(res.descr) + '</span>';
+              var pct = res.skuTarget > 0 ? Math.round((res.skuSorted / res.skuTarget) * 100) : 0;
+              document.getElementById('sortProgressBar').style.width = pct + "%";
+              document.getElementById('sortQtyDisplay').innerText = res.skuSorted + " / " + res.skuTarget + " 개 [" + pct + "%]";
+              updateSortSummaryUI(res.sortCode, res.sortSeq);
+              document.getElementById('sortStatus').innerHTML = "<span style='color:#34d399;'>[신규 피킹분 반영 및 분류 완료]</span>";
+            }
+          } else if (res.result === "REASSIGNED") {
+            hasErrorState = true;
+            renderSortCodeMain(res.sortCode, res.sortSeq);
+            updateSortSummaryUI(res.sortCode, res.sortSeq);
+            collisionMsgs.push('• [매장 변경] ' + res.sku + '\n  ' + formatSortCodePlain(res.fromSortCode, res.fromSortSeq) + ' ➔ ' + formatSortCodePlain(res.sortCode, res.sortSeq));
+          } else if (res.result === "COLLISION_OVER") {
+            hasErrorState = true;
+            collisionMsgs.push('• [초과 회수] ' + res.sku + '\n  ' + formatSortCodePlain(res.fromSortCode, res.fromSortSeq) + ' 에서 상품 회수');
+          } else if (res.isLiveFallback) {
+            if (res.result === "NOT_PICKED") {
+              hasErrorState = true;
+              stopTTS(); beep(false); vibratePattern('err'); setSortCardState('err');
+              renderSortCodeMessage("피킹 미완료", "#fb923c");
+              document.getElementById('sortStoreRemainDisplay').style.color = '#fb923c';
+              document.getElementById('sortStoreRemainDisplay').innerText = "해당 상품 피킹 대기: " + res.skuPending + "개";
+              document.getElementById('sortItemName').innerHTML = esc(res.sku) + '<span class="item-descr">' + esc(res.descr) + '</span>';
+              var pPct = res.skuTarget > 0 ? Math.round((res.skuSorted / res.skuTarget) * 100) : 0;
+              document.getElementById('sortProgressBar').style.width = pPct + "%";
+              document.getElementById('sortQtyDisplay').innerText = res.skuSorted + " / " + res.skuTarget + " 개 [" + pPct + "%]";
+              document.getElementById('sortStatus').innerHTML = "<span style='color:#f43f5e;'>아직 피킹이 완료되지 않은 상품입니다.</span>";
+            } else if (res.result === "ALREADY_DONE") {
+              hasErrorState = true;
+              stopTTS(); beep(false); vibratePattern('err'); setSortCardState('err');
+              renderSortCodeMain(res.sortCode, res.sortSeq);
+              updateSortSummaryUI(res.sortCode, res.sortSeq);
+              document.getElementById('sortItemName').innerHTML = esc(res.sku) + '<span class="item-descr">' + esc(res.descr) + '</span>';
+              document.getElementById('sortProgressBar').style.width = "100%";
+              document.getElementById('sortQtyDisplay').innerText = res.skuSorted + " / " + res.skuTarget + " 개 [100%]";
+              document.getElementById('sortStatus').innerHTML = "<span style='color:#f43f5e;'>이미 분류가 완료된 상품입니다.</span>";
+            } else if (res.result === "NO_MATCH") {
+              hasErrorState = true;
+              stopTTS(); beep(false); vibratePattern('err'); setSortCardState('err');
+              lastActiveSortCode = null; lastActiveSortSeq = "";
+              renderSortCodeMessage("불일치", "#f43f5e");
+              document.getElementById('sortStoreRemainDisplay').innerText = "";
+              document.getElementById('sortItemName').innerText = "일치하는 상품이 없습니다.";
+              document.getElementById('sortQtyDisplay').innerText = "0 / 0 개";
+              document.getElementById('sortProgressBar').style.width = "0%";
+              document.getElementById('sortStatus').innerHTML = "<span style='color:#f43f5e;'>바코드 불일치 [길이:" + res.cleanCode.length + "] " + esc(res.cleanCode.substring(0, 16)) + "...</span>";
+            }
+          }
+        }
+
+        if (collisionMsgs.length > 0) {
+          stopTTS(); beep(false); vibratePattern('err'); setSortCardState('err');
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#f43f5e;'>동시 스캔 매장 변경/회수 필요!</span>";
+          showModal(
+            'alert',
+            '동시 스캔 충돌 알림',
+            '다른 작업자와 동시 스캔이 겹쳐 아래 조치가 필요합니다.\n\n' + collisionMsgs.join('\n\n') + '\n\n조치 후 확인을 누르세요.'
+          );
+        }
+
+        if (sortDelayTriggered && !hasErrorState) {
+          sortDelayTriggered = false;
+          setSortCardState('neutral');
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#34d399;'>통신 복구 완료. 계속 스캔해 주세요.</span>";
+        }
+
+        if (sortVerifyQueue.length > 0) {
+          flushSortVerifyQueue();
+          return;
+        }
+
+        if (batchRes && batchRes.isAllDone) {
+          sortInput.disabled = true;
+          var finalCode = batchRes.lastSortCode || lastActiveSortCode || "";
+          var finalSeq = batchRes.lastSortSeq || lastActiveSortSeq || "";
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#34d399;'>[전체 분류 완료]</span>";
+          showModal('alert', '전체 분류 작업 완료', '마지막 상품입니다.\n' + formatSortCodePlain(finalCode, finalSeq) + ' 투입 후 확인을 누르세요.').then(function() {
+            showSortDoneView();
+          });
+          return;
+        }
+
+        if (!document.getElementById('customModal').classList.contains('active')) {
+          sortInput.focus();
+        }
+      } catch (err) {
+        clearSortDelayTimer();
+        isVerifyingSort = false;
+        if (hasLiveFallback) {
+          isSortLiveChecking = false;
+          sortInput.disabled = false;
+        }
+        stopTTS(); beep(false); vibratePattern('err'); setSortCardState('err');
+        document.getElementById('sortStatus').innerHTML = "<span style='color:#ef4444;'>서버 통신 오류(새로고침 필요): " + esc(err.message) + "</span>";
+        if (sortVerifyQueue.length > 0) flushSortVerifyQueue();
+      }
+    }
+
+    // 스캔 포커스 자동 복원
+    document.body.addEventListener('click', function(e) {
+      var tg = e.target.tagName;
+      if (tg === 'SELECT' || tg === 'OPTION' || tg === 'A') return;
+      var dd = document.getElementById('zoneDropdownContent');
+      if (dd && dd.classList.contains('show') && !e.target.closest('.dropdown-btn') && !e.target.closest('.dropdown-content')) dd.classList.remove('show');
+      if (document.getElementById('customModal').classList.contains('active')) return;
+      if (document.getElementById('progressModal').classList.contains('active')) return;
+      if (document.getElementById('storeRemainModal').classList.contains('active')) return;
+
+      if (document.getElementById('pdaMainContent').style.display !== 'none' && document.getElementById('pdaView').style.display === 'block' && tg !== 'BUTTON' && tg !== 'INPUT') input.focus();
+      if (document.getElementById('sortMainContent').style.display !== 'none' && document.getElementById('sortingView').style.display === 'block' && !isSortLiveChecking && tg !== 'BUTTON' && tg !== 'INPUT') sortInput.focus();
+    });
+
+    window.addEventListener('DOMContentLoaded', bootPda);
+  </script>
 </body>
 </html>
