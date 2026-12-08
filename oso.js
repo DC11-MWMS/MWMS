@@ -461,12 +461,14 @@
     const el = document.getElementById('oso-bridge-pill');
     if (!el) return;
     if (oso.bridgeOnline) {
-      const host = oso.bridgeInfo && oso.bridgeInfo.host ? ` (${oso.bridgeInfo.host})` : '';
+      const host = oso.bridgeInfo && oso.bridgeInfo.host ? oso.bridgeInfo.host : '';
       el.className = 'oso-bridge-pill online';
-      el.innerHTML = `<span class="oso-dot"></span><span>서버 브릿지 온라인${esc(host)}</span>`;
+      el.title = host ? `동기화 (${host})` : '동기화';
+      el.innerHTML = `<span class="oso-dot"></span><span>동기화</span>`;
     } else {
       el.className = 'oso-bridge-pill offline';
-      el.innerHTML = `<span class="oso-dot"></span><span>서버 브릿지 오프라인</span>`;
+      el.title = '비동기화';
+      el.innerHTML = `<span class="oso-dot"></span><span>비동기화</span>`;
     }
   }
 
@@ -502,53 +504,51 @@
       <div class="page-header">
         <div class="page-title-row">
           <h2 class="page-title">OSO Manual Picking</h2>
-          <span id="oso-bridge-pill" class="oso-bridge-pill"><span class="oso-dot"></span><span>브릿지 확인 중...</span></span>
+          <span id="oso-bridge-pill" class="oso-bridge-pill"><span class="oso-dot"></span><span>확인 중</span></span>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          ${canManage ? '<button class="btn btn-outline" onclick="osoOpenSettings(\'flagship\')">⚙️ 설정 (Flagship · 권역 · 라벨)</button>' : ''}
+          ${canManage ? '<button class="btn btn-outline" onclick="osoOpenSettings(\'flagship\')">설정</button>' : ''}
         </div>
       </div>
 
       <div class="oso-tabs" style="margin-bottom:14px;">
-        <button class="oso-tab ${oso.masterTab === 'WAVES' ? 'active' : ''}" onclick="osoSwitchMasterTab('WAVES')">📋 Wavekey 목록</button>
-        <button class="oso-tab ${oso.masterTab === 'DASHBOARD' ? 'active' : ''}" onclick="osoSwitchMasterTab('DASHBOARD')">📊 전체 작업자 현황 (활성 통합)</button>
+        <button class="oso-tab ${oso.masterTab === 'WAVES' ? 'active' : ''}" onclick="osoSwitchMasterTab('WAVES')">Wavekey 목록</button>
+        <button class="oso-tab ${oso.masterTab === 'DASHBOARD' ? 'active' : ''}" onclick="osoSwitchMasterTab('DASHBOARD')">통합 작업 현황</button>
       </div>
       <div id="oso-master-waves-wrap" style="display:${oso.masterTab === 'WAVES' ? 'block' : 'none'};">
       <div class="search-panel" id="sp-oso-master">
         <div class="search-panel-hd" onclick="document.getElementById('sp-oso-master').classList.toggle('collapsed')">
-          <span>Wavekey 조회 (DB → MWMS) 및 목록 필터</span>
+          <span>Wavekey 조회</span>
           <span>▾</span>
         </div>
         <div class="search-panel-body">
           ${canManage ? `
           <div class="oso-query-bar">
-            <label for="oso-wk-input">신규 Wavekey 조회</label>
-            <input type="text" id="oso-wk-input" placeholder="Wavekey 입력 (예: 0000123456)" onkeydown="if(event.key==='Enter') osoRequestWaveQuery()">
-            <button id="oso-btn-query" class="btn btn-primary" onclick="osoRequestWaveQuery()">DB 조회 (서버 PC)</button>
-            <span style="font-size:11.5px;color:var(--text-sub);">집·현장 어디서나 회사 서버 PC를 통해 KRWMS 데이터를 불러옵니다.</span>
+            <label for="oso-wk-input">Wavekey</label>
+            <input type="text" id="oso-wk-input" placeholder="Wavekey 입력" onkeydown="if(event.key==='Enter') osoRequestWaveQuery()">
+            <button id="oso-btn-query" class="btn btn-primary" onclick="osoRequestWaveQuery()">조회</button>
           </div>
           <div id="oso-job-banner" class="oso-job-banner"></div>
           ` : ''}
 
           <div class="filter-grid" style="max-width:720px;">
             <div class="filter-field">
-              <label>상태 필터</label>
+              <label>상태</label>
               <select id="oso-f-status" onchange="osoOnFilterChange()">
-                <option value="ACTIVE" ${oso.filterStatus === 'ACTIVE' ? 'selected' : ''}>진행 중 (활성 Wavekey)</option>
-                <option value="ARCHIVED" ${oso.filterStatus === 'ARCHIVED' ? 'selected' : ''}>마감 완료 (백업 이력)</option>
-                <option value="ALL" ${oso.filterStatus === 'ALL' ? 'selected' : ''}>전체 보기</option>
+                <option value="ACTIVE" ${oso.filterStatus === 'ACTIVE' ? 'selected' : ''}>진행 중</option>
+                <option value="ARCHIVED" ${oso.filterStatus === 'ARCHIVED' ? 'selected' : ''}>마감 완료</option>
+                <option value="ALL" ${oso.filterStatus === 'ALL' ? 'selected' : ''}>전체</option>
               </select>
             </div>
             <div class="filter-field">
               <label>Wavekey 검색</label>
-              <input type="text" id="oso-f-q" value="${esc(oso.filterQuery)}" placeholder="Wavekey 일부 입력" oninput="osoRenderWaveTable()">
+              <input type="text" id="oso-f-q" value="${esc(oso.filterQuery)}" placeholder="Wavekey 검색" oninput="osoRenderWaveTable()">
             </div>
           </div>
           <div class="search-actions">
             <div style="display:flex;gap:8px;">
-              <button class="btn btn-primary" onclick="osoRefreshMaster()">Search / 새로고침</button>
+              <button class="btn btn-primary" onclick="osoRefreshMaster()">조회</button>
             </div>
-            <span style="font-size:11.5px;color:var(--text-muted);">* Wavekey 행을 클릭하면 브랜드별 상세 작업 현황·라벨 출력·엑셀 다운로드 화면이 열립니다.</span>
           </div>
         </div>
       </div>
@@ -597,7 +597,7 @@
     } catch (err) {
       const tbody = document.getElementById('oso-wave-tbody');
       if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="10" class="empty-row" style="color:var(--danger);">조회 실패: ${esc(err.message)}<br><small>Supabase SQL Editor에서 oso_supabase_setup.sql 을 먼저 실행했는지 확인하세요.</small></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10" class="empty-row" style="color:var(--danger);">조회 실패: ${esc(err.message)}</td></tr>`;
       }
     }
   }
@@ -706,7 +706,7 @@
 
     await checkBridgeStatus();
     if (!oso.bridgeOnline) {
-      const go = confirm('회사 서버 PC의 SQL 브릿지가 현재 오프라인으로 보입니다.\n그래도 조회 요청을 대기열에 등록하시겠습니까? (브릿지가 켜지면 자동 처리됩니다)');
+      const go = confirm('현재 비동기화 상태입니다. 그래도 조회를 요청하시겠습니까?');
       if (!go) return;
     }
 
@@ -718,11 +718,11 @@
       const archCnt = (existing || []).filter((r) => r.is_archived).length;
 
       if (activeCnt > 0) {
-        const ok = confirm(`Wavekey [${wk}]는 이미 진행 중(${activeCnt}건 이상)입니다.\n기존 진행 데이터를 삭제하고 DB에서 새로 덮어쓰시겠습니까?`);
+        const ok = confirm(`Wavekey [${wk}]는 이미 진행 중입니다.\n기존 데이터를 덮어쓰시겠습니까?`);
         if (!ok) return;
         overwrite = true;
       } else if (archCnt > 0) {
-        const ok = confirm(`Wavekey [${wk}]는 이미 마감(백업)된 이력이 있습니다.\n새로 다시 조회하시겠습니까? (기존 마감 이력은 유지됩니다)`);
+        const ok = confirm(`Wavekey [${wk}]는 마감 이력이 있습니다. 다시 조회하시겠습니까?`);
         if (!ok) return;
       }
     } catch (e) {
@@ -748,7 +748,7 @@
       });
       const job = Array.isArray(created) ? created[0] : created;
       oso.activeJobId = job.id;
-      setJobBanner('running', `<span>⏳ [Job #${job.id}] Wavekey <strong>${esc(wk)}</strong> 조회 요청됨 — 회사 서버 PC 응답 대기 중...</span>`);
+      setJobBanner('running', `<span>Wavekey <strong>${esc(wk)}</strong> 조회 요청 중...</span>`);
 
       if (oso.activeJobTimer) clearInterval(oso.activeJobTimer);
       const startedAt = Date.now();
@@ -761,24 +761,24 @@
           const sec = Math.round((Date.now() - startedAt) / 1000);
 
           if (j.status === 'PENDING') {
-            setJobBanner('running', `<span>⏳ [Job #${j.id}] 서버 PC 대기 중 (${sec}초)... ${sec > 15 ? '(서버 PC에서 start_sql_bridge.bat 실행 여부 확인)' : ''}</span>`);
+            setJobBanner('running', `<span>Wavekey <strong>${esc(wk)}</strong> 대기 중 (${sec}초)</span>`);
           } else if (j.status === 'RUNNING') {
-            setJobBanner('running', `<span>⏳ [Job #${j.id}] 회사 서버 PC가 KRWMS DB에서 <strong>${esc(wk)}</strong> 데이터를 추출·업로드 중입니다 (${sec}초)...</span>`);
+            setJobBanner('running', `<span>Wavekey <strong>${esc(wk)}</strong> 조회 중 (${sec}초)</span>`);
           } else if (j.status === 'DONE') {
             clearInterval(oso.activeJobTimer);
             oso.activeJobTimer = null;
             if (btn) btn.disabled = false;
             const r = j.result || {};
             const sheetsStr = (r.sheets || []).join(', ');
-            setJobBanner('done', `<span>✅ Wavekey <strong>${esc(wk)}</strong> 조회 완료! 총 <strong>${(r.totalRows || 0).toLocaleString()}건</strong> (${esc(sheetsStr)})</span><button class="btn btn-primary btn-sm" onclick="osoOpenWaveDetail('${esc(wk)}', false)">상세 화면 열기 →</button>`);
-            toast(`Wavekey ${wk} (${r.totalRows || 0}건) 업로드 완료!`);
+            setJobBanner('done', `<span>Wavekey <strong>${esc(wk)}</strong> 조회 완료 · <strong>${(r.totalRows || 0).toLocaleString()}건</strong> (${esc(sheetsStr)})</span><button class="btn btn-primary btn-sm" onclick="osoOpenWaveDetail('${esc(wk)}', false)">상세 열기</button>`);
+            toast(`Wavekey ${wk} 조회 완료 (${r.totalRows || 0}건)`);
             if (inp) inp.value = '';
             loadWaveSummaries();
           } else if (j.status === 'ERROR') {
             clearInterval(oso.activeJobTimer);
             oso.activeJobTimer = null;
             if (btn) btn.disabled = false;
-            setJobBanner('error', `<span>❌ 조회 실패: ${esc(j.error_message || '알 수 없는 오류')}</span><button class="btn btn-outline btn-sm" onclick="document.getElementById('oso-job-banner').className='oso-job-banner'">닫기</button>`);
+            setJobBanner('error', `<span>조회 실패: ${esc(j.error_message || '오류')}</span><button class="btn btn-outline btn-sm" onclick="document.getElementById('oso-job-banner').className='oso-job-banner'">닫기</button>`);
             toast('조회 실패: ' + (j.error_message || ''), 'err');
           }
         } catch (pollErr) {
@@ -837,15 +837,15 @@
           ${stBadge}
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap;">
-          ${canManage ? `<button id="oso-btn-edit-mode" class="btn ${oso.editMode ? 'btn-primary' : 'btn-outline'}" style="${oso.editMode ? 'background:#D97706;' : ''}" onclick="osoToggleEditMode()">${oso.editMode ? '✏️ 편집 모드 ON' : '✏️ 편집 모드'}</button>` : ''}
-          <button class="btn btn-navy" onclick="osoPrintLabels()">🖨️ 매장 라벨 출력</button>
-          <button class="btn btn-primary" style="background:#F59E0B;" onclick="osoOpenRdtNotice()">▶ 전산 피킹 (RDT)</button>
-          <button class="btn btn-primary" style="background:#10B981;" onclick="osoOpenExcelModal()">📥 엑셀(.xlsx)</button>
+          ${canManage ? `<button id="oso-btn-edit-mode" class="btn ${oso.editMode ? 'btn-primary' : 'btn-outline'}" style="${oso.editMode ? 'background:#D97706;' : ''}" onclick="osoToggleEditMode()">${oso.editMode ? '편집 모드 ON' : '편집 모드'}</button>` : ''}
+          <button class="btn btn-navy" onclick="osoPrintLabels()">매장 라벨 출력</button>
+          <button class="btn btn-primary" style="background:#F59E0B;" onclick="osoOpenRdtNotice()">전산 피킹 (RDT)</button>
+          <button class="btn btn-primary" style="background:#10B981;" onclick="osoOpenExcelModal()">엑셀(.xlsx)</button>
           ${canManage ? (w.is_archived
-            ? '<button class="btn btn-outline" onclick="osoToggleArchiveWave(false)">↩️ 진행 중 복구</button>'
-            : '<button class="btn btn-outline" onclick="osoOpenArchiveModal()">✅ 마감 처리</button>') : ''}
-          ${canManage ? '<button class="btn btn-outline" onclick="osoOpenSettings(\'label\')">⚙️ 설정</button>' : ''}
-          <button class="btn btn-outline" onclick="osoReloadDetail()">🔄 새로고침</button>
+            ? '<button class="btn btn-outline" onclick="osoToggleArchiveWave(false)">진행 중 복구</button>'
+            : '<button class="btn btn-outline" onclick="osoOpenArchiveModal()">마감 처리</button>') : ''}
+          ${canManage ? '<button class="btn btn-outline" onclick="osoOpenSettings(\'label\')">설정</button>' : ''}
+          <button class="btn btn-outline" onclick="osoReloadDetail()">새로고침</button>
         </div>
       </div>
 
@@ -884,7 +884,7 @@
         <div class="table-toolbar">
           <span id="oso-detail-count">데이터 불러오는 중...</span>
           <div style="display:flex;align-items:center;gap:8px;">
-            <button class="btn btn-outline btn-sm" onclick="osoOpenColumnConfig()">⚙️ 컬럼 설정</button>
+            <button class="btn btn-outline btn-sm" onclick="osoOpenColumnConfig()">컬럼 설정</button>
             <div id="oso-detail-pager" class="oso-pager"></div>
           </div>
         </div>
@@ -952,7 +952,7 @@
       <div class="oso-kpi" style="border-top-color:#EA580C;">
         <div class="k">결품 (Short Pick)</div>
         <div class="v" style="color:${shortQty > 0 ? '#EA580C' : '#64748B'};">${shortQty.toLocaleString()}개</div>
-        <div class="s">결품 발생 시 분류 목표 자동 조정</div>
+        <div class="s">Short Pick</div>
       </div>
       <div class="oso-kpi" style="border-top-color:#F59E0B;">
         <div class="k">분류(Sorting) 진행률</div>
@@ -980,7 +980,7 @@
       if (!counts[sName]) continue;
       html += `<button class="oso-tab ${oso.detailSheetTab === sName ? 'active' : ''}" onclick="osoSelectDetailTab('${esc(sName)}')">${esc(sName)} (${counts[sName].toLocaleString()})</button>`;
     }
-    html += `<button class="oso-tab ${oso.detailSheetTab === 'DASHBOARD' ? 'active' : ''}" style="margin-left:auto;" onclick="osoSelectDetailTab('DASHBOARD')">📊 작업자 현황</button>`;
+    html += `<button class="oso-tab ${oso.detailSheetTab === 'DASHBOARD' ? 'active' : ''}" style="margin-left:auto;" onclick="osoSelectDetailTab('DASHBOARD')">작업 현황</button>`;
     el.innerHTML = html;
   }
 
@@ -1049,9 +1049,9 @@
     wrap.innerHTML = `
       <div class="oso-edit-bar">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <strong>✏️ 편집 모드 활성</strong>
+          <strong>편집 모드</strong>
           <span>변경된 행: <strong style="color:#B45309;">${dirtyCount}건</strong> · 체크 선택: <strong>${selCount}건</strong></span>
-          <button class="btn btn-primary btn-sm" style="background:#10B981;" ${dirtyCount === 0 ? 'disabled' : ''} onclick="osoSaveEdits()">💾 변경사항 저장 (${dirtyCount}건)</button>
+          <button class="btn btn-primary btn-sm" style="background:#10B981;" ${dirtyCount === 0 ? 'disabled' : ''} onclick="osoSaveEdits()">저장 (${dirtyCount}건)</button>
           <button class="btn btn-outline btn-sm" onclick="osoCancelEdits()">초기화/취소</button>
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -1220,7 +1220,7 @@
     if (btn) {
       btn.className = 'btn ' + (oso.editMode ? 'btn-primary' : 'btn-outline');
       btn.style.background = oso.editMode ? '#D97706' : '';
-      btn.textContent = oso.editMode ? '✏️ 편집 모드 ON' : '✏️ 편집 모드';
+      btn.textContent = oso.editMode ? '편집 모드 ON' : '편집 모드';
     }
     if (oso.detailSheetTab === 'DASHBOARD') {
       osoSelectDetailTab('ALL');
@@ -1382,12 +1382,12 @@
     div.innerHTML = `
       <div class="modal" style="max-width:740px;width:95vw;">
         <div class="modal-hd">
-          <span>⚙️ 상세 리스트 컬럼 설정 (센터 공용 저장)</span>
+          <span>상세 컬럼 설정</span>
           <button class="modal-close" onclick="closeModal('modal-oso-cols')">&times;</button>
         </div>
         <div class="modal-bd">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:12px;color:var(--text-sub);">체크한 컬럼만 표시되며, 우측에서 순서(▲/▼)를 바꿀 수 있습니다. 저장 시 전 PC에 공용 반영됩니다.</span>
+            <span style="font-size:12px;color:var(--text-sub);">표시할 컬럼과 순서를 설정합니다.</span>
             <div style="display:flex;gap:6px;">
               <button class="btn btn-outline btn-sm" onclick="osoColPreset('DEFAULT')">기본 보기 복원</button>
               <button class="btn btn-outline btn-sm" onclick="osoColPreset('ALL')">전체 선택</button>
@@ -1403,7 +1403,7 @@
         </div>
         <div class="modal-ft">
           <button class="btn btn-outline" onclick="closeModal('modal-oso-cols')">취소</button>
-          <button class="btn btn-primary" onclick="osoSaveColumnConfig()">💾 센터 공용 저장</button>
+          <button class="btn btn-primary" onclick="osoSaveColumnConfig()">저장</button>
         </div>
       </div>
     `;
@@ -1490,7 +1490,7 @@
       oso.detailColumns = oso.colDraft.slice();
       closeModal('modal-oso-cols');
       renderDetailTable();
-      toast('상세 컬럼 설정이 센터 공용으로 저장되었습니다!');
+      toast('컬럼 설정이 저장되었습니다.');
     } catch (err) {
       toast('컬럼 설정 저장 실패: ' + err.message, 'err');
     }
@@ -1581,44 +1581,18 @@
     const role = window.mwms && window.mwms.getUser() ? window.mwms.getUser().role : 'WORKER';
     const canManage = (role === 'ADMIN' || role === 'MANAGER');
 
-    // 1. 휴게시간 설정 바
-    const breakHtml = `
-      <div class="oso-break-bar">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <strong style="font-size:12.5px;color:var(--ms-navy);">⏱️ 휴게 / 점심 시간 설정 (체크된 구간만 순수 작업시간에서 자동 차감)</strong>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${canManage ? '<button class="btn btn-outline btn-sm" onclick="osoAddBreakTime(\'' + scope + '\')">+ 휴게 추가</button>' : ''}
-            ${canManage ? '<button class="btn btn-primary btn-sm" onclick="osoSaveBreakTimes(\'' + scope + '\')">💾 휴게시간 저장</button>' : ''}
-            <button class="btn btn-outline btn-sm" onclick="osoRefreshDashboard(\'' + scope + '\')">🔄 새로고침</button>
-          </div>
-        </div>
-        <div class="oso-break-list">
-          ${oso.breakTimes.map((b, i) => `
-            <div class="oso-break-chip ${b.enabled ? '' : 'off'}">
-              <input type="checkbox" ${b.enabled ? 'checked' : ''} ${canManage ? '' : 'disabled'} onchange="osoChangeBreak(${i},'enabled',this.checked,'${scope}')">
-              <input type="text" value="${esc(b.label)}" ${canManage ? '' : 'disabled'} onchange="osoChangeBreak(${i},'label',this.value,'${scope}')">
-              <input type="time" value="${esc(b.start)}" ${canManage ? '' : 'disabled'} onchange="osoChangeBreak(${i},'start',this.value,'${scope}')">
-              <span>~</span>
-              <input type="time" value="${esc(b.end)}" ${canManage ? '' : 'disabled'} onchange="osoChangeBreak(${i},'end',this.value,'${scope}')">
-              ${canManage ? `<button class="btn btn-danger-outline btn-sm" style="height:22px;padding:0 6px;" onclick="osoDelBreakTime(${i},'${scope}')">&times;</button>` : ''}
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
-
-    // 2. 실시간 피킹 투입 현황
+    // 1. 실시간 피킹 투입 현황
     const activeRows = (d.activePickers || []).map((a) => `
       <tr>
         <td><strong>${esc(a.worker)}</strong></td>
         <td>${(a.zones || []).map((z) => `<span class="oso-sheet-pill" style="background:#0284C7;">${esc(z)}</span>`).join(' ') || '-'}</td>
         <td><strong>${Number(a.remain_lines || 0).toLocaleString()}</strong>건</td>
         <td><strong>${Number(a.remain_qty || 0).toLocaleString()}</strong>개</td>
-        ${canManage ? `<td style="width:130px;"><button class="btn btn-danger-outline btn-sm" onclick="osoReleaseWorker('${esc(a.worker)}','${scope}')">미피킹 배정 해제</button></td>` : ''}
+        ${canManage ? `<td style="width:130px;"><button class="btn btn-danger-outline btn-sm" onclick="osoReleaseWorker('${esc(a.worker)}','${scope}')">배정 해제</button></td>` : ''}
       </tr>
-    `).join('') || `<tr><td colspan="${canManage ? 5 : 4}" class="empty-row">현재 피킹 투입(미완료 배정) 중인 작업자가 없습니다.</td></tr>`;
+    `).join('') || `<tr><td colspan="${canManage ? 5 : 4}" class="empty-row">현재 피킹 투입 중인 작업자가 없습니다.</td></tr>`;
 
-    // 3. 공정별 실적 표
+    // 2. 공정별 실적 표
     const statsList = oso.dashProcess === 'PICKING'
       ? (d.pickingStats || [])
       : (oso.dashProcess === 'SORTING' ? (d.sortingStats || []) : (d.pcPickingStats || []));
@@ -1647,26 +1621,24 @@
         <td><strong>${fmtMins(pureMin)}</strong></td>
         <td><span class="oso-uph-pill">${uph.toLocaleString()} /h</span></td>
       </tr>`;
-    }).join('') || `<tr><td colspan="${oso.dashProcess === 'PICKING' ? 10 : 9}" class="empty-row">집계된 작업 실적이 없습니다.</td></tr>`;
+    }).join('') || `<tr><td colspan="${oso.dashProcess === 'PICKING' ? 10 : 9}" class="empty-row">집계된 실적이 없습니다.</td></tr>`;
 
     const sheetOpts = ['ALL', ...OSO_SHEETS].map((sn) =>
       `<option value="${esc(sn)}" ${oso.dashSheetFilter === sn ? 'selected' : ''}>${sn === 'ALL' ? '전체 브랜드' : sn}</option>`
     ).join('');
 
     el.innerHTML = `
-      ${breakHtml}
-
       <div class="table-card" style="margin-bottom:14px;">
         <div class="table-toolbar">
-          <strong>🏃 현재 피킹 투입(배정) 현황 (${(d.activePickers || []).length}명)</strong>
-          <span style="font-size:11.5px;color:var(--text-muted);">* PDA 작업자 이탈 시 [미피킹 배정 해제]로 남은 작업을 회수할 수 있습니다.</span>
+          <strong>현재 피킹 투입 현황 (${(d.activePickers || []).length}명)</strong>
+          <button class="btn btn-outline btn-sm" onclick="osoRefreshDashboard('${scope}')">새로고침</button>
         </div>
         <div class="table-scroll">
           <table>
             <thead>
               <tr>
                 <th>작업자</th>
-                <th>선택 / 배정 구역(Zone)</th>
+                <th>담당 구역</th>
                 <th>잔여 라인</th>
                 <th>잔여 수량</th>
                 ${canManage ? '<th>관리</th>' : ''}
@@ -1678,18 +1650,18 @@
       </div>
 
       <div class="oso-proc-tabs">
-        <button class="oso-proc-btn ${oso.dashProcess === 'PICKING' ? 'active' : ''}" onclick="osoSwitchDashProcess('PICKING','${scope}')">📦 피킹 실적 (${(d.pickingStats || []).length})</button>
-        <button class="oso-proc-btn ${oso.dashProcess === 'SORTING' ? 'active' : ''}" onclick="osoSwitchDashProcess('SORTING','${scope}')">🔀 분류(Sorting) 실적 (${(d.sortingStats || []).length})</button>
-        <button class="oso-proc-btn ${oso.dashProcess === 'PC' ? 'active' : ''}" onclick="osoSwitchDashProcess('PC','${scope}')">💻 전산 피킹(RDT) 실적 (${(d.pcPickingStats || []).length})</button>
+        <button class="oso-proc-btn ${oso.dashProcess === 'PICKING' ? 'active' : ''}" onclick="osoSwitchDashProcess('PICKING','${scope}')">피킹 실적 (${(d.pickingStats || []).length})</button>
+        <button class="oso-proc-btn ${oso.dashProcess === 'SORTING' ? 'active' : ''}" onclick="osoSwitchDashProcess('SORTING','${scope}')">분류 실적 (${(d.sortingStats || []).length})</button>
+        <button class="oso-proc-btn ${oso.dashProcess === 'PC' ? 'active' : ''}" onclick="osoSwitchDashProcess('PC','${scope}')">전산 피킹 실적 (${(d.pcPickingStats || []).length})</button>
         <div style="margin-left:auto;display:flex;align-items:center;gap:6px;">
-          <label style="font-size:12px;font-weight:700;color:var(--text-sub);">브랜드:</label>
+          <label style="font-size:12px;font-weight:700;color:var(--text-sub);">브랜드</label>
           <select class="form-control" style="height:30px;width:130px;" onchange="osoChangeDashSheet(this.value,'${scope}')">${sheetOpts}</select>
         </div>
       </div>
 
       <div class="table-card">
         <div class="table-toolbar">
-          <span>공정별 작업자 생산성 (시작: 첫 스캔 완료 시각 / 종료: 마지막 완료 시각)</span>
+          <span>공정별 작업자 생산성</span>
         </div>
         <div class="table-scroll">
           <table>
@@ -1724,23 +1696,31 @@
     osoLoadAndRenderDashboard(scope);
   };
 
-  window.osoChangeBreak = function(idx, field, val, scope) {
+  function refreshOpenDashIfVisible() {
+    if (oso.view === 'MASTER' && oso.masterTab === 'DASHBOARD' && oso.dashData) {
+      renderDashboardUI('MASTER');
+    } else if (oso.view === 'DETAIL' && oso.detailSheetTab === 'DASHBOARD' && oso.dashData) {
+      renderDashboardUI('DETAIL');
+    }
+  }
+
+  window.osoChangeBreak = function(idx, field, val) {
     if (!oso.breakTimes[idx]) return;
     oso.breakTimes[idx][field] = val;
-    renderDashboardUI(scope);
+    renderSettingsBreakTimes();
   };
 
-  window.osoAddBreakTime = function(scope) {
+  window.osoAddBreakTime = function() {
     oso.breakTimes.push({ label: '추가 휴게', start: '18:00', end: '18:30', enabled: true });
-    renderDashboardUI(scope);
+    renderSettingsBreakTimes();
   };
 
-  window.osoDelBreakTime = function(idx, scope) {
+  window.osoDelBreakTime = function(idx) {
     oso.breakTimes.splice(idx, 1);
-    renderDashboardUI(scope);
+    renderSettingsBreakTimes();
   };
 
-  window.osoSaveBreakTimes = async function(scope) {
+  window.osoSaveBreakTimes = async function() {
     try {
       const u = window.mwms && window.mwms.getUser() ? window.mwms.getUser().login_id : '';
       await window.sceFetch('oso_ui_configs', {
@@ -1753,10 +1733,10 @@
           updated_at: new Date().toISOString()
         })
       });
-      toast('휴게시간 설정이 센터 공용으로 저장되었습니다!');
-      renderDashboardUI(scope);
+      toast('휴게/점심 시간이 저장되었습니다.');
+      refreshOpenDashIfVisible();
     } catch (err) {
-      toast('휴게시간 저장 실패: ' + err.message, 'err');
+      toast('저장 실패: ' + err.message, 'err');
     }
   };
 
@@ -1790,7 +1770,7 @@
     div.innerHTML = `
       <div class="modal" style="max-width:440px;">
         <div class="modal-hd">
-          <span>📥 엑셀(.xlsx) 다운로드</span>
+          <span>엑셀(.xlsx) 다운로드</span>
           <button class="modal-close" onclick="closeModal('modal-oso-excel')">&times;</button>
         </div>
         <div class="modal-bd">
@@ -1956,7 +1936,7 @@
     const w = oso.selectedWave;
     if (!w) return;
     const sheets = Array.from(new Set(oso.detailRows.map((r) => r.sheet_name)));
-    const ok = confirm(`Wavekey [${w.wavekey}] (${sheets.join(', ')}) 전체를 마감 처리하시겠습니까?\n\n※ 마감 후에도 [마감 완료] 필터에서 언제든 조회·엑셀 재다운로드가 가능합니다.`);
+    const ok = confirm(`Wavekey [${w.wavekey}] (${sheets.join(', ')}) 전체를 마감 처리하시겠습니까?`);
     if (!ok) return;
     await archiveSheets(w.wavekey, sheets, true);
   };
@@ -2101,8 +2081,8 @@ ${cdnTag}
   }
 </style></head><body>
 <div class="top-control">
-  <button class="print-btn" onclick="window.print()">🖨️ 바로 인쇄하기 (Ctrl + P) — 총 ${orderedLabels.length}장</button>
-  <div><span class="seq-summary">📋 시트별 순번 범위: ${esc(summaryArr.join('  |  '))}</span></div>
+  <button class="print-btn" onclick="window.print()">인쇄하기 (Ctrl + P) — 총 ${orderedLabels.length}장</button>
+  <div><span class="seq-summary">시트별 순번: ${esc(summaryArr.join('  |  '))}</span></div>
   <p style="color:#64748b;font-size:13px;margin:8px 0 0;">프린터 용지 크기를 <b>[${lW}×${lH}mm]</b>, 여백을 <b>없음</b>으로 맞춰 주세요.</p>
 </div>
 <div class="grid" id="labels"></div>
@@ -2188,14 +2168,15 @@ ${cdnTag}
     div.innerHTML = `
       <div class="modal oso-modal-wide">
         <div class="modal-hd">
-          <span>⚙️ OSO Manual Picking 환경 설정 (전 PC 실시간 공유)</span>
+          <span>OSO 설정</span>
           <button class="modal-close" onclick="closeModal('modal-oso-settings')">&times;</button>
         </div>
         <div class="modal-bd" style="max-height:82vh;">
           <div class="oso-set-tabs">
-            <button id="ost-flagship" class="oso-set-tab" onclick="osoSwitchSettingsTab('flagship')">👑 1. Flagship 매장 설정</button>
-            <button id="ost-region" class="oso-set-tab" onclick="osoSwitchSettingsTab('region')">🗺️ 2. 매장별 권역 관리</button>
-            <button id="ost-label" class="oso-set-tab" onclick="osoSwitchSettingsTab('label')">🎨 3. 라벨 스튜디오</button>
+            <button id="ost-flagship" class="oso-set-tab" onclick="osoSwitchSettingsTab('flagship')">Flagship 매장</button>
+            <button id="ost-region" class="oso-set-tab" onclick="osoSwitchSettingsTab('region')">매장별 권역</button>
+            <button id="ost-label" class="oso-set-tab" onclick="osoSwitchSettingsTab('label')">라벨 스튜디오</button>
+            <button id="ost-break" class="oso-set-tab" onclick="osoSwitchSettingsTab('break')">휴게 / 점심 시간</button>
           </div>
           <div id="oso-settings-body"></div>
         </div>
@@ -2215,14 +2196,69 @@ ${cdnTag}
   };
 
   window.osoSwitchSettingsTab = function(tab) {
-    ['flagship', 'region', 'label'].forEach((t) => {
+    ['flagship', 'region', 'label', 'break'].forEach((t) => {
       const btn = document.getElementById('ost-' + t);
       if (btn) btn.className = 'oso-set-tab' + (t === tab ? ' active' : '');
     });
     if (tab === 'flagship') renderSettingsFlagship();
     else if (tab === 'region') renderSettingsRegion();
+    else if (tab === 'break') renderSettingsBreakTimes();
     else renderSettingsLabelStudio();
   };
+
+  // --- Tab 4: 휴게 / 점심 시간 ---
+  function renderSettingsBreakTimes() {
+    const body = document.getElementById('oso-settings-body');
+    if (!body) return;
+
+    const rowsHtml = oso.breakTimes.length
+      ? oso.breakTimes.map((b, i) => `
+          <tr>
+            <td style="text-align:center;width:54px;">
+              <input type="checkbox" ${b.enabled ? 'checked' : ''} onchange="osoChangeBreak(${i},'enabled',this.checked)">
+            </td>
+            <td>
+              <input type="text" class="form-control" style="height:30px;" value="${esc(b.label)}" onchange="osoChangeBreak(${i},'label',this.value)">
+            </td>
+            <td style="width:140px;">
+              <input type="time" class="form-control" style="height:30px;" value="${esc(b.start)}" onchange="osoChangeBreak(${i},'start',this.value)">
+            </td>
+            <td style="width:140px;">
+              <input type="time" class="form-control" style="height:30px;" value="${esc(b.end)}" onchange="osoChangeBreak(${i},'end',this.value)">
+            </td>
+            <td style="width:76px;text-align:center;">
+              <button class="btn btn-danger-outline btn-sm" onclick="osoDelBreakTime(${i})">삭제</button>
+            </td>
+          </tr>
+        `).join('')
+      : '<tr><td colspan="5" class="empty-row">등록된 휴게 시간이 없습니다.</td></tr>';
+
+    body.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;max-width:680px;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:12px;color:var(--text-sub);">체크된 구간은 작업자 순수 작업시간(UPH) 계산 시 자동 차감됩니다.</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-outline btn-sm" onclick="osoAddBreakTime()">+ 구간 추가</button>
+          <button class="btn btn-primary btn-sm" onclick="osoSaveBreakTimes()">저장</button>
+        </div>
+      </div>
+      <div class="table-card" style="max-width:680px;">
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th style="text-align:center;">적용</th>
+                <th>구분명</th>
+                <th>시작 시간</th>
+                <th>종료 시간</th>
+                <th style="text-align:center;">관리</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
 
   // --- Tab 1: Flagship ---
   function renderSettingsFlagship() {
@@ -2416,11 +2452,11 @@ ${cdnTag}
         <label style="cursor:pointer;"><input type="checkbox" id="st-bd" ${oso.labelCfg.use_border ? 'checked' : ''} onchange="osoStudioRefresh()"> 테두리</label>
         <label style="cursor:pointer;"><input type="checkbox" id="st-grid" checked onchange="osoStudioRefresh()"> 격자</label>
         <label style="cursor:pointer;"><input type="checkbox" id="st-snap" checked> 1mm 스냅</label>
-        <button class="btn btn-primary" style="background:#10B981;margin-left:auto;" onclick="osoStudioSave()">💾 라벨 배치 저장</button>
+        <button class="btn btn-primary" style="background:#10B981;margin-left:auto;" onclick="osoStudioSave()">저장</button>
       </div>
       <div class="oso-studio-body">
         <div class="oso-studio-left">
-          <div style="font-size:11.5px;margin-bottom:6px;">※ 회색=1mm / 연파랑=5mm / 진파랑=10mm(1cm). 항목을 마우스로 끌어 위치를 맞추세요.</div>
+          <div style="font-size:11.5px;margin-bottom:6px;">격자: 1mm / 5mm / 10mm (드래그 이동)</div>
           <div class="oso-workspace">
             <div class="oso-ruler-x" id="st-rx"></div>
             <div class="oso-ruler-y" id="st-ry"></div>
@@ -2431,7 +2467,7 @@ ${cdnTag}
           </div>
         </div>
         <div class="oso-studio-right">
-          <div style="font-weight:700;color:var(--ms-navy);margin-bottom:8px;border-bottom:1px solid var(--border);padding-bottom:5px;">📋 표시 항목 선택</div>
+          <div style="font-weight:700;color:var(--ms-navy);margin-bottom:8px;border-bottom:1px solid var(--border);padding-bottom:5px;">표시 항목</div>
           <div>${fieldCheckHtml}</div>
           <div id="st-prop-panel" style="display:none;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
             <div id="st-prop-name" style="font-weight:700;color:#0284C7;margin-bottom:6px;font-size:12.5px;"></div>
@@ -2631,7 +2667,7 @@ ${cdnTag}
         })
       });
       oso.labelCfg = { label_w, label_h, use_qr, use_border, layout_data };
-      toast('라벨 디자인이 서버(Supabase)에 저장되었습니다!');
+      toast('라벨 설정이 저장되었습니다.');
     } catch (err) {
       toast('라벨 저장 실패: ' + err.message, 'err');
     }

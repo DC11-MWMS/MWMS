@@ -623,7 +623,7 @@
           <h1>DC11 MWMS</h1>
         </div>
       </div>
-      <div class="login-sub">Maersk DC11 Manual Operation &amp; Multi-Storer Execution Portal</div>
+      <div class="login-sub">Maersk DC11 Manual WMS</div>
     </div>
     <div class="login-body">
       <form id="login-form" onsubmit="handleLogin(event)">
@@ -643,8 +643,8 @@
       </form>
       <div id="login-alert" class="login-alert"></div>
       <div class="login-footer">
-        <span>PDA 작업 단말이신가요?</span>
-        <a href="./pda.html">PDA 전용 화면으로 이동 →</a>
+        <span>PDA 단말</span>
+        <a href="./pda.html">PDA 화면 이동 →</a>
       </div>
     </div>
   </div>
@@ -711,15 +711,14 @@
         <div class="form-group">
           <label>권한 등급 (Role) *</label>
           <select id="mu-role" class="form-control">
-            <option value="WORKER">WORKER (현장 작업자 — PDA / 배정 업무)</option>
-            <option value="MANAGER">MANAGER (브랜드 담당 관리자 — 조회/관리)</option>
-            <option value="ADMIN">ADMIN (시스템 최고 관리자 — Settings 권한 포함)</option>
+            <option value="WORKER">WORKER (현장 작업자)</option>
+            <option value="MANAGER">MANAGER (담당 관리자)</option>
+            <option value="ADMIN">ADMIN (시스템 관리자)</option>
           </select>
         </div>
         <div class="form-group">
           <label>허용 브랜드 (StorerKey 권한) *</label>
           <div id="mu-storers-box" class="chk-grid"></div>
-          <div class="helper-txt">1개만 선택하면 로그인 시 해당 StorerKey로 자동 고정됩니다.</div>
         </div>
         <div class="form-group">
           <label>기본 진입 브랜드 (Default StorerKey) *</label>
@@ -727,13 +726,87 @@
         </div>
         <div class="form-group" style="margin-bottom:0;">
           <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
-            <input type="checkbox" id="mu-active" checked> 계정 활성화 (체크 해제 시 로그인 차단)
+            <input type="checkbox" id="mu-active" checked> 계정 활성화
           </label>
         </div>
       </div>
       <div class="modal-ft">
         <button type="button" class="btn btn-outline" onclick="closeModal('modal-user')">취소</button>
         <button type="submit" class="btn btn-primary">저장</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+
+<!-- Bulk User Registration Modal -->
+<div class="modal-backdrop" id="modal-bulk-users">
+  <div class="modal" style="max-width:680px;">
+    <div class="modal-hd">
+      <span>사용자 일괄 등록</span>
+      <button class="modal-close" onclick="closeModal('modal-bulk-users')">&times;</button>
+    </div>
+    <form onsubmit="submitBulkUsers(event)">
+      <div class="modal-bd">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label>권한 등급 (Role) *</label>
+            <select id="bu-role" class="form-control">
+              <option value="WORKER" selected>WORKER (현장 작업자)</option>
+              <option value="MANAGER">MANAGER (담당 관리자)</option>
+              <option value="ADMIN">ADMIN (시스템 관리자)</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label>기본 진입 브랜드 *</label>
+            <select id="bu-default-storer" class="form-control"></select>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom:12px;">
+          <label>허용 브랜드 (StorerKey) *</label>
+          <div id="bu-storers-box" class="chk-grid"></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label>비밀번호 방식</label>
+            <select id="bu-pw-mode" class="form-control" onchange="toggleBulkPwInput()">
+              <option value="SAME_AS_ID">아이디와 동일</option>
+              <option value="COMMON">공통 비밀번호</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label>공통 비밀번호</label>
+            <input type="text" id="bu-common-pw" class="form-control" value="1234" disabled placeholder="예: 1234">
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label>중복 아이디 처리</label>
+            <select id="bu-dup-mode" class="form-control" onchange="previewBulkUsers()">
+              <option value="SKIP">기존 계정 건너뛰기</option>
+              <option value="OVERWRITE">기존 계정 덮어쓰기</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <label style="margin-bottom:0;">목록 입력 (엑셀 붙여넣기: 아이디[탭]이름 또는 아이디[탭]이름[탭]비밀번호)</label>
+            <div>
+              <input type="file" id="bu-file-input" accept=".xlsx,.xls,.csv,.txt" style="display:none;" onchange="handleBulkFileUpload(event)">
+              <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('bu-file-input').click()">엑셀 파일 불러오기</button>
+            </div>
+          </div>
+          <textarea id="bu-textarea" class="form-control" style="height:170px;padding:10px;font-family:Consolas,monospace;font-size:12px;line-height:1.5;resize:vertical;" placeholder="worker001&#9;홍길동&#10;worker002&#9;김철수&#10;worker003&#9;이영희&#9;1234" oninput="previewBulkUsers()"></textarea>
+        </div>
+
+        <div id="bu-preview" style="background:#F8FAFC;border:1px solid var(--border);border-radius:4px;padding:9px 11px;font-size:12px;color:var(--text-sub);">
+          엑셀에서 [아이디 / 이름] 열을 복사해 붙여넣거나 파일을 불러오세요.
+        </div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn btn-outline" onclick="closeModal('modal-bulk-users')">취소</button>
+        <button type="submit" id="bu-submit-btn" class="btn btn-primary" disabled>일괄 등록</button>
       </div>
     </form>
   </div>
@@ -865,14 +938,14 @@
       label: 'Outbound',
       items: [
         { id: 'OB_OSO_MANUAL', label: 'OSO Manual Picking', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] },
-        { id: 'OB_PLACEHOLDER', label: 'Manual PTL (이식 대기)', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
+        { id: 'OB_PLACEHOLDER', label: 'Manual PTL (예정)', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
       ]
     },
     {
       groupId: 'INVENTORY',
       label: 'Inventory',
       items: [
-        { id: 'INV_PLACEHOLDER', label: '이식 대기 중 (Empty Loc / NCG 등)', storers: ['ALL'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
+        { id: 'INV_PLACEHOLDER', label: '준비 중', storers: ['ALL'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
       ]
     },
     {
@@ -888,7 +961,7 @@
       roles: ['ADMIN'],
       items: [
         { id: 'SETTINGS_USERS', label: '사용자 및 권한 관리', storers: ['ALL'], roles: ['ADMIN'] },
-        { id: 'SETTINGS_STORERS', label: '브랜드(StorerKey) / 센터 관리', storers: ['ALL'], roles: ['ADMIN'] }
+        { id: 'SETTINGS_STORERS', label: '브랜드 / 센터 관리', storers: ['ALL'], roles: ['ADMIN'] }
       ]
     }
   ];
@@ -900,7 +973,8 @@
     allowedStorers: [],
     activeStorer: '',
     currentPage: 'HOME',
-    usersCache: []
+    usersCache: [],
+    selectedUserIds: new Set()
   };
 
   // ================= 유틸 =================
@@ -940,7 +1014,7 @@
       return false;
     }
     if (!window.isSceConfigured()) {
-      showLoginAlert('아직 config.js 파일에 SUPABASE_ANON_KEY가 입력되지 않았습니다. config.js를 수정해 주세요.', 'warn');
+      showLoginAlert('config.js 설정이 필요합니다.', 'warn');
       return false;
     }
     return true;
@@ -1201,7 +1275,7 @@
     const u = state.user;
     const stObj = state.activeStorer === 'ALL' ? null : getStorerObj(state.activeStorer);
     const activeLabel = state.activeStorer === 'ALL'
-      ? 'ALL (허용된 전체 브랜드 조회 가능)'
+      ? 'ALL (전체 브랜드)'
       : (stObj ? `${stObj.storerkey} / Facility: ${stObj.facility} (${stObj.storer_name})` : state.activeStorer);
 
     const storerBadges = state.allowedStorers.map(s =>
@@ -1210,8 +1284,8 @@
     ).join('');
 
     const hasHm = state.allowedStorers.some(s => s.storerkey === 'HMOMNI') && (state.activeStorer === 'HMOMNI' || state.activeStorer === 'ALL');
-    const osoBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_OSO_MANUAL')">OSO Manual Picking 열기 →</button>` : '';
-    const laborBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('LAB_STAMP_MONITOR')">작업 및 타각 현황 열기 →</button>` : '';
+    const osoBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_OSO_MANUAL')">OSO Manual Picking</button>` : '';
+    const laborBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('LAB_STAMP_MONITOR')">작업 및 타각 현황</button>` : '';
     const adminBtns = `<div style="display:flex;gap:8px;flex-wrap:wrap;">
       ${osoBtn}
       ${laborBtn}
@@ -1224,32 +1298,24 @@
       <div class="home-box">
         <div class="home-head">
           <div>
-            <h2 style="font-size:19px;font-weight:700;margin-bottom:5px;">DC11 MWMS</h2>
-            <p style="color:var(--text-sub);">상단 메뉴(Outbound / Inventory / Labor / Settings)에 마우스를 올려 작업 화면으로 이동하세요.</p>
+            <h2 style="font-size:19px;font-weight:700;">DC11 MWMS</h2>
           </div>
           ${adminBtns}
         </div>
 
-        <div class="home-meta-grid">
+        <div class="home-meta-grid" style="margin-bottom:0;">
           <div class="meta-card">
-            <div class="k">현재 작업 컨텍스트 (StorerKey / Facility)</div>
+            <div class="k">작업 브랜드 (StorerKey / Facility)</div>
             <div class="v">${escHtml(activeLabel)}</div>
           </div>
           <div class="meta-card">
-            <div class="k">로그인 계정 / 권한 등급</div>
+            <div class="k">로그인 계정</div>
             <div class="v">${escHtml(u.display_name)} (${escHtml(u.login_id)}) · ${escHtml(u.role)}</div>
           </div>
           <div class="meta-card">
-            <div class="k">부여된 브랜드 권한 (${state.allowedStorers.length}개)</div>
+            <div class="k">권한 브랜드 (${state.allowedStorers.length}개)</div>
             <div style="margin-top:4px;">${storerBadges || '-'}</div>
           </div>
-        </div>
-
-        <div class="module-slot-box">
-          <strong style="color:var(--ms-navy);display:block;margin-bottom:6px;">모듈 확장 준비 완료 (Multi-StorerKey 아키텍처)</strong>
-          • 앞으로 기존 AutoHotkey 기능(Manual PTL, Manual Picking, Empty Loc, 작업자 타각, NCG 재고 등)을 이식하면 상단바 해당 카테고리에 자동 배치됩니다.<br>
-          • 각 기능은 브랜드 태그(<code>HMOMNI</code>, <code>VFKR</code>, <code>ALL</code>)로 분기되어, 현재 선택된 StorerKey에 해당하는 메뉴와 데이터만 표시됩니다.<br>
-          • 1개 브랜드 권한만 가진 사용자는 로그인 즉시 해당 브랜드로 고정되며, 다중 권한 관리자는 우측 상단 드롭다운에서 브랜드를 전환할 수 있습니다.
         </div>
       </div>
     `;
@@ -1258,6 +1324,7 @@
   // ================= SETTINGS: 사용자 및 권한 관리 =================
   async function renderUsersPage() {
     if (state.user.role !== 'ADMIN') { navigate('HOME'); return; }
+    state.selectedUserIds = new Set();
     const stOptions = state.storers.map(s => `<option value="${escHtml(s.storerkey)}">${escHtml(s.storerkey)} (${escHtml(s.facility)})</option>`).join('');
 
     document.getElementById('workspace').innerHTML = `
@@ -1266,25 +1333,21 @@
       </div>
       <div class="page-header">
         <div class="page-title-row">
-          <h2 class="page-title">User &amp; Permission Management</h2>
-          <button class="btn btn-primary" onclick="openUserModal()">+ 신규 사용자 등록</button>
+          <h2 class="page-title">사용자 및 권한 관리</h2>
+          <button class="btn btn-primary" onclick="openUserModal()">+ 신규 등록</button>
+          <button class="btn btn-navy" onclick="openBulkUserModal()">일괄 등록</button>
         </div>
       </div>
 
       <div class="search-panel" id="sp-users">
         <div class="search-panel-hd" onclick="document.getElementById('sp-users').classList.toggle('collapsed')">
-          <span>User Search</span>
+          <span>사용자 검색</span>
           <span>▾</span>
         </div>
         <div class="search-panel-body">
-          <div class="context-strip">
-            <span>Center = <strong>${escHtml(window.SCE_CONFIG.CENTER_NAME || 'DC11-1')}</strong></span>
-            <span class="context-and">AND</span>
-            <span>Active Context = <strong>${escHtml(state.activeStorer || 'ALL')}</strong></span>
-          </div>
           <div class="filter-grid">
             <div class="filter-field">
-              <label>아이디 / 이름 검색</label>
+              <label>아이디 / 이름</label>
               <input type="text" id="fu-q" placeholder="ID 또는 이름 입력" onkeydown="if(event.key==='Enter') filterUsersTable()">
             </div>
             <div class="filter-field">
@@ -1297,14 +1360,14 @@
               </select>
             </div>
             <div class="filter-field">
-              <label>허용 브랜드 (StorerKey)</label>
+              <label>허용 브랜드</label>
               <select id="fu-storer" onchange="filterUsersTable()">
                 <option value="">전체</option>
                 ${stOptions}
               </select>
             </div>
             <div class="filter-field">
-              <label>계정 상태</label>
+              <label>상태</label>
               <select id="fu-active" onchange="filterUsersTable()">
                 <option value="">전체</option>
                 <option value="true">활성</option>
@@ -1314,7 +1377,7 @@
           </div>
           <div class="search-actions">
             <div style="display:flex;gap:8px;">
-              <button class="btn btn-primary" onclick="loadUsersAndRender()">Search</button>
+              <button class="btn btn-primary" onclick="loadUsersAndRender()">조회</button>
               <button class="btn btn-outline" onclick="resetUserFilter()">초기화</button>
             </div>
           </div>
@@ -1324,24 +1387,28 @@
       <div class="table-card">
         <div class="table-toolbar">
           <span id="users-count">조회 중...</span>
-          <button class="btn btn-outline btn-sm" onclick="loadUsersAndRender()">새로고침</button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button id="btn-del-sel-users" class="btn btn-danger-outline btn-sm" onclick="deleteSelectedUsers()" disabled>선택 삭제</button>
+            <button class="btn btn-outline btn-sm" onclick="loadUsersAndRender()">새로고침</button>
+          </div>
         </div>
         <div class="table-scroll">
           <table>
             <thead>
               <tr>
+                <th style="width:36px;text-align:center;"><input type="checkbox" id="fu-chk-all" onchange="toggleAllUserChecks(this.checked)"></th>
                 <th>로그인 ID</th>
                 <th>이름</th>
-                <th>권한 (Role)</th>
-                <th>허용 브랜드 (StorerKey · Facility)</th>
+                <th>권한</th>
+                <th>허용 브랜드</th>
                 <th>기본 브랜드</th>
                 <th>상태</th>
                 <th>최근 로그인</th>
-                <th style="width:190px;">관리</th>
+                <th style="width:225px;">관리</th>
               </tr>
             </thead>
             <tbody id="users-tbody">
-              <tr><td colspan="8" class="empty-row">데이터를 불러오는 중입니다...</td></tr>
+              <tr><td colspan="9" class="empty-row">데이터를 불러오는 중입니다...</td></tr>
             </tbody>
           </table>
         </div>
@@ -1352,7 +1419,9 @@
 
   async function loadUsersAndRender() {
     try {
-      state.usersCache = await window.sceFetch('app_users?order=id.asc');
+      state.usersCache = await window.sceFetch('app_users?order=id.asc&limit=5000');
+      const existingIds = new Set(state.usersCache.map(u => u.id));
+      state.selectedUserIds.forEach(id => { if (!existingIds.has(id)) state.selectedUserIds.delete(id); });
       filterUsersTable();
     } catch (err) {
       showToast('사용자 조회 실패: ' + err.message, 'err');
@@ -1367,28 +1436,66 @@
     filterUsersTable();
   }
 
-  function filterUsersTable() {
+  function getFilteredUsers() {
     const q = (document.getElementById('fu-q')?.value || '').trim().toLowerCase();
     const role = document.getElementById('fu-role')?.value || '';
     const storer = document.getElementById('fu-storer')?.value || '';
     const active = document.getElementById('fu-active')?.value || '';
 
-    const rows = state.usersCache.filter(u => {
+    return state.usersCache.filter(u => {
       if (q && !(u.login_id + ' ' + u.display_name).toLowerCase().includes(q)) return false;
       if (role && u.role !== role) return false;
       if (storer && !(u.allowed_storerkeys || []).includes(storer)) return false;
       if (active !== '' && String(u.is_active) !== active) return false;
       return true;
     });
+  }
 
-    document.getElementById('users-count').textContent = `총 ${rows.length}명 조회됨`;
+  function updateBulkDeleteBtn() {
+    const btn = document.getElementById('btn-del-sel-users');
+    if (!btn) return;
+    const cnt = state.selectedUserIds.size;
+    btn.disabled = cnt === 0;
+    btn.textContent = cnt > 0 ? `선택 삭제 (${cnt}명)` : '선택 삭제';
+
+    const allChk = document.getElementById('fu-chk-all');
+    if (allChk) {
+      const selectable = getFilteredUsers().filter(u => u.id !== state.user.id);
+      allChk.checked = selectable.length > 0 && selectable.every(u => state.selectedUserIds.has(u.id));
+    }
+  }
+
+  function toggleUserCheck(userId, checked) {
+    if (userId === state.user.id) return;
+    if (checked) state.selectedUserIds.add(userId);
+    else state.selectedUserIds.delete(userId);
+    updateBulkDeleteBtn();
+  }
+
+  function toggleAllUserChecks(checked) {
+    const selectable = getFilteredUsers().filter(u => u.id !== state.user.id);
+    selectable.forEach(u => {
+      if (checked) state.selectedUserIds.add(u.id);
+      else state.selectedUserIds.delete(u.id);
+    });
+    document.querySelectorAll('.fu-row-chk').forEach(el => {
+      if (!el.disabled) el.checked = checked;
+    });
+    updateBulkDeleteBtn();
+  }
+
+  function filterUsersTable() {
+    const rows = getFilteredUsers();
+    document.getElementById('users-count').textContent = `총 ${rows.length}명`;
     const tbody = document.getElementById('users-tbody');
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="8" class="empty-row">조건에 맞는 사용자가 없습니다.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-row">조건에 맞는 사용자가 없습니다.</td></tr>';
+      updateBulkDeleteBtn();
       return;
     }
 
     tbody.innerHTML = rows.map(u => {
+      const isMe = u.id === state.user.id;
       const roleCls = u.role === 'ADMIN' ? 'badge-admin' : (u.role === 'MANAGER' ? 'badge-manager' : 'badge-worker');
       const stTags = (u.allowed_storerkeys || []).map(k => {
         const st = getStorerObj(k);
@@ -1401,6 +1508,9 @@
         : '<span class="badge badge-inactive">비활성</span>';
 
       return `<tr>
+        <td style="text-align:center;">
+          <input type="checkbox" class="fu-row-chk" ${isMe ? 'disabled title="현재 로그인 계정"' : ''} ${state.selectedUserIds.has(u.id) ? 'checked' : ''} onchange="toggleUserCheck(${u.id}, this.checked)">
+        </td>
         <td><strong>${escHtml(u.login_id)}</strong></td>
         <td>${escHtml(u.display_name)}</td>
         <td><span class="badge ${roleCls}">${escHtml(u.role)}</span></td>
@@ -1412,17 +1522,295 @@
           <div style="display:flex;gap:5px;">
             <button class="btn btn-outline btn-sm" onclick="openUserModal(${u.id})">수정</button>
             <button class="btn btn-outline btn-sm" onclick="openResetPwModal(${u.id})">PW초기화</button>
+            <button class="btn btn-danger-outline btn-sm" ${isMe ? 'disabled title="현재 로그인 계정은 삭제할 수 없습니다"' : ''} onclick="deleteUser(${u.id})">삭제</button>
           </div>
         </td>
       </tr>`;
     }).join('');
+    updateBulkDeleteBtn();
+  }
+
+  async function deleteUser(userId) {
+    if (userId === state.user.id) {
+      showToast('현재 로그인한 본인 계정은 삭제할 수 없습니다.', 'err');
+      return;
+    }
+    const u = state.usersCache.find(x => x.id === userId);
+    if (!u) return;
+    if (!confirm(`[${u.display_name} (${u.login_id})] 계정을 삭제하시겠습니까?\n삭제 후에는 복구할 수 없습니다.`)) return;
+
+    try {
+      await window.sceFetch('app_users?id=eq.' + encodeURIComponent(userId), { method: 'DELETE' });
+      state.selectedUserIds.delete(userId);
+      showToast(`${u.login_id} 계정이 삭제되었습니다.`);
+      await loadUsersAndRender();
+    } catch (err) {
+      showToast('삭제 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function deleteSelectedUsers() {
+    const ids = Array.from(state.selectedUserIds).filter(id => id !== state.user.id);
+    if (!ids.length) return;
+    if (!confirm(`선택한 사용자 ${ids.length}명을 삭제하시겠습니까?\n삭제 후에는 복구할 수 없습니다.`)) return;
+
+    try {
+      for (let i = 0; i < ids.length; i += 50) {
+        const chunk = ids.slice(i, i + 50);
+        await window.sceFetch(`app_users?id=in.(${chunk.join(',')})`, { method: 'DELETE' });
+      }
+      state.selectedUserIds.clear();
+      showToast(`${ids.length}명의 사용자가 삭제되었습니다.`);
+      await loadUsersAndRender();
+    } catch (err) {
+      showToast('선택 삭제 실패: ' + err.message, 'err');
+    }
+  }
+
+  // ================= 일괄 등록 모달 =================
+  function openBulkUserModal() {
+    document.getElementById('bu-role').value = 'WORKER';
+    document.getElementById('bu-pw-mode').value = 'SAME_AS_ID';
+    document.getElementById('bu-common-pw').value = '1234';
+    document.getElementById('bu-common-pw').disabled = true;
+    document.getElementById('bu-dup-mode').value = 'SKIP';
+    document.getElementById('bu-textarea').value = '';
+
+    const defaultKey = (state.activeStorer && state.activeStorer !== 'ALL')
+      ? state.activeStorer
+      : (state.storers[0]?.storerkey || 'HMOMNI');
+
+    const box = document.getElementById('bu-storers-box');
+    box.innerHTML = state.storers.map(s => {
+      const checked = s.storerkey === defaultKey ? 'checked' : '';
+      return `<label class="chk-item">
+        <input type="checkbox" name="bu-storer-chk" value="${escHtml(s.storerkey)}" ${checked} onchange="syncBulkDefaultStorer()">
+        <span>${escHtml(s.storerkey)} <small style="color:var(--text-muted);font-weight:500;">(${escHtml(s.facility)})</small></span>
+      </label>`;
+    }).join('');
+    syncBulkDefaultStorer(defaultKey);
+    previewBulkUsers();
+    openModal('modal-bulk-users');
+  }
+
+  function syncBulkDefaultStorer(preferred) {
+    const checked = Array.from(document.querySelectorAll('input[name="bu-storer-chk"]:checked')).map(el => el.value);
+    const sel = document.getElementById('bu-default-storer');
+    const prev = preferred || sel.value;
+    if (!checked.length) {
+      sel.innerHTML = '<option value="">브랜드를 1개 이상 선택하세요</option>';
+      return;
+    }
+    sel.innerHTML = checked.map(k => {
+      const st = getStorerObj(k);
+      const label = st ? `${k} (${st.facility})` : k;
+      return `<option value="${escHtml(k)}" ${k === prev ? 'selected' : ''}>${escHtml(label)}</option>`;
+    }).join('');
+  }
+
+  function toggleBulkPwInput() {
+    const mode = document.getElementById('bu-pw-mode').value;
+    document.getElementById('bu-common-pw').disabled = (mode !== 'COMMON');
+  }
+
+  async function handleBulkFileUpload(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      let lines = [];
+      if (/\.(xlsx|xls)$/i.test(file.name) && typeof XLSX !== 'undefined') {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+        lines = rows
+          .map(r => r.slice(0, 3).map(v => String(v == null ? '' : v).trim()))
+          .filter(r => r[0] || r[1])
+          .map(r => r.filter((_, idx) => idx < 2 || r[2]).join('\t'));
+      } else {
+        const txt = await file.text();
+        lines = txt.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      }
+      document.getElementById('bu-textarea').value = lines.join('\n');
+      previewBulkUsers();
+    } catch (err) {
+      showToast('파일 읽기 실패: ' + err.message, 'err');
+    }
+  }
+
+  function parseBulkUsersText() {
+    const raw = document.getElementById('bu-textarea')?.value || '';
+    const lines = raw.split(/\r?\n/);
+    const existingMap = new Map();
+    state.usersCache.forEach(u => existingMap.set(String(u.login_id || '').toLowerCase(), u));
+
+    const seenInInput = new Set();
+    const valid = [];
+    const invalid = [];
+    let skippedHeader = false;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+
+      let parts = line.includes('\t') ? line.split('\t') : line.split(',');
+      if (parts.length === 1) parts = line.split(/\s+/);
+      parts = parts.map(p => p.trim());
+
+      const loginId = parts[0] || '';
+      const displayName = parts[1] || loginId;
+      const customPw = parts[2] || '';
+
+      // 첫 줄 헤더 자동 건너뛰기
+      if (!skippedHeader && valid.length === 0 && /^(id|login_id|아이디|사번|rdt\s*id)$/i.test(loginId)) {
+        skippedHeader = true;
+        continue;
+      }
+
+      if (!loginId || /\s/.test(loginId)) {
+        invalid.push({ lineNo: i + 1, raw: line, reason: '아이디 공백/형식 오류' });
+        continue;
+      }
+      const key = loginId.toLowerCase();
+      if (seenInInput.has(key)) {
+        invalid.push({ lineNo: i + 1, raw: line, reason: '입력 목록 내 중복' });
+        continue;
+      }
+      seenInInput.add(key);
+
+      const existing = existingMap.get(key) || null;
+      valid.push({ login_id: loginId, display_name: displayName, custom_pw: customPw, existing });
+    }
+    return { valid, invalid };
+  }
+
+  function previewBulkUsers() {
+    const box = document.getElementById('bu-preview');
+    const btn = document.getElementById('bu-submit-btn');
+    if (!box || !btn) return;
+
+    const { valid, invalid } = parseBulkUsersText();
+    const dupMode = document.getElementById('bu-dup-mode')?.value || 'SKIP';
+
+    if (!valid.length && !invalid.length) {
+      box.innerHTML = '엑셀에서 [아이디 / 이름] 열을 복사해 붙여넣거나 파일을 불러오세요.';
+      btn.disabled = true;
+      btn.textContent = '일괄 등록';
+      return;
+    }
+
+    const newCnt = valid.filter(x => !x.existing).length;
+    const dupCnt = valid.filter(x => !!x.existing).length;
+    const targetCnt = dupMode === 'OVERWRITE' ? valid.length : newCnt;
+
+    const sampleHtml = valid.slice(0, 5).map(x =>
+      `<span style="display:inline-block;margin:2px 6px 2px 0;padding:1px 6px;border-radius:3px;background:${x.existing ? '#FEF3C7' : '#E0F2FE'};color:#0F172A;">${escHtml(x.login_id)} (${escHtml(x.display_name)})${x.existing ? ' · 기존' : ''}</span>`
+    ).join('') + (valid.length > 5 ? `<span style="color:var(--text-muted);">외 ${valid.length - 5}명</span>` : '');
+
+    box.innerHTML = `
+      <div style="font-weight:700;color:var(--ms-navy);margin-bottom:4px;">
+        인식 ${valid.length}명 · 신규 <span style="color:var(--success);">${newCnt}명</span> · 기존 중복 <span style="color:var(--warn);">${dupCnt}명</span>${invalid.length ? ` · 제외 <span style="color:var(--danger);">${invalid.length}건</span>` : ''}
+      </div>
+      <div>${sampleHtml || '-'}</div>
+    `;
+
+    btn.disabled = targetCnt === 0;
+    btn.textContent = targetCnt > 0 ? `${targetCnt}명 일괄 등록` : '등록 대상 없음';
+  }
+
+  async function submitBulkUsers(e) {
+    e.preventDefault();
+    const role = document.getElementById('bu-role').value;
+    const allowed_storerkeys = Array.from(document.querySelectorAll('input[name="bu-storer-chk"]:checked')).map(el => el.value);
+    const default_storerkey = document.getElementById('bu-default-storer').value;
+    const pwMode = document.getElementById('bu-pw-mode').value;
+    const commonPw = document.getElementById('bu-common-pw').value.trim();
+    const dupMode = document.getElementById('bu-dup-mode').value;
+
+    if (!allowed_storerkeys.length || !default_storerkey) {
+      showToast('허용 브랜드를 최소 1개 이상 선택하세요.', 'err');
+      return;
+    }
+    if (pwMode === 'COMMON' && !commonPw) {
+      showToast('공통 비밀번호를 입력하세요.', 'err');
+      return;
+    }
+
+    const { valid } = parseBulkUsersText();
+    if (!valid.length) return;
+
+    const btn = document.getElementById('bu-submit-btn');
+    btn.disabled = true;
+    btn.textContent = '등록 중...';
+
+    try {
+      // 최신 계정 목록 재조회 후 신규/중복 정확히 분리
+      const latestUsers = await window.sceFetch('app_users?order=id.asc&limit=5000');
+      const existingMap = new Map();
+      (latestUsers || []).forEach(u => existingMap.set(String(u.login_id || '').toLowerCase(), u));
+
+      const toInsert = [];
+      const toUpdate = [];
+      let skipped = 0;
+
+      for (const item of valid) {
+        const ex = existingMap.get(item.login_id.toLowerCase());
+        const pwPlain = item.custom_pw || (pwMode === 'COMMON' ? commonPw : item.login_id);
+        if (!ex) {
+          toInsert.push({
+            login_id: item.login_id,
+            password_hash: window.sceSha256(pwPlain),
+            display_name: item.display_name,
+            role,
+            allowed_storerkeys,
+            default_storerkey,
+            is_active: true
+          });
+        } else if (dupMode === 'OVERWRITE' && ex.id !== state.user.id) {
+          const patch = { display_name: item.display_name, role, allowed_storerkeys, default_storerkey, is_active: true };
+          if (item.custom_pw) patch.password_hash = window.sceSha256(item.custom_pw);
+          toUpdate.push({ id: ex.id, patch });
+        } else {
+          skipped++;
+        }
+      }
+
+      for (let i = 0; i < toInsert.length; i += 100) {
+        await window.sceFetch('app_users', {
+          method: 'POST',
+          headers: { 'Prefer': 'return=minimal' },
+          body: JSON.stringify(toInsert.slice(i, i + 100))
+        });
+      }
+
+      for (const upd of toUpdate) {
+        await window.sceFetch('app_users?id=eq.' + encodeURIComponent(upd.id), {
+          method: 'PATCH',
+          headers: { 'Prefer': 'return=minimal' },
+          body: JSON.stringify(upd.patch)
+        });
+      }
+
+      closeModal('modal-bulk-users');
+      await loadUsersAndRender();
+      const parts = [];
+      if (toInsert.length) parts.push(`신규 ${toInsert.length}명`);
+      if (toUpdate.length) parts.push(`수정 ${toUpdate.length}명`);
+      if (skipped) parts.push(`건너뜀 ${skipped}명`);
+      showToast(`일괄 등록 완료 (${parts.join(' / ')})`);
+    } catch (err) {
+      showToast('일괄 등록 실패: ' + err.message, 'err');
+      previewBulkUsers();
+    }
   }
 
   function openUserModal(userId) {
     const isEdit = !!userId;
     const u = isEdit ? state.usersCache.find(x => x.id === userId) : null;
 
-    document.getElementById('mu-title').textContent = isEdit ? '사용자 정보 및 권한 수정' : '신규 사용자 등록';
+    document.getElementById('mu-title').textContent = isEdit ? '사용자 정보 수정' : '신규 사용자 등록';
     document.getElementById('mu-id').value = isEdit ? u.id : '';
     const idEl = document.getElementById('mu-login-id');
     idEl.value = isEdit ? u.login_id : '';
@@ -1553,18 +1941,18 @@
 
     document.getElementById('workspace').innerHTML = `
       <div class="breadcrumb">
-        <span>Home</span><span class="sep">&gt;</span><span>Settings</span><span class="sep">&gt;</span><strong>브랜드(StorerKey) / 센터 관리</strong>
+        <span>Home</span><span class="sep">&gt;</span><span>Settings</span><span class="sep">&gt;</span><strong>브랜드 / 센터 관리</strong>
       </div>
       <div class="page-header">
         <div class="page-title-row">
-          <h2 class="page-title">StorerKey &amp; Facility Master</h2>
+          <h2 class="page-title">브랜드 / 센터 관리</h2>
           <button class="btn btn-primary" onclick="openStorerModal()">+ 신규 브랜드 등록</button>
         </div>
       </div>
 
       <div class="search-panel" id="sp-storers">
         <div class="search-panel-hd" onclick="document.getElementById('sp-storers').classList.toggle('collapsed')">
-          <span>StorerKey Search</span>
+          <span>브랜드 검색</span>
           <span>▾</span>
         </div>
         <div class="search-panel-body">
@@ -1583,7 +1971,7 @@
             </div>
           </div>
           <div class="search-actions">
-            <button class="btn btn-primary" onclick="reloadStorers()">Search</button>
+            <button class="btn btn-primary" onclick="reloadStorers()">조회</button>
           </div>
         </div>
       </div>

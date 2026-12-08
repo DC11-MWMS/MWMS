@@ -204,7 +204,7 @@
         </form>
         <div id="pdaAuthAlert" class="auth-alert"></div>
         <div style="margin-top:14px;text-align:center;font-size:12px;color:#64748b;">
-          <a href="./index.html" style="color:#38bdf8;text-decoration:none;font-weight:bold;">PC 관리자 포털로 이동 →</a>
+          <a href="./index.html" style="color:#38bdf8;text-decoration:none;font-weight:bold;">PC 화면으로 이동 →</a>
         </div>
       </div>
     </div>
@@ -225,7 +225,7 @@
         </div>
       </div>
       <div class="card">
-        <div style="font-size:13px;color:#94a3b8;font-weight:bold;margin-bottom:4px;">실행할 현장 작업을 선택하세요</div>
+        <div style="font-size:13px;color:#94a3b8;font-weight:bold;margin-bottom:4px;">작업 메뉴</div>
         <div id="homeModuleList"></div>
         <div style="display:flex;gap:8px;margin-top:14px;">
           <button class="btn-sub" style="flex:1;margin-top:0;font-size:13px;" onclick="window.location.href='./index.html'">PC 화면</button>
@@ -246,13 +246,12 @@
       <h3 style="margin:0 0 8px 0; text-align:center; color:#ffffff;">OSO 현장 작업 설정</h3>
 
       <div class="worker-banner">
-        <span style="color:#94a3b8;">작업자 (로그인 자동적용)</span>
+        <span style="color:#94a3b8;">작업자</span>
         <strong id="autoWorkerLabel" style="color:#34d399;font-size:15px;">-</strong>
       </div>
 
       <div style="font-size:13px; font-weight:bold; margin-top:8px; color:#94a3b8;">1. 작업 대상 선택 (Wavekey · 브랜드 시트):</div>
       <select id="sheetSelect" style="background:#0f172a; color:white; border: 2px solid #475569; margin-top:6px;"><option value="">로딩 중...</option></select>
-      <div style="font-size:11px; color:#64748b; margin-top:4px; text-align:right;">* 미완료된 활성 Wavekey만 표시됩니다.</div>
 
       <div style="font-size:13px; font-weight:bold; margin-top:14px; color:#94a3b8;">2. 작업 모드 선택:</div>
       <div style="display:flex; gap:8px; margin-top:6px;">
@@ -575,8 +574,7 @@
       }
 
       html += '<button class="module-tile disabled" disabled>'
-        + '<div class="tile-title"><span>Manual PTL 분류</span><span style="font-size:11px;">이식 예정</span></div>'
-        + '<div class="tile-sub">추후 확장 모듈 슬롯</div>'
+        + '<div class="tile-title"><span>Manual PTL</span><span style="font-size:11px;">준비 중</span></div>'
         + '</button>';
 
       listEl.innerHTML = html;
@@ -908,7 +906,7 @@
           sel.appendChild(opt);
         });
       } catch (err) {
-        sel.innerHTML = '<option value="">목록 조회 오류 (SQL 확인)</option>';
+        sel.innerHTML = '<option value="">목록 조회 오류</option>';
       }
     }
 
@@ -2183,7 +2181,7 @@
       setSortCardState('checking');
       renderSortCodeMessage("⏳ 확인 중...", "#fde047");
       document.getElementById('sortStoreRemainDisplay').innerText = "";
-      document.getElementById('sortStatus').innerHTML = "<span style='color:#fde047;'>최신 피킹 내역을 서버에서 확인 중입니다...</span>";
+      document.getElementById('sortStatus').innerHTML = "<span style='color:#fde047;'>피킹 내역 확인 중...</span>";
 
       enqueueSortVerify({
         rawVal: rawVal,
@@ -2357,7 +2355,7 @@
           sortInput.disabled = false;
         }
         stopTTS(); beep(false); vibratePattern('err'); setSortCardState('err');
-        document.getElementById('sortStatus').innerHTML = "<span style='color:#ef4444;'>서버 통신 오류(새로고침 필요): " + esc(err.message) + "</span>";
+        document.getElementById('sortStatus').innerHTML = "<span style='color:#ef4444;'>통신 오류 (새로고침 필요): " + esc(err.message) + "</span>";
         if (sortVerifyQueue.length > 0) flushSortVerifyQueue();
       }
     }

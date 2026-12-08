@@ -316,7 +316,7 @@
         <div class="page-title-row">
           <h2 class="page-title">작업 및 타각 현황 (${esc(L.storerkey)})</h2>
           <span id="lb-bridge-badge" class="lb-bridge-pill">
-            <span class="lb-bridge-dot"></span><span>SQL 브릿지 확인 중...</span>
+            <span class="lb-bridge-dot"></span><span>확인 중</span>
           </span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -330,13 +330,13 @@
           <label style="font-size:12px;font-weight:700;color:var(--text-sub);">조회일</label>
           <input type="date" id="lb-date" class="lb-date" value="${esc(L.workDate)}" onchange="window._lb.onDateChange(this.value)">
           <button id="lb-btn-roster" class="btn btn-navy" onclick="window._lb.syncRosterRemote()">출근부 갱신</button>
-          <button id="lb-btn-stamp" class="btn btn-primary" onclick="window._lb.syncStampsRemote()">현황 갱신</button>
-          <button id="lb-btn-reload" class="btn btn-outline" onclick="window._lb.loadFromSupabase(true)" title="서버 DB를 재조회하지 않고 공유 저장된 최신 현황만 다시 불러옵니다">공유 캐시 새로고침</button>
+          <button id="lb-btn-stamp" class="btn btn-primary" onclick="window._lb.syncStampsRemote()">현황 조회</button>
+          <button id="lb-btn-reload" class="btn btn-outline" onclick="window._lb.loadFromSupabase(true)">새로고침</button>
           <button id="lb-btn-clear" class="btn btn-outline" onclick="window._lb.clearFilters()">필터 초기화</button>
         </div>
         <div class="lb-bar-right">
           <input type="file" id="lb-excel-input" accept=".xlsx,.xls" style="display:none;" onchange="window._lb.onManualExcelUpload(event)">
-          <button class="btn btn-outline btn-sm" onclick="document.getElementById('lb-excel-input').click()" title="서버 PC 접근 불가 시 로컬 출근부 엑셀 파일 직접 업로드">출근부 엑셀 수동 업로드</button>
+          <button class="btn btn-outline btn-sm" onclick="document.getElementById('lb-excel-input').click()">출근부 업로드</button>
           <button class="btn btn-outline btn-sm" onclick="window._lb.copyRows(true)" title="선택된 행을 헤더 포함해 복사 (Ctrl+Shift+C)">선택 행 복사</button>
         </div>
       </div>
@@ -391,15 +391,15 @@
           </div>
           <div class="modal-bd">
             <div class="lb-tabs">
-              <button class="lb-tab active" data-tab="excl" onclick="window._lb.switchSettingsTab('excl')">타각 제외 ID 관리</button>
-              <button class="lb-tab" data-tab="auto" onclick="window._lb.switchSettingsTab('auto')">자동 갱신 설정</button>
-              <button class="lb-tab" data-tab="sql" onclick="window._lb.switchSettingsTab('sql')">SQL 쿼리 / 출근부 경로</button>
+              <button class="lb-tab active" data-tab="excl" onclick="window._lb.switchSettingsTab('excl')">타각 제외 ID</button>
+              <button class="lb-tab" data-tab="auto" onclick="window._lb.switchSettingsTab('auto')">자동 갱신</button>
+              <button class="lb-tab" data-tab="sql" onclick="window._lb.switchSettingsTab('sql')">쿼리 / 경로 설정</button>
             </div>
 
             <!-- 탭 1: 제외 ID -->
             <div id="lb-stab-excl">
               <p style="font-size:12px;color:var(--text-sub);margin-bottom:10px;">
-                등록된 ID는 공용(Supabase)으로 저장되며 미타각·공백·추가 사용 ID에서 제외됩니다.
+                등록된 ID는 미타각·공백·추가 사용 ID 집계에서 제외됩니다.
               </p>
               <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
                 <input type="text" id="lb-ex-id" class="form-control" style="flex:1;min-width:140px;height:32px;" placeholder="제외 ID (사번 / RDT ID)">
@@ -426,8 +426,7 @@
                 <input type="number" id="lb-set-auto-min" class="form-control" min="1" max="60" value="3">
               </div>
               <p style="font-size:11.5px;color:var(--text-sub);line-height:1.5;margin-bottom:12px;">
-                • 다른 관리자 PC에서 30초 이내에 이미 갱신한 경우 사내 DB를 중복 호출하지 않고 공유 캐시만 불러옵니다.<br>
-                • 이 설정은 현재 브라우저에만 저장됩니다.
+                당일 조회 시에만 동작하며 현재 브라우저에 저장됩니다.
               </p>
               <button class="btn btn-primary" onclick="window._lb.saveAutoSettings()">자동 갱신 저장</button>
             </div>
@@ -435,15 +434,14 @@
             <!-- 탭 3: SQL 쿼리 & 출근부 경로 -->
             <div id="lb-stab-sql" style="display:none;">
               <div id="lb-sql-role-note" style="display:none;background:#FEF3C7;color:#92400E;padding:8px 11px;border-radius:4px;font-size:12px;margin-bottom:10px;">
-                읽기 전용 모드입니다. SQL 쿼리 및 출근부 경로 수정은 ADMIN 권한 계정에서만 가능합니다.
+                ADMIN 권한 계정에서만 수정할 수 있습니다.
               </div>
               <div class="form-group">
-                <label>출근부 파일 경로 (SharePoint URL 또는 서버 PC 로컬 경로)</label>
-                <input type="text" id="lb-set-roster-src" class="form-control" placeholder="https://teamsite.maerskgroup.com/... 또는 C:\...">
-                <div class="helper-txt">서버 PC의 sql_bridge_config.json에 LABOR_ROSTER_PATH가 지정되어 있으면 로컬 설정이 우선 적용됩니다.</div>
+                <label>출근부 경로</label>
+                <input type="text" id="lb-set-roster-src" class="form-control" placeholder="파일 경로 또는 URL">
               </div>
               <div class="form-group">
-                <label>타각 및 WMS 작업 조회 SQL 쿼리 (@EventDate1, @StorerKey 자동 치환)</label>
+                <label>조회 쿼리 (@EventDate1, @StorerKey)</label>
                 <textarea id="lb-set-sql" class="lb-sql-area" spellcheck="false"></textarea>
               </div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -537,11 +535,13 @@
         L.bridgeOnline = ageMs < 80000;
         L.bridgeHost = hb.host_name || hb.bridge_id || '';
         el.className = 'lb-bridge-pill ' + (L.bridgeOnline ? 'online' : 'offline');
-        el.innerHTML = `<span class="lb-bridge-dot"></span><span>SQL 브릿지 ${L.bridgeOnline ? 'ONLINE' : 'OFFLINE'}${L.bridgeHost ? ' · ' + esc(L.bridgeHost) : ''}</span>`;
+        el.title = L.bridgeHost || '';
+        el.innerHTML = `<span class="lb-bridge-dot"></span><span>${L.bridgeOnline ? '동기화' : '비동기화'}</span>`;
       } else {
         L.bridgeOnline = false;
         el.className = 'lb-bridge-pill offline';
-        el.innerHTML = '<span class="lb-bridge-dot"></span><span>SQL 브릿지 미연결</span>';
+        el.title = '';
+        el.innerHTML = '<span class="lb-bridge-dot"></span><span>비동기화</span>';
       }
     } catch (e) {}
   }
@@ -576,7 +576,7 @@
         status: 'PENDING'
       })
     });
-    if (!created || !created.length) throw new Error('브릿지 작업 등록에 실패했습니다.');
+    if (!created || !created.length) throw new Error('조회 요청 등록에 실패했습니다.');
     const jobId = created[0].id;
     const startAt = Date.now();
     const timeoutMs = 170000;
@@ -584,30 +584,30 @@
     while (Date.now() - startAt < timeoutMs) {
       if (!L.mounted) return null;
       const elapsed = Math.floor((Date.now() - startAt) / 1000);
-      setProgress(`${label} 진행 중... (Job #${jobId} · ${elapsed}초 경과)`);
+      setProgress(`${label} 중... (${elapsed}초)`);
       await new Promise((r) => setTimeout(r, 1500));
       const rows = await window.sceFetch(`bridge_jobs?id=eq.${jobId}&limit=1`);
       if (!rows || !rows.length) continue;
       const j = rows[0];
       if (j.status === 'DONE') return j.result;
-      if (j.status === 'ERROR') throw new Error(j.error_message || '브릿지 실행 오류');
+      if (j.status === 'ERROR') throw new Error(j.error_message || '조회 오류');
     }
-    throw new Error('서버 PC 브릿지 응답 시간이 초과되었습니다. sql_bridge.js 실행 상태를 확인해 주세요.');
+    throw new Error('응답 시간이 초과되었습니다. 동기화 상태를 확인해 주세요.');
   }
 
   async function syncRosterRemote() {
     if (L.busy) return;
     setButtonsDisabled(true);
-    setProgress('서버 PC에 출근부 갱신 요청 전송 중...');
+    setProgress('출근부 갱신 중...');
     try {
       const res = await enqueueAndWaitBridgeJob(
         'LABOR_ROSTER_SYNC',
         { storerkey: L.storerkey, work_date: L.workDate },
-        '출근부 4개 시트 파싱'
+        '출근부 갱신'
       );
       if (!L.mounted) return;
       await loadFromSupabase(false);
-      window.showToast(`출근부 갱신 완료 (${res ? res.rosterCount : 0}명 · ${res ? res.sourceLabel : ''})`);
+      window.showToast(`출근부 갱신 완료 (${res ? res.rosterCount : 0}명)`);
     } catch (err) {
       window.showToast('출근부 갱신 실패: ' + err.message, 'err');
     } finally {
@@ -634,19 +634,19 @@
         }
       }
 
-      setProgress('사내 MS SQL 타각 현황 조회 요청 중... (5~30초 소요)');
+      setProgress('현황 조회 중...');
       const res = await enqueueAndWaitBridgeJob(
         'LABOR_STAMP_QUERY',
         { storerkey: L.storerkey, work_date: L.workDate },
-        '사내 MS SQL 타각 현황 조회'
+        '현황 조회'
       );
       if (!L.mounted) return;
       await loadFromSupabase(false);
       if (!isAuto) {
-        window.showToast(`타각 현황 갱신 완료 (작업자 ${res ? res.userCount : 0}명)`);
+        window.showToast(`현황 조회 완료 (${res ? res.userCount : 0}명)`);
       }
     } catch (err) {
-      window.showToast('현황 갱신 실패: ' + err.message, 'err');
+      window.showToast('현황 조회 실패: ' + err.message, 'err');
     } finally {
       setProgress('');
       setButtonsDisabled(false);
@@ -674,7 +674,7 @@
 
       L.meta = (metas && metas.length) ? metas[0] : null;
       rebuildAndRender();
-      if (showNotify) window.showToast('공유 저장된 최신 현황을 불러왔습니다.');
+      if (showNotify) window.showToast('최신 현황을 불러왔습니다.');
     } catch (err) {
       window.showToast('데이터 로드 오류: ' + err.message, 'err');
     }
@@ -863,7 +863,7 @@
     if (!rows.length) {
       const emptyMsg = L.allRows.length
         ? '필터 조건에 맞는 항목이 없습니다.'
-        : '조회된 출근부/타각 데이터가 없습니다. [출근부 갱신] 또는 [현황 갱신]을 눌러 주세요.';
+        : '조회된 데이터가 없습니다. [출근부 갱신] 또는 [현황 조회]를 눌러 주세요.';
       tbody.innerHTML = `<tr><td colspan="10" class="empty-row">${esc(emptyMsg)}</td></tr>`;
     } else {
       const htmlArr = rows.map((r, i) => {
@@ -928,12 +928,10 @@
     const metaEl = document.getElementById('lb-sync-meta');
     if (metaEl) {
       const rTime = L.meta && L.meta.roster_synced_at ? formatTimeHMS(L.meta.roster_synced_at) : '미로드';
-      const rSrc = L.meta && L.meta.roster_source ? ` (${L.meta.roster_source})` : '';
       const sTime = L.meta && L.meta.stamp_synced_at ? formatTimeHMS(L.meta.stamp_synced_at) : '미조회';
       metaEl.innerHTML = `
-        <span>출근부: <strong>${esc(rTime)}</strong>${esc(rSrc)}</span>
+        <span>출근부: <strong>${esc(rTime)}</strong></span>
         <span>현황: <strong>${esc(sTime)}</strong></span>
-        <span style="color:var(--text-muted);">더블클릭: 셀 복사 · 우클릭: 메뉴</span>
       `;
     }
   }
@@ -1305,7 +1303,7 @@
     }
 
     setButtonsDisabled(true);
-    setProgress(`로컬 엑셀(${file.name}) 파싱 중...`);
+    setProgress('출근부 파일 읽는 중...');
     try {
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: 'array' });
@@ -1408,7 +1406,7 @@
         }
       }
 
-      setProgress(`Supabase에 출근부 ${roster.length}명 업로드 중...`);
+      setProgress(`출근부 저장 중... (${roster.length}명)`);
       await window.sceFetch(
         `labor_rosters?storerkey=eq.${encodeURIComponent(L.storerkey)}&work_date=eq.${encodeURIComponent(targetYMD)}`,
         { method: 'DELETE' }
@@ -1613,7 +1611,7 @@
         L.sqlConfig.sql_text = sql_text;
         L.sqlConfig.roster_source = roster_source;
       }
-      window.showToast('SQL 쿼리 및 출근부 경로가 저장되었습니다. 다음 [현황 갱신]부터 즉시 반영됩니다.');
+      window.showToast('설정이 저장되었습니다.');
     } catch (err) {
       window.showToast('SQL 저장 실패: ' + err.message, 'err');
     }
@@ -1624,7 +1622,7 @@
       window.showToast('복구할 기본 쿼리가 없습니다.', 'err');
       return;
     }
-    if (!confirm('저장된 기본 쿼리(rdtWATLog + 분·초 집계)로 덮어쓰시겠습니까?')) return;
+    if (!confirm('기본 쿼리로 복구하시겠습니까?')) return;
     document.getElementById('lb-set-sql').value = L.sqlConfig.default_sql_text;
     await saveSqlConfig();
   }
