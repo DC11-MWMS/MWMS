@@ -1,5 +1,6 @@
 // =========================================================
-// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.1.0)
+// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.1.2)
+// - v1.1.2: oso.js 스타일·용어(동기화/비동기화 배지, 너비 초기화, 정렬 초기화, 리사이저) 통일
 // - v1.1.0: 엑셀 스타일 컬럼 너비 조절(드래그 리사이즈 · 더블클릭 기본 복원 · 브라우저 자동 저장)
 // =========================================================
 (function () {
@@ -193,11 +194,11 @@
 
   // ================= 스타일 주입 =================
   function ensureStyles() {
-    if (document.getElementById('labor-styles-v11')) return;
+    if (document.getElementById('labor-styles-v112')) return;
     const old = document.getElementById('labor-styles');
     if (old) old.remove();
     const st = document.createElement('style');
-    st.id = 'labor-styles-v11';
+    st.id = 'labor-styles-v112';
     st.textContent = `
       body.lb-resizing-col, body.lb-resizing-col * {
         cursor: col-resize !important;
@@ -215,19 +216,17 @@
       }
       .lb-bridge-pill {
         display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
-        border-radius: 4px; font-size: 11.5px; font-weight: 700; border: 1px solid var(--border);
-        background: #F8FAFC; color: var(--text-sub);
+        border-radius: 99px; font-size: 11.5px; font-weight: 700; border: 1px solid var(--border);
+        background: #fff; color: var(--text-sub);
       }
-      .lb-bridge-dot { width: 8px; height: 8px; border-radius: 50%; background: #94A3B8; }
+      .lb-bridge-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; }
       .lb-bridge-pill.online { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }
-      .lb-bridge-pill.online .lb-bridge-dot { background: #10B981; }
       .lb-bridge-pill.offline { background: #FEF2F2; border-color: #FECACA; color: #991B1B; }
-      .lb-bridge-pill.offline .lb-bridge-dot { background: #EF4444; }
       .lb-auto-pill {
-        font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 4px;
-        background: #F1F5F9; color: var(--text-sub); border: 1px solid var(--border);
+        font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 99px;
+        background: #fff; color: var(--text-sub); border: 1px solid var(--border);
       }
-      .lb-auto-pill.on { background: #E6F4EA; color: #137333; border-color: #B7DFC2; }
+      .lb-auto-pill.on { background: #ECFDF5; color: #065F46; border-color: #A7F3D0; }
 
       .lb-summary {
         background: #fff; border: 1px solid var(--border); border-radius: 4px;
@@ -256,6 +255,7 @@
       .lb-table {
         table-layout: fixed;
         border-collapse: collapse;
+        min-width: 100%;
         font-size: 12.5px;
         user-select: none;
       }
@@ -273,12 +273,12 @@
       .lb-th-icons { font-size: 10px; opacity: 0.75; flex-shrink: 0; }
 
       .lb-col-resizer {
-        position: absolute; top: 0; right: 0; width: 7px; height: 100%;
-        cursor: col-resize; z-index: 10; background: transparent;
-        transition: background 0.12s;
+        position: absolute; top: 0; right: -3px; width: 7px; height: 100%;
+        cursor: col-resize; z-index: 10; user-select: none;
       }
-      .lb-col-resizer:hover, .lb-col-resizer.active {
-        background: rgba(49, 150, 196, 0.55);
+      .lb-col-resizer:hover::after, .lb-col-resizer.active::after {
+        content: ''; position: absolute; top: 0; bottom: 0; left: 3px;
+        width: 2px; background: var(--ms-topbar);
       }
 
       .lb-table tbody td {
@@ -391,11 +391,11 @@
         <div class="page-title-row">
           <h2 class="page-title">작업 및 타각 현황 (${esc(L.storerkey)})</h2>
           <span id="lb-bridge-badge" class="lb-bridge-pill">
-            <span class="lb-bridge-dot"></span><span>SQL 브릿지 확인 중...</span>
+            <span class="lb-bridge-dot"></span><span>확인 중</span>
           </span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span id="lb-auto-badge" class="lb-auto-pill">자동갱신: OFF</span>
+          <span id="lb-auto-badge" class="lb-auto-pill">자동 갱신: OFF</span>
           <button class="btn btn-outline" onclick="window._lb.openSettings()">설정</button>
         </div>
       </div>
@@ -406,13 +406,13 @@
           <input type="date" id="lb-date" class="lb-date" value="${esc(L.workDate)}" onchange="window._lb.onDateChange(this.value)">
           <button id="lb-btn-roster" class="btn btn-navy" onclick="window._lb.syncRosterRemote()">출근부 갱신</button>
           <button id="lb-btn-stamp" class="btn btn-primary" onclick="window._lb.syncStampsRemote()">현황 갱신</button>
-          <button id="lb-btn-reload" class="btn btn-outline" onclick="window._lb.loadFromSupabase(true)" title="서버 DB를 재조회하지 않고 공유 저장된 최신 현황만 다시 불러옵니다">공유 캐시 새로고침</button>
+          <button id="lb-btn-reload" class="btn btn-outline" onclick="window._lb.loadFromSupabase(true)" title="저장된 최신 현황을 다시 불러옵니다">새로고침</button>
           <button id="lb-btn-clear" class="btn btn-outline" onclick="window._lb.clearFilters()">필터 초기화</button>
         </div>
         <div class="lb-bar-right">
           <input type="file" id="lb-excel-input" accept=".xlsx,.xls" style="display:none;" onchange="window._lb.onManualExcelUpload(event)">
-          <button class="btn btn-outline btn-sm" onclick="document.getElementById('lb-excel-input').click()" title="서버 PC 접근 불가 시 로컬 출근부 엑셀 파일 직접 업로드">출근부 엑셀 수동 업로드</button>
-          <button class="btn btn-outline btn-sm" onclick="window._lb.resetAllColWidths()" title="모든 열 너비를 기본값으로 되돌립니다">열 너비 초기화</button>
+          <button class="btn btn-outline btn-sm" onclick="document.getElementById('lb-excel-input').click()" title="출근부 엑셀 파일 직접 업로드">엑셀 업로드</button>
+          <button class="btn btn-outline btn-sm" onclick="window._lb.resetAllColWidths()" title="컬럼 너비를 기본값으로 되돌립니다">너비 초기화</button>
           <button class="btn btn-outline btn-sm" onclick="window._lb.copyRows(true)" title="선택된 행을 헤더 포함해 복사 (Ctrl+Shift+C)">선택 행 복사</button>
         </div>
       </div>
@@ -442,7 +442,7 @@
           <button class="btn btn-outline btn-sm" onclick="window._lb.applySort('asc')">↑ 오름차순</button>
           <button class="btn btn-outline btn-sm" onclick="window._lb.applySort('desc')">↓ 내림차순</button>
         </div>
-        <input type="text" id="lb-fp-search" class="lb-fp-search" placeholder="항목 검색..." oninput="window._lb.renderFilterList(this.value)">
+        <input type="text" id="lb-fp-search" class="lb-fp-search" placeholder="항목 검색..." oninput="window._lb.renderFilterList(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();window._lb.confirmFilter();}">
         <div class="lb-fp-ctrl">
           <label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;">
             <input type="checkbox" id="lb-fp-all" onchange="window._lb.toggleFilterAll(this.checked)"> (전체 선택)
@@ -468,15 +468,15 @@
           </div>
           <div class="modal-bd">
             <div class="lb-tabs">
-              <button class="lb-tab active" data-tab="excl" onclick="window._lb.switchSettingsTab('excl')">타각 제외 ID 관리</button>
-              <button class="lb-tab" data-tab="auto" onclick="window._lb.switchSettingsTab('auto')">자동 갱신 설정</button>
-              <button class="lb-tab" data-tab="sql" onclick="window._lb.switchSettingsTab('sql')">SQL 쿼리 / 출근부 경로</button>
+              <button class="lb-tab active" data-tab="excl" onclick="window._lb.switchSettingsTab('excl')">타각 제외 ID</button>
+              <button class="lb-tab" data-tab="auto" onclick="window._lb.switchSettingsTab('auto')">자동 갱신</button>
+              <button class="lb-tab" data-tab="sql" onclick="window._lb.switchSettingsTab('sql')">조회 쿼리 / 출근부 경로</button>
             </div>
 
             <!-- 탭 1: 제외 ID -->
             <div id="lb-stab-excl">
               <p style="font-size:12px;color:var(--text-sub);margin-bottom:10px;">
-                등록된 ID는 공용(Supabase)으로 저장되며 미타각·공백·추가 사용 ID에서 제외됩니다.
+                등록된 ID는 전체 공용으로 저장되며 미타각·공백·추가 사용 ID에서 제외됩니다.
               </p>
               <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
                 <input type="text" id="lb-ex-id" class="form-control" style="flex:1;min-width:140px;height:32px;" placeholder="제외 ID (사번 / RDT ID)">
@@ -503,7 +503,7 @@
                 <input type="number" id="lb-set-auto-min" class="form-control" min="1" max="60" value="3">
               </div>
               <p style="font-size:11.5px;color:var(--text-sub);line-height:1.5;margin-bottom:12px;">
-                • 다른 관리자 PC에서 30초 이내에 이미 갱신한 경우 사내 DB를 중복 호출하지 않고 공유 캐시만 불러옵니다.<br>
+                • 30초 이내에 이미 갱신된 이력이 있으면 중복 조회하지 않고 저장된 최신 데이터를 불러옵니다.<br>
                 • 이 설정은 현재 브라우저에만 저장됩니다.
               </p>
               <button class="btn btn-primary" onclick="window._lb.saveAutoSettings()">자동 갱신 저장</button>
@@ -512,15 +512,15 @@
             <!-- 탭 3: SQL 쿼리 & 출근부 경로 -->
             <div id="lb-stab-sql" style="display:none;">
               <div id="lb-sql-role-note" style="display:none;background:#FEF3C7;color:#92400E;padding:8px 11px;border-radius:4px;font-size:12px;margin-bottom:10px;">
-                읽기 전용 모드입니다. SQL 쿼리 및 출근부 경로 수정은 ADMIN 권한 계정에서만 가능합니다.
+                읽기 전용 모드입니다. 조회 쿼리 및 출근부 경로 수정은 ADMIN 권한에서만 가능합니다.
               </div>
               <div class="form-group">
-                <label>출근부 파일 경로 (SharePoint URL 또는 서버 PC 로컬 경로)</label>
+                <label>출근부 파일 경로 (SharePoint URL 또는 로컬 경로)</label>
                 <input type="text" id="lb-set-roster-src" class="form-control" placeholder="https://teamsite.maerskgroup.com/... 또는 C:\...">
-                <div class="helper-txt">서버 PC의 sql_bridge_config.json에 LABOR_ROSTER_PATH가 지정되어 있으면 로컬 설정이 우선 적용됩니다.</div>
+                <div class="helper-txt">로컬 환경 설정에 경로가 별도 지정된 경우 해당 경로가 우선 적용됩니다.</div>
               </div>
               <div class="form-group">
-                <label>타각 및 WMS 작업 조회 SQL 쿼리 (@EventDate1, @StorerKey 자동 치환)</label>
+                <label>타각 현황 조회 쿼리 (@EventDate1, @StorerKey 자동 치환)</label>
                 <textarea id="lb-set-sql" class="lb-sql-area" spellcheck="false"></textarea>
               </div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -540,7 +540,7 @@
     bindGlobalEvents();
     applyAutoTimer();
     checkBridgeHeartbeat();
-    L.hbTimer = setInterval(checkBridgeHeartbeat, 30000);
+    L.hbTimer = setInterval(checkBridgeHeartbeat, 15000);
     await loadFromSupabase(false);
   };
 
@@ -601,6 +601,13 @@
     e.preventDefault();
     closeFilterPop();
     closeCtxMenu();
+    const ths = document.querySelectorAll('#lb-thead th');
+    if (ths.length === COL_NAMES.length) {
+      ths.forEach((th, idx) => {
+        if (th.offsetWidth >= MIN_COL_WIDTH) L.colWidths[idx] = th.offsetWidth;
+      });
+      applyColWidthsToDom();
+    }
     const handleEl = e.currentTarget;
     if (handleEl) handleEl.classList.add('active');
     L.resizing = {
@@ -626,7 +633,7 @@
     L.colWidths = DEFAULT_COL_WIDTHS.slice();
     applyColWidthsToDom();
     saveColWidths();
-    window.showToast('모든 열 너비가 기본값으로 초기화되었습니다.');
+    window.showToast('컬럼 너비가 초기화되었습니다.');
   }
 
   function onDocKeydown(e) {
@@ -664,15 +671,17 @@
       const rows = await window.sceFetch('bridge_heartbeats?order=last_seen_at.desc&limit=1');
       if (rows && rows.length) {
         const hb = rows[0];
-        const ageMs = Date.now() - new Date(hb.last_seen_at).getTime();
-        L.bridgeOnline = ageMs < 80000;
+        const ageSec = (Date.now() - new Date(hb.last_seen_at).getTime()) / 1000;
+        L.bridgeOnline = ageSec >= -30 && ageSec <= 70;
         L.bridgeHost = hb.host_name || hb.bridge_id || '';
         el.className = 'lb-bridge-pill ' + (L.bridgeOnline ? 'online' : 'offline');
-        el.innerHTML = `<span class="lb-bridge-dot"></span><span>SQL 브릿지 ${L.bridgeOnline ? 'ONLINE' : 'OFFLINE'}${L.bridgeHost ? ' · ' + esc(L.bridgeHost) : ''}</span>`;
+        el.title = L.bridgeOnline ? (L.bridgeHost ? `동기화 (${L.bridgeHost})` : '동기화') : '비동기화';
+        el.innerHTML = `<span class="lb-bridge-dot"></span><span>${L.bridgeOnline ? '동기화' : '비동기화'}</span>`;
       } else {
         L.bridgeOnline = false;
         el.className = 'lb-bridge-pill offline';
-        el.innerHTML = '<span class="lb-bridge-dot"></span><span>SQL 브릿지 미연결</span>';
+        el.title = '비동기화';
+        el.innerHTML = '<span class="lb-bridge-dot"></span><span>비동기화</span>';
       }
     } catch (e) {}
   }
@@ -702,39 +711,47 @@
       method: 'POST',
       headers: { 'Prefer': 'return=representation' },
       body: JSON.stringify({
+        storerkey: L.storerkey,
         job_type: jobType,
         payload,
-        status: 'PENDING'
+        status: 'PENDING',
+        requested_by: getUserLoginId()
       })
     });
-    if (!created || !created.length) throw new Error('브릿지 작업 등록에 실패했습니다.');
+    if (!created || !created.length) throw new Error('조회 요청 등록에 실패했습니다.');
     const jobId = created[0].id;
     const startAt = Date.now();
     const timeoutMs = 170000;
+    let lastStatus = 'PENDING';
 
     while (Date.now() - startAt < timeoutMs) {
       if (!L.mounted) return null;
       const elapsed = Math.floor((Date.now() - startAt) / 1000);
-      setProgress(`${label} 진행 중... (Job #${jobId} · ${elapsed}초 경과)`);
-      await new Promise((r) => setTimeout(r, 1500));
+      setProgress(`${label} ${lastStatus === 'RUNNING' ? '조회 중' : '대기 중'} (${elapsed}초)`);
+      await new Promise((r) => setTimeout(r, 1200));
       const rows = await window.sceFetch(`bridge_jobs?id=eq.${jobId}&limit=1`);
       if (!rows || !rows.length) continue;
       const j = rows[0];
+      lastStatus = j.status;
       if (j.status === 'DONE') return j.result;
-      if (j.status === 'ERROR') throw new Error(j.error_message || '브릿지 실행 오류');
+      if (j.status === 'ERROR') throw new Error(j.error_message || '조회 처리 오류');
     }
-    throw new Error('서버 PC 브릿지 응답 시간이 초과되었습니다. sql_bridge.js 실행 상태를 확인해 주세요.');
+    throw new Error('응답 시간이 초과되었습니다. 동기화 상태를 확인해 주세요.');
   }
 
   async function syncRosterRemote() {
     if (L.busy) return;
+    await checkBridgeHeartbeat();
+    if (!L.bridgeOnline) {
+      if (!confirm('현재 비동기화 상태입니다. 그래도 조회를 요청하시겠습니까?')) return;
+    }
     setButtonsDisabled(true);
-    setProgress('서버 PC에 출근부 갱신 요청 전송 중...');
+    setProgress('출근부 조회 요청 중...');
     try {
       const res = await enqueueAndWaitBridgeJob(
         'LABOR_ROSTER_SYNC',
         { storerkey: L.storerkey, work_date: L.workDate },
-        '출근부 4개 시트 파싱'
+        '출근부'
       );
       if (!L.mounted) return;
       await loadFromSupabase(false);
@@ -764,11 +781,17 @@
         }
       }
 
-      setProgress('사내 MS SQL 타각 현황 조회 요청 중... (5~30초 소요)');
+      if (!isAuto) {
+        await checkBridgeHeartbeat();
+        if (!L.bridgeOnline) {
+          if (!confirm('현재 비동기화 상태입니다. 그래도 조회를 요청하시겠습니까?')) return;
+        }
+      }
+      setProgress('타각 현황 조회 요청 중...');
       const res = await enqueueAndWaitBridgeJob(
         'LABOR_STAMP_QUERY',
         { storerkey: L.storerkey, work_date: L.workDate },
-        '사내 MS SQL 타각 현황 조회'
+        '타각 현황'
       );
       if (!L.mounted) return;
       await loadFromSupabase(false);
@@ -804,7 +827,7 @@
 
       L.meta = (metas && metas.length) ? metas[0] : null;
       rebuildAndRender();
-      if (showNotify) window.showToast('공유 저장된 최신 현황을 불러왔습니다.');
+      if (showNotify) window.showToast('최신 현황을 불러왔습니다.');
     } catch (err) {
       window.showToast('데이터 로드 오류: ' + err.message, 'err');
     }
@@ -1028,10 +1051,14 @@
       bindTableRowEvents(tbody);
     }
 
-    // 필터 초기화 버튼 배지
+    // 필터/정렬 초기화 버튼 배지 (oso.js 통일)
     const fCnt = Object.keys(L.colFilters).length;
     const clearBtn = document.getElementById('lb-btn-clear');
-    if (clearBtn) clearBtn.textContent = fCnt > 0 ? `필터 초기화 (${fCnt})` : '필터 초기화';
+    if (clearBtn) {
+      if (fCnt > 0) clearBtn.textContent = `필터 초기화 (${fCnt})`;
+      else if (L.sortCol >= 1) clearBtn.textContent = '정렬 초기화';
+      else clearBtn.textContent = '필터 초기화';
+    }
 
     // 요약 바 업데이트
     const isDBLoaded = !!(L.meta && L.meta.stamp_synced_at) || L.stampMap.size > 0;
@@ -1439,7 +1466,7 @@
     }
 
     setButtonsDisabled(true);
-    setProgress(`로컬 엑셀(${file.name}) 파싱 중...`);
+    setProgress(`엑셀 파일(${file.name}) 읽는 중...`);
     try {
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: 'array' });
@@ -1542,7 +1569,7 @@
         }
       }
 
-      setProgress(`Supabase에 출근부 ${roster.length}명 업로드 중...`);
+      setProgress(`출근부 ${roster.length}명 저장 중...`);
       await window.sceFetch(
         `labor_rosters?storerkey=eq.${encodeURIComponent(L.storerkey)}&work_date=eq.${encodeURIComponent(targetYMD)}`,
         { method: 'DELETE' }
@@ -1568,13 +1595,13 @@
           p_storerkey: L.storerkey,
           p_work_date: targetYMD,
           p_kind: 'ROSTER',
-          p_source: '수동 업로드',
+          p_source: '엑셀 업로드',
           p_count: insertRows.length
         })
       });
 
       await loadFromSupabase(false);
-      window.showToast(`출근부 수동 업로드 완료 (${insertRows.length}명)`);
+      window.showToast(`출근부 업로드 완료 (${insertRows.length}명)`);
     } catch (err) {
       window.showToast('엑셀 업로드 오류: ' + err.message, 'err');
     } finally {
@@ -1604,7 +1631,7 @@
       document.getElementById('lb-set-roster-src').value = L.sqlConfig ? (L.sqlConfig.roster_source || '') : '';
       document.getElementById('lb-set-sql').value = L.sqlConfig ? (L.sqlConfig.sql_text || '') : '';
     } catch (err) {
-      window.showToast('SQL 설정 조회 실패: ' + err.message, 'err');
+      window.showToast('조회 설정 로드 실패: ' + err.message, 'err');
     }
 
     window.openModal('modal-labor-settings');
@@ -1695,11 +1722,11 @@
       }, L.autoMin * 60000);
       if (badge) {
         badge.className = 'lb-auto-pill on';
-        badge.textContent = `자동갱신: ON (${L.autoMin}분)`;
+        badge.textContent = `자동 갱신: ON (${L.autoMin}분)`;
       }
     } else if (badge) {
       badge.className = 'lb-auto-pill';
-      badge.textContent = '자동갱신: OFF';
+      badge.textContent = '자동 갱신: OFF';
     }
   }
 
@@ -1716,7 +1743,7 @@
     const roster_source = (document.getElementById('lb-set-roster-src').value || '').trim();
     const sql_text = (document.getElementById('lb-set-sql').value || '').trim();
     if (!sql_text) {
-      window.showToast('SQL 쿼리 내용을 입력해 주세요.', 'err');
+      window.showToast('조회 쿼리 내용을 입력해 주세요.', 'err');
       return;
     }
     try {
@@ -1747,9 +1774,9 @@
         L.sqlConfig.sql_text = sql_text;
         L.sqlConfig.roster_source = roster_source;
       }
-      window.showToast('SQL 쿼리 및 출근부 경로가 저장되었습니다. 다음 [현황 갱신]부터 즉시 반영됩니다.');
+      window.showToast('조회 쿼리 및 출근부 경로가 저장되었습니다. 다음 [현황 갱신]부터 반영됩니다.');
     } catch (err) {
-      window.showToast('SQL 저장 실패: ' + err.message, 'err');
+      window.showToast('설정 저장 실패: ' + err.message, 'err');
     }
   }
 
@@ -1758,7 +1785,7 @@
       window.showToast('복구할 기본 쿼리가 없습니다.', 'err');
       return;
     }
-    if (!confirm('저장된 기본 쿼리(rdtWATLog + 분·초 집계)로 덮어쓰시겠습니까?')) return;
+    if (!confirm('기본 조회 쿼리로 복구하시겠습니까?')) return;
     document.getElementById('lb-set-sql').value = L.sqlConfig.default_sql_text;
     await saveSqlConfig();
   }
