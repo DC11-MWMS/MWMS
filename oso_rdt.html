@@ -365,13 +365,13 @@
         <summary>입력 지연 설정 (ms) — 브라우저 저장</summary>
         <div class="tune-body">
           <div class="tune-grid">
-            <div class="tune-item"><span>skuKeyGap</span><input type="number" id="t-skuKeyGap" value="15"></div>
-            <div class="tune-item"><span>skuToQtyWait</span><input type="number" id="t-skuToQtyWait" value="120"></div>
-            <div class="tune-item"><span>qtyKeyGap</span><input type="number" id="t-qtyKeyGap" value="15"></div>
-            <div class="tune-item"><span>qtyAfterWait</span><input type="number" id="t-qtyAfterWait" value="150"></div>
+            <div class="tune-item"><span>skuKeyGap</span><input type="number" id="t-skuKeyGap" value="20"></div>
+            <div class="tune-item"><span>skuToQtyWait</span><input type="number" id="t-skuToQtyWait" value="150"></div>
+            <div class="tune-item"><span>qtyKeyGap</span><input type="number" id="t-qtyKeyGap" value="20"></div>
+            <div class="tune-item"><span>qtyAfterWait</span><input type="number" id="t-qtyAfterWait" value="200"></div>
             <div class="tune-item"><span>menuKeyGap</span><input type="number" id="t-menuKeyGap" value="25"></div>
-            <div class="tune-item"><span>menuEnterWait</span><input type="number" id="t-menuEnterWait" value="180"></div>
-            <div class="tune-item"><span>loopWait</span><input type="number" id="t-loopWait" value="220"></div>
+            <div class="tune-item"><span>menuEnterWait</span><input type="number" id="t-menuEnterWait" value="240"></div>
+            <div class="tune-item"><span>loopWait</span><input type="number" id="t-loopWait" value="250"></div>
             <div class="tune-item"><button class="btn btn-navy btn-sm" style="width:100%;" onclick="saveTuneSettings()">저장</button></div>
           </div>
         </div>
@@ -447,7 +447,14 @@
   </div>
 
   <script>
-    const WS_BASE = 'ws://127.0.0.1:8765';
+    const DEFAULT_SUPABASE_URL = 'https://wbfcyjnibglmmotuwnso.supabase.co';
+    const DEFAULT_SUPABASE_KEY = 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR';
+    const RT_CTRL_TOPIC = 'realtime:dc11-rdt-ctrl';
+    const RT_SESS_PREFIX = 'realtime:dc11-rdt-';
+    const RT_HEARTBEAT_MS = 25000;
+    const RT_KEEPALIVE_MS = 30000;
+    const RT_CONNECT_TIMEOUT_MS = 12000;
+
     const CONN_STORAGE_KEY = 'DC11_OSO_RDT_CONN_V1';
     const TUNE_STORAGE_KEY = 'DC11_OSO_RDT_TUNE_V1';
     const TOTE_REGEX = /^[A-Z0-9_-]{2,30}$/;
@@ -456,7 +463,16 @@
     const WAVEKEY = (params.get('wavekey') || '').trim();
     const IS_ARCHIVED = params.get('archived') === 'true';
 
-    let term = null, ws = null, wsConnected = false;
+    let term = null;
+    let rtWs = null;
+    let wsConnected = false;
+    let rtSid = '';
+    let rtSessTopic = '';
+    let rtRefSeq = 1;
+    let rtConnGen = 0;
+    let rtHeartbeatTimer = null;
+    let rtKeepaliveTimer = null;
+    let rtConnectTimer = null;
     let workerName = 'UNKNOWN';
     let allWaveRows = [];
     let flagshipSet = new Set();
@@ -482,10 +498,10 @@
     let loopTimer = null;
 
     let tune = {
-      skuKeyGap: 15, skuToQtyWait: 120,
-      qtyKeyGap: 15, qtyAfterWait: 150,
-      menuKeyGap: 25, menuEnterWait: 180,
-      loopWait: 220
+      skuKeyGap: 20, skuToQtyWait: 150,
+      qtyKeyGap: 20, qtyAfterWait: 200,
+      menuKeyGap: 25, menuEnterWait: 240,
+      loopWait: 250
     };
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -631,7 +647,7 @@
       });
       term.open(document.getElementById('terminal-mount'));
       term.onData((data) => {
-        if (ws && ws.readyState === WebSocket.OPEN) ws.send(data);
+        sendRaw(data);
       });
     }
 
@@ -648,9 +664,100 @@
       el.innerHTML = `<span class="pill-dot"></span><span>${text}</span>`;
     }
 
+    // ================= Supabase Realtime 중앙 중계 클라이언트 =================
+    function resolveSupabaseConn() {
+      const url = (window.SUPABASE_URL || window.SCE_SUPABASE_URL || DEFAULT_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+      const key = (window.SUPABASE_ANON_KEY || window.SUPABASE_KEY || window.SCE_SUPABASE_KEY || DEFAULT_SUPABASE_KEY || '').trim();
+      return { url, key };
+    }
+
+    function nextRtRef() {
+      return String(rtRefSeq++);
+    }
+
+    function generateSessionId() {
+      const t = Date.now().toString(36);
+      const r = Math.random().toString(36).slice(2, 10);
+      return `s${t}_${r}`;
+    }
+
+    function stringToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function base64ToUint8Array(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function rtSend(obj) {
+      if (!rtWs || rtWs.readyState !== WebSocket.OPEN) return false;
+      try {
+        rtWs.send(JSON.stringify(obj));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function rtBroadcast(topic, event, payload) {
+      return rtSend({
+        topic,
+        event: 'broadcast',
+        payload: { type: 'broadcast', event, payload },
+        ref: nextRtRef()
+      });
+    }
+
+    function rtJoin(topic) {
+      const ref = nextRtRef();
+      rtSend({
+        topic,
+        event: 'phx_join',
+        payload: {
+          config: {
+            broadcast: { self: false, ack: false },
+            presence: { key: '' }
+          }
+        },
+        ref
+      });
+      return ref;
+    }
+
+    function clearRtTimers() {
+      if (rtHeartbeatTimer) { clearInterval(rtHeartbeatTimer); rtHeartbeatTimer = null; }
+      if (rtKeepaliveTimer) { clearInterval(rtKeepaliveTimer); rtKeepaliveTimer = null; }
+      if (rtConnectTimer) { clearTimeout(rtConnectTimer); rtConnectTimer = null; }
+    }
+
+    function disconnectRdt(sendCloseNotice) {
+      rtConnGen++;
+      clearRtTimers();
+      if (sendCloseNotice && rtWs && rtWs.readyState === WebSocket.OPEN && rtSessTopic) {
+        try {
+          rtBroadcast(rtSessTopic, 'close', { sid: rtSid });
+          rtSend({ topic: rtSessTopic, event: 'phx_leave', payload: {}, ref: nextRtRef() });
+        } catch (e) {}
+      }
+      if (rtWs) {
+        const oldWs = rtWs;
+        rtWs = null;
+        try { oldWs.close(); } catch (e) {}
+      }
+      wsConnected = false;
+      rtSid = '';
+      rtSessTopic = '';
+    }
+
     function connectRdt() {
       const host = (document.getElementById('inp-rdt-host').value || '').trim();
-      const port = (document.getElementById('inp-rdt-port').value || '').trim();
+      const port = parseInt((document.getElementById('inp-rdt-port').value || '').trim(), 10);
       if (!host || !port) {
         setRdtPill('off', '설정 필요');
         document.getElementById('term-cfg-drawer').classList.add('show');
@@ -658,47 +765,159 @@
         return;
       }
 
-      if (ws) { try { ws.close(); } catch (e) {} }
+      disconnectRdt(true);
+      const myGen = ++rtConnGen;
+
       term.clear();
       setRdtPill('wait', '연결 중');
-      const url = `${WS_BASE}/?host=${encodeURIComponent(host)}&port=${encodeURIComponent(port)}`;
-      log(`RDT 연결 요청 (${host}:${port})`, 'log-info');
 
-      ws = new WebSocket(url);
-      ws.onopen = () => {
-        wsConnected = true;
-        setRdtPill('on', '연결됨');
-        log('RDT 연결 완료 — WAVEKEY 입력 화면으로 이동하세요.', 'log-ok');
-        term.focus();
+      const { url, key } = resolveSupabaseConn();
+      const wsUrl = url.replace(/^https?:\/\//, 'wss://') +
+        `/realtime/v1/websocket?apikey=${encodeURIComponent(key)}&vsn=1.0.0`;
+
+      rtSid = generateSessionId();
+      rtSessTopic = RT_SESS_PREFIX + rtSid;
+      log(`중앙 중계 연결 요청 (${host}:${port})`, 'log-info');
+
+      let ctrlJoinRef = null;
+      let sessJoinRef = null;
+      let ctrlJoined = false;
+      let sessJoined = false;
+      let openSent = false;
+
+      const sock = new WebSocket(wsUrl);
+      rtWs = sock;
+
+      rtConnectTimer = setTimeout(() => {
+        if (myGen !== rtConnGen || wsConnected) return;
+        setRdtPill('off', '중계 미응답');
+        log('중앙 중계 서버 응답 없음 — 서버 PC의 rdt_relay.js 실행 상태를 확인하세요.', 'log-err');
+      }, RT_CONNECT_TIMEOUT_MS);
+
+      sock.onopen = () => {
+        if (myGen !== rtConnGen) return;
+        ctrlJoinRef = rtJoin(RT_CTRL_TOPIC);
+        sessJoinRef = rtJoin(rtSessTopic);
+
+        rtHeartbeatTimer = setInterval(() => {
+          if (myGen !== rtConnGen) return;
+          rtSend({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: nextRtRef() });
+        }, RT_HEARTBEAT_MS);
       };
-      ws.onmessage = (ev) => {
-        if (typeof ev.data === 'string') term.write(ev.data);
-        else if (ev.data instanceof Blob) ev.data.text().then((t) => term.write(t));
+
+      sock.onmessage = (ev) => {
+        if (myGen !== rtConnGen) return;
+        if (typeof ev.data !== 'string') return;
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch (e) { return; }
+
+        if (msg.event === 'phx_reply') {
+          const ok = msg.payload && msg.payload.status === 'ok';
+          if (msg.ref === ctrlJoinRef) {
+            if (!ok) {
+              clearRtTimers();
+              setRdtPill('off', '채널 오류');
+              log('제어 채널 입장 실패', 'log-err');
+              return;
+            }
+            ctrlJoined = true;
+          } else if (msg.ref === sessJoinRef) {
+            if (!ok) {
+              clearRtTimers();
+              setRdtPill('off', '채널 오류');
+              log('세션 채널 입장 실패', 'log-err');
+              return;
+            }
+            sessJoined = true;
+          }
+
+          if (ctrlJoined && sessJoined && !openSent) {
+            openSent = true;
+            rtBroadcast(RT_CTRL_TOPIC, 'open', {
+              sid: rtSid,
+              host,
+              port,
+              worker: workerName
+            });
+          }
+          return;
+        }
+
+        if (msg.event === 'broadcast' && msg.topic === rtSessTopic && msg.payload) {
+          const evName = msg.payload.event;
+          const body = msg.payload.payload || {};
+
+          if (evName === 'out' && typeof body.b64 === 'string') {
+            try {
+              term.write(base64ToUint8Array(body.b64));
+            } catch (e) {}
+          } else if (evName === 'status') {
+            if (body.state === 'connected') {
+              if (rtConnectTimer) { clearTimeout(rtConnectTimer); rtConnectTimer = null; }
+              wsConnected = true;
+              setRdtPill('on', '연결됨');
+              log('RDT 연결 완료 (중앙 서버 중계) — WAVEKEY 입력 화면으로 이동하세요.', 'log-ok');
+              term.focus();
+
+              if (rtKeepaliveTimer) clearInterval(rtKeepaliveTimer);
+              rtKeepaliveTimer = setInterval(() => {
+                if (myGen !== rtConnGen || !wsConnected) return;
+                rtBroadcast(rtSessTopic, 'ka', { sid: rtSid });
+              }, RT_KEEPALIVE_MS);
+            } else if (body.state === 'error') {
+              if (rtConnectTimer) { clearTimeout(rtConnectTimer); rtConnectTimer = null; }
+              wsConnected = false;
+              setRdtPill('off', '연결 오류');
+              log(`RDT 연결 오류: ${body.reason || '알 수 없는 오류'}`, 'log-err');
+            } else if (body.state === 'closed') {
+              if (rtConnectTimer) { clearTimeout(rtConnectTimer); rtConnectTimer = null; }
+              wsConnected = false;
+              if (running) stopAutoPilot();
+              setRdtPill('off', '연결 끊김');
+              log(`RDT 세션 종료 (${body.reason || 'closed'})`, 'log-warn');
+            }
+          }
+        }
       };
-      ws.onclose = () => {
+
+      sock.onerror = () => {
+        if (myGen !== rtConnGen) return;
         wsConnected = false;
+        setRdtPill('off', '연결 오류');
+        log('Supabase Realtime 연결 오류 발생', 'log-err');
+      };
+
+      sock.onclose = () => {
+        if (myGen !== rtConnGen) return;
+        clearRtTimers();
+        const wasConnected = wsConnected;
+        wsConnected = false;
+        if (running) stopAutoPilot();
         setRdtPill('off', '연결 끊김');
-        log('RDT 연결 종료 (로컬 브릿지 상태 확인)', 'log-warn');
-      };
-      ws.onerror = () => {
-        wsConnected = false;
-        setRdtPill('off', '브릿지 미실행');
+        if (wasConnected) {
+          log('Realtime 연결이 종료되었습니다. [재연결]을 클릭하세요.', 'log-warn');
+        }
       };
     }
 
     function sendRaw(str) {
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(str);
+      if (!wsConnected || !rtWs || rtWs.readyState !== WebSocket.OPEN || !rtSessTopic) return;
+      rtBroadcast(rtSessTopic, 'in', { b64: stringToBase64(str) });
     }
 
     async function sendCharsWithEnter(text, keyGap, afterWait) {
       const s = String(text || '');
-      for (let i = 0; i < s.length; i++) {
-        sendRaw(s[i]);
-        if (keyGap > 0) await sleep(keyGap);
+      if (s.length > 0) {
+        sendRaw(s);
+        await sleep(Math.max(20, keyGap || 20));
       }
       sendRaw('\r');
       if (afterWait > 0) await sleep(afterWait);
     }
+
+    window.addEventListener('beforeunload', () => {
+      disconnectRdt(true);
+    });
 
     async function sendEscTwice() {
       sendRaw('\x1b');
