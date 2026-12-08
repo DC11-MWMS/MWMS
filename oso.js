@@ -49,6 +49,14 @@
     detailStatusFilter: 'ALL',
     detailPage: 1,
     detailPageSize: 200,
+    detailColFilters: {},  // { colKey: Set<string> }
+    detailSortCol: '',     // '' | colKey
+    detailSortDir: '',     // '' | 'asc' | 'desc'
+    activeFilterCol: '',
+    filterItems: [],
+    detailColWidths: {},   // { colKey: number(px) }
+    colResize: null,
+    lastResizeAt: 0,
 
     // Master caches
     flagships: [],
@@ -150,6 +158,47 @@
     'sorted_qty', 'sort_status', 'sort_worker',
     'pc_pick_status', 'pc_pick_worker', 'descr'
   ];
+  const COL_WIDTH_STORAGE_KEY = 'DC11_OSO_DETAIL_COL_WIDTHS_V1';
+  const DETAIL_COL_DEFAULT_WIDTHS = {
+    sheet_name: 108, sort_seq: 76, wavekey: 115, loadkey: 110, brand: 82,
+    mark_for_key: 96, region: 78, concept: 96, order_date: 104,
+    loc: 112, zone: 88, pickzone: 92, logic_loc: 112, sku: 152,
+    manufacturersku: 138, lot: 108, it69: 180, lottable12: 126, db_status: 76,
+    descr: 220, qty: 72,
+    pick_status: 92, picked_qty: 82, short_qty: 82, pick_worker: 108, picked_at: 134,
+    sorted_qty: 82, sort_status: 88, sort_worker: 108, sorted_at: 134,
+    pc_pick_status: 88, pc_pick_worker: 108, pc_picked_at: 134
+  };
+
+  function loadDetailColWidths() {
+    try {
+      const raw = localStorage.getItem(COL_WIDTH_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const clean = {};
+        Object.keys(parsed).forEach((k) => {
+          const n = parseInt(parsed[k], 10);
+          if (DETAIL_COL_MAP[k] && n >= 48 && n <= 650) clean[k] = n;
+        });
+        oso.detailColWidths = clean;
+      }
+    } catch (e) {}
+  }
+
+  function saveDetailColWidths() {
+    try {
+      localStorage.setItem(COL_WIDTH_STORAGE_KEY, JSON.stringify(oso.detailColWidths || {}));
+    } catch (e) {}
+  }
+
+  function getDetailColWidth(key) {
+    const saved = oso.detailColWidths && oso.detailColWidths[key];
+    if (saved && saved >= 48) return saved;
+    return DETAIL_COL_DEFAULT_WIDTHS[key] || 100;
+  }
+
+  loadDetailColWidths();
 
   const esc = (s) => (window.escHtml ? window.escHtml(s) : String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'));
   const toast = (msg, type) => window.showToast ? window.showToast(msg, type) : alert(msg);
@@ -338,6 +387,90 @@
         display: inline-block; padding: 2px 8px; border-radius: 99px;
         background: #DBEAFE; color: #1D4ED8; font-weight: 800; font-size: 12px;
       }
+
+      /* Detail Column Header Sort, Filter & Width Resize */
+      #oso-detail-table {
+        table-layout: fixed;
+        border-collapse: collapse;
+        min-width: 100%;
+      }
+      #oso-detail-table th,
+      #oso-detail-table td {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        box-sizing: border-box;
+      }
+      #oso-detail-table .oso-in-sel,
+      #oso-detail-table .oso-in-num,
+      #oso-detail-table .oso-in-txt {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+      }
+      #oso-detail-thead th {
+        position: relative;
+        border-right: 1px solid var(--border-light);
+      }
+      #oso-detail-thead th.oso-col-filterable {
+        cursor: pointer; user-select: none;
+      }
+      #oso-detail-thead th.oso-col-filterable:hover {
+        background: #E7F1F8; color: var(--ms-navy);
+      }
+      #oso-detail-thead th.oso-col-filterable.filtered {
+        background: #E0F2FE; color: var(--ms-navy);
+      }
+      .oso-th-inner {
+        display: flex; align-items: center; justify-content: space-between; gap: 5px;
+        padding-right: 4px; overflow: hidden;
+      }
+      .oso-th-label {
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .oso-th-icons {
+        font-size: 10px; opacity: 0.78; white-space: nowrap; flex-shrink: 0;
+      }
+      .oso-col-resizer {
+        position: absolute; top: 0; right: -3px; width: 7px; height: 100%;
+        cursor: col-resize; z-index: 8; user-select: none;
+      }
+      .oso-col-resizer:hover::after,
+      .oso-col-resizer.resizing::after {
+        content: ''; position: absolute; top: 0; bottom: 0; left: 3px;
+        width: 2px; background: var(--ms-topbar);
+      }
+      .oso-filter-pop {
+        display: none; position: fixed; z-index: 600; width: 270px;
+        background: #fff; border: 1px solid var(--border); border-top: 2px solid var(--ms-navy);
+        border-radius: 5px; box-shadow: 0 12px 30px rgba(0,24,42,0.22); padding: 10px;
+      }
+      .oso-filter-pop.open { display: block; }
+      .oso-fp-sort { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+      .oso-fp-search {
+        width: 100%; height: 30px; padding: 0 9px; border: 1px solid var(--border);
+        border-radius: 4px; font-size: 12px; margin-bottom: 7px;
+      }
+      .oso-fp-ctrl {
+        display: flex; align-items: center; justify-content: space-between;
+        margin-bottom: 6px; font-size: 12px;
+      }
+      .oso-fp-list {
+        max-height: 210px; overflow-y: auto; border: 1px solid var(--border-light);
+        border-radius: 4px; padding: 4px; margin-bottom: 8px; background: #FAFBFD;
+      }
+      .oso-fp-item {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        padding: 4px 6px; border-radius: 3px; cursor: pointer; font-size: 12px;
+      }
+      .oso-fp-item:hover { background: #EDF6FB; }
+      .oso-fp-item label {
+        display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1; overflow: hidden;
+      }
+      .oso-fp-item span.val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .oso-fp-item span.cnt { color: var(--text-muted); font-size: 11px; flex-shrink: 0; }
+      .oso-fp-ft { display: flex; justify-content: flex-end; gap: 6px; }
     `;
     document.head.appendChild(style);
   }
@@ -475,6 +608,7 @@
   function cleanupOsoTimers() {
     if (oso.heartbeatTimer) { clearInterval(oso.heartbeatTimer); oso.heartbeatTimer = null; }
     if (oso.activeJobTimer) { clearInterval(oso.activeJobTimer); oso.activeJobTimer = null; }
+    osoCloseFilterPop();
   }
   window.cleanupOsoTimers = cleanupOsoTimers;
 
@@ -799,6 +933,11 @@
     oso.detailSearch = '';
     oso.detailStatusFilter = 'ALL';
     oso.detailPage = 1;
+    oso.detailColFilters = {};
+    oso.detailSortCol = '';
+    oso.detailSortDir = '';
+    oso.activeFilterCol = '';
+    oso.filterItems = [];
     oso.detailRows = [];
     oso.editMode = false;
     oso.dirtyMap = {};
@@ -809,6 +948,7 @@
   };
 
   window.osoBackToMaster = async function() {
+    osoCloseFilterPop();
     oso.view = 'MASTER';
     oso.selectedWave = null;
     renderMasterShell();
@@ -883,18 +1023,38 @@
       <div class="table-card">
         <div class="table-toolbar">
           <span id="oso-detail-count">데이터 불러오는 중...</span>
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button id="oso-btn-clear-filter" class="btn btn-outline btn-sm" onclick="osoClearDetailFilters()">필터 초기화</button>
             <button class="btn btn-outline btn-sm" onclick="osoOpenColumnConfig()">컬럼 설정</button>
             <div id="oso-detail-pager" class="oso-pager"></div>
           </div>
         </div>
         <div class="table-scroll">
-          <table>
+          <table id="oso-detail-table">
+            <colgroup id="oso-detail-colgroup"></colgroup>
             <thead id="oso-detail-thead"></thead>
             <tbody id="oso-detail-tbody">
               <tr><td colspan="14" class="empty-row">상세 데이터를 불러오는 중입니다...</td></tr>
             </tbody>
           </table>
+        </div>
+      </div>
+      <div id="oso-filter-pop" class="oso-filter-pop">
+        <div class="oso-fp-sort">
+          <button class="btn btn-outline btn-sm" onclick="osoApplyDetailSort('asc')">↑ 오름차순</button>
+          <button class="btn btn-outline btn-sm" onclick="osoApplyDetailSort('desc')">↓ 내림차순</button>
+        </div>
+        <input type="text" id="oso-fp-search" class="oso-fp-search" placeholder="항목 검색..." oninput="osoRenderFilterList(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();osoConfirmDetailFilter();}">
+        <div class="oso-fp-ctrl">
+          <label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;">
+            <input type="checkbox" id="oso-fp-all" onchange="osoToggleFilterAll(this.checked)"> (전체 선택)
+          </label>
+          <button class="btn btn-outline btn-sm" onclick="osoClearCurrentColFilter()">이 열 해제</button>
+        </div>
+        <div id="oso-fp-list" class="oso-fp-list"></div>
+        <div class="oso-fp-ft">
+          <button class="btn btn-outline btn-sm" onclick="osoCloseFilterPop()">취소</button>
+          <button class="btn btn-primary btn-sm" onclick="osoConfirmDetailFilter()">적용</button>
         </div>
       </div>
       </div>
@@ -985,6 +1145,7 @@
   }
 
   window.osoSelectDetailTab = function(tab) {
+    osoCloseFilterPop();
     oso.detailSheetTab = tab;
     oso.detailPage = 1;
     renderDetailTabs();
@@ -1013,25 +1174,88 @@
     renderDetailTable();
   };
 
+  const NUMERIC_DETAIL_COLS = new Set(['qty', 'picked_qty', 'short_qty', 'sorted_qty']);
+
+  function normDetailFilterVal(v) {
+    const s = String(v == null ? '' : v).trim();
+    return s === '' ? '(빈 셀)' : s;
+  }
+
+  function getDetailColVal(r, key) {
+    const row = getEffectiveRow(r);
+    const pst = String(row.pick_status || '').toUpperCase();
+    const sst = String(row.sort_status || '').toUpperCase();
+    const pcst = String(row.pc_pick_status || '').toUpperCase();
+
+    if (key === 'region') return getRegion(row.mark_for_key);
+    if (key === 'zone') return getDisplayZone(row.loc, row.pickzone);
+    if (key === 'qty') return String(Number(row.qty) || 0);
+    if (key === 'picked_qty') return String(pst === 'Y' ? (Number(row.picked_qty) || Number(row.qty) || 0) : (Number(row.picked_qty) || 0));
+    if (key === 'short_qty') return String(Number(row.short_qty) || 0);
+    if (key === 'sorted_qty') return String(Number(row.sorted_qty) || 0);
+    if (key === 'pick_status') return pst === 'Y' ? 'Y(완료)' : (pst === 'S' ? 'S(결품)' : '대기');
+    if (key === 'sort_status') return sst === 'Y' ? 'Y(완료)' : '대기';
+    if (key === 'pc_pick_status') return pcst === 'Y' ? 'Y(완료)' : '미완료';
+    if (key === 'picked_at' || key === 'sorted_at' || key === 'pc_picked_at') {
+      return row[key] ? formatDT(row[key]) : '';
+    }
+    return String(row[key] == null ? '' : row[key]).trim();
+  }
+
+  function matchesBaseDetailFilters(r) {
+    const row = getEffectiveRow(r);
+    if (oso.detailSheetTab !== 'ALL' && row.sheet_name !== oso.detailSheetTab) return false;
+    const st = String(row.pick_status || '').toUpperCase();
+    const sSt = String(row.sort_status || '').toUpperCase();
+    const pcSt = String(row.pc_pick_status || '').toUpperCase();
+
+    if (oso.detailStatusFilter === 'PICK_WAIT' && (st === 'Y' || st === 'S')) return false;
+    if (oso.detailStatusFilter === 'PICK_DONE' && st !== 'Y') return false;
+    if (oso.detailStatusFilter === 'PICK_SHORT' && st !== 'S') return false;
+    if (oso.detailStatusFilter === 'SORT_WAIT' && sSt === 'Y') return false;
+    if (oso.detailStatusFilter === 'PC_WAIT' && pcSt === 'Y') return false;
+
+    if (oso.detailSearch) {
+      const hay = `${row.mark_for_key} ${row.concept} ${row.loc} ${row.pickzone} ${row.sku} ${row.descr} ${row.pick_worker} ${row.sort_worker} ${row.pc_pick_worker} ${row.sort_seq}`.toLowerCase();
+      if (!hay.includes(oso.detailSearch)) return false;
+    }
+    return true;
+  }
+
+  function matchesDetailColFilters(r, skipCol) {
+    const keys = Object.keys(oso.detailColFilters);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k === skipCol) continue;
+      const allowed = oso.detailColFilters[k];
+      if (allowed && !allowed.has(normDetailFilterVal(getDetailColVal(r, k)))) return false;
+    }
+    return true;
+  }
+
+  function compareDetailValues(a, b, key) {
+    if (key === 'sort_seq') return compareSortSeq(a, b);
+    if (NUMERIC_DETAIL_COLS.has(key)) {
+      return (Number(a) || 0) - (Number(b) || 0);
+    }
+    return String(a || '').localeCompare(String(b || ''), 'ko', { numeric: true, sensitivity: 'base' });
+  }
+
   function getFilteredDetailRows() {
-    return oso.detailRows.filter((r) => {
-      if (oso.detailSheetTab !== 'ALL' && r.sheet_name !== oso.detailSheetTab) return false;
-      const st = String(r.pick_status || '').toUpperCase();
-      const sSt = String(r.sort_status || '').toUpperCase();
-      const pcSt = String(r.pc_pick_status || '').toUpperCase();
-
-      if (oso.detailStatusFilter === 'PICK_WAIT' && (st === 'Y' || st === 'S')) return false;
-      if (oso.detailStatusFilter === 'PICK_DONE' && st !== 'Y') return false;
-      if (oso.detailStatusFilter === 'PICK_SHORT' && st !== 'S') return false;
-      if (oso.detailStatusFilter === 'SORT_WAIT' && sSt === 'Y') return false;
-      if (oso.detailStatusFilter === 'PC_WAIT' && pcSt === 'Y') return false;
-
-      if (oso.detailSearch) {
-        const hay = `${r.mark_for_key} ${r.concept} ${r.loc} ${r.pickzone} ${r.sku} ${r.descr} ${r.pick_worker} ${r.sort_worker} ${r.sort_seq}`.toLowerCase();
-        if (!hay.includes(oso.detailSearch)) return false;
-      }
-      return true;
-    });
+    let rows = oso.detailRows.filter((r) => matchesBaseDetailFilters(r) && matchesDetailColFilters(r, null));
+    if (oso.detailSortCol && DETAIL_COL_MAP[oso.detailSortCol]) {
+      const col = oso.detailSortCol;
+      const dir = oso.detailSortDir === 'desc' ? -1 : 1;
+      rows = rows.slice().sort((a, b) => {
+        const va = getDetailColVal(a, col);
+        const vb = getDetailColVal(b, col);
+        if (va === '' && vb === '') return 0;
+        if (va === '') return 1;
+        if (vb === '') return -1;
+        return compareDetailValues(va, vb, col) * dir;
+      });
+    }
+    return rows;
   }
 
   function getEffectiveRow(r) {
@@ -1091,7 +1315,7 @@
     if (key === 'lottable12') return `<span style="font-family:Consolas,monospace;">${esc(row.lottable12 || '-')}</span>`;
     if (key === 'db_status') return esc(row.db_status || '-');
     if (key === 'qty') return `<strong>${Number(row.qty) || 0}</strong>`;
-    if (key === 'descr') return `<span style="display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(row.descr)}">${esc(row.descr)}</span>`;
+    if (key === 'descr') return `<span title="${esc(row.descr)}">${esc(row.descr)}</span>`;
     if (key === 'picked_at') return `<span style="font-size:11px;color:var(--text-sub);white-space:nowrap;">${esc(formatDT(row.picked_at))}</span>`;
     if (key === 'sorted_at') return `<span style="font-size:11px;color:var(--text-sub);white-space:nowrap;">${esc(formatDT(row.sorted_at))}</span>`;
     if (key === 'pc_picked_at') return `<span style="font-size:11px;color:var(--text-sub);white-space:nowrap;">${esc(formatDT(row.pc_picked_at))}</span>`;
@@ -1182,13 +1406,48 @@
     }
 
     const cols = oso.detailColumns.filter((k) => !!DETAIL_COL_MAP[k]);
+    const detailTable = document.getElementById('oso-detail-table');
+    const colgroup = document.getElementById('oso-detail-colgroup');
+    if (colgroup) {
+      let totalW = oso.editMode ? 36 : 0;
+      const chkCol = oso.editMode ? '<col style="width:36px;">' : '';
+      const dataCols = cols.map((k) => {
+        const w = getDetailColWidth(k);
+        totalW += w;
+        return `<col data-col-key="${esc(k)}" style="width:${w}px;">`;
+      }).join('');
+      colgroup.innerHTML = chkCol + dataCols;
+      if (detailTable) detailTable.style.width = totalW + 'px';
+    }
+
     const thead = document.getElementById('oso-detail-thead');
     if (thead) {
       const allPageChecked = slice.length > 0 && slice.every((r) => oso.selectedIds.has(r.id));
       const chkTh = oso.editMode
-        ? `<th style="width:32px;text-align:center;"><input type="checkbox" ${allPageChecked ? 'checked' : ''} onchange="osoTogglePageCheck(this.checked)"></th>`
+        ? `<th style="width:36px;text-align:center;"><input type="checkbox" ${allPageChecked ? 'checked' : ''} onchange="osoTogglePageCheck(this.checked)"></th>`
         : '';
-      thead.innerHTML = `<tr>${chkTh}${cols.map((k) => `<th>${esc(DETAIL_COL_MAP[k].label)}</th>`).join('')}</tr>`;
+      const thHtml = cols.map((k) => {
+        const isFiltered = !!oso.detailColFilters[k];
+        const sortMark = oso.detailSortCol === k ? (oso.detailSortDir === 'asc' ? '↑' : '↓') : '';
+        const filterMark = isFiltered ? '▼' : '▽';
+        return `<th class="oso-col-filterable ${isFiltered ? 'filtered' : ''}" onclick="osoOpenFilterPop(event, '${esc(k)}')">
+          <div class="oso-th-inner">
+            <span class="oso-th-label">${esc(DETAIL_COL_MAP[k].label)}</span>
+            <span class="oso-th-icons">${sortMark} ${filterMark}</span>
+          </div>
+          <span class="oso-col-resizer" title="드래그: 너비 조절 · 더블클릭: 기본 너비" onmousedown="osoStartColResize(event, '${esc(k)}')" onclick="event.stopPropagation()" ondblclick="osoResetSingleColWidth(event, '${esc(k)}')"></span>
+        </th>`;
+      }).join('');
+      thead.innerHTML = `<tr>${chkTh}${thHtml}</tr>`;
+    }
+
+    const fCnt = Object.keys(oso.detailColFilters).length;
+    const clearBtn = document.getElementById('oso-btn-clear-filter');
+    if (clearBtn) {
+      const hasSort = !!oso.detailSortCol;
+      if (fCnt > 0) clearBtn.textContent = `필터 초기화 (${fCnt})`;
+      else if (hasSort) clearBtn.textContent = '정렬 초기화';
+      else clearBtn.textContent = '필터 초기화';
     }
 
     const tbody = document.getElementById('oso-detail-tbody');
@@ -1207,6 +1466,235 @@
       return `<tr${dirtyCls}>${chkTd}${cols.map((k) => `<td>${renderDetailCell(r, k)}</td>`).join('')}</tr>`;
     }).join('');
   }
+
+
+  // ================= [기능] 엑셀 스타일 상세 컬럼 헤더 정렬 / 필터 =================
+  function osoCloseFilterPop() {
+    const pop = document.getElementById('oso-filter-pop');
+    if (pop) pop.classList.remove('open');
+  }
+  window.osoCloseFilterPop = osoCloseFilterPop;
+
+  window.osoOpenFilterPop = function(e, colKey) {
+    e.stopPropagation();
+    if (Date.now() - oso.lastResizeAt < 250) return;
+    if (!oso.detailRows.length || !DETAIL_COL_MAP[colKey]) return;
+
+    oso.activeFilterCol = colKey;
+    const counts = new Map();
+    for (let i = 0; i < oso.detailRows.length; i++) {
+      const r = oso.detailRows[i];
+      if (!matchesBaseDetailFilters(r) || !matchesDetailColFilters(r, colKey)) continue;
+      const v = normDetailFilterVal(getDetailColVal(r, colKey));
+      counts.set(v, (counts.get(v) || 0) + 1);
+    }
+
+    const keys = Array.from(counts.keys()).sort((a, b) => {
+      if (a === '(빈 셀)') return 1;
+      if (b === '(빈 셀)') return -1;
+      return compareDetailValues(a, b, colKey);
+    });
+
+    const existing = oso.detailColFilters[colKey];
+    oso.filterItems = keys.map((k) => ({
+      val: k,
+      cnt: counts.get(k),
+      checked: !existing || existing.has(k)
+    }));
+
+    const searchInput = document.getElementById('oso-fp-search');
+    if (searchInput) searchInput.value = '';
+    osoRenderFilterList('');
+
+    const pop = document.getElementById('oso-filter-pop');
+    if (!pop) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    pop.classList.add('open');
+
+    const popW = pop.offsetWidth || 270;
+    const popH = pop.offsetHeight || 340;
+    let left = rect.left;
+    let top = rect.bottom + 2;
+    if (left + popW > window.innerWidth - 12) left = window.innerWidth - popW - 12;
+    if (left < 10) left = 10;
+    if (top + popH > window.innerHeight - 12) top = Math.max(10, window.innerHeight - popH - 12);
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+    if (searchInput) searchInput.focus();
+  };
+
+  function osoRenderFilterList(query) {
+    const q = String(query || '').trim().toLowerCase();
+    const box = document.getElementById('oso-fp-list');
+    if (!box) return;
+
+    let shown = 0, checked = 0;
+    const html = [];
+    oso.filterItems.forEach((it, idx) => {
+      if (q && !it.val.toLowerCase().includes(q)) return;
+      shown++;
+      const isChk = q ? true : it.checked;
+      if (isChk) checked++;
+      html.push(`
+        <div class="oso-fp-item">
+          <label>
+            <input type="checkbox" class="oso-fp-chk" data-idx="${idx}" ${isChk ? 'checked' : ''} onchange="osoOnFilterItemToggle(${idx}, this.checked)">
+            <span class="val" title="${esc(it.val)}">${esc(it.val)}</span>
+          </label>
+          <span class="cnt">${it.cnt}</span>
+        </div>
+      `);
+    });
+    box.innerHTML = html.join('') || '<div style="padding:12px;text-align:center;color:var(--text-muted);font-size:12px;">검색 결과 없음</div>';
+
+    const allChk = document.getElementById('oso-fp-all');
+    if (allChk) allChk.checked = shown > 0 && shown === checked;
+  }
+  window.osoRenderFilterList = osoRenderFilterList;
+
+  window.osoOnFilterItemToggle = function(idx, checked) {
+    if (oso.filterItems[idx]) oso.filterItems[idx].checked = checked;
+    const chks = Array.from(document.querySelectorAll('#oso-fp-list .oso-fp-chk'));
+    const allChk = document.getElementById('oso-fp-all');
+    if (allChk) allChk.checked = chks.length > 0 && chks.every((c) => c.checked);
+  };
+
+  window.osoToggleFilterAll = function(checked) {
+    const chks = document.querySelectorAll('#oso-fp-list .oso-fp-chk');
+    chks.forEach((c) => {
+      c.checked = checked;
+      const idx = Number(c.dataset.idx);
+      if (oso.filterItems[idx]) oso.filterItems[idx].checked = checked;
+    });
+  };
+
+  window.osoConfirmDetailFilter = function() {
+    const chks = Array.from(document.querySelectorAll('#oso-fp-list .oso-fp-chk:checked'));
+    if (!chks.length) {
+      toast('최소 1개 이상의 항목을 선택해 주세요.', 'err');
+      return;
+    }
+    const q = (document.getElementById('oso-fp-search')?.value || '').trim();
+    if (!q && chks.length === oso.filterItems.length) {
+      delete oso.detailColFilters[oso.activeFilterCol];
+    } else {
+      const allowed = new Set();
+      chks.forEach((c) => {
+        const it = oso.filterItems[Number(c.dataset.idx)];
+        if (it) allowed.add(it.val);
+      });
+      oso.detailColFilters[oso.activeFilterCol] = allowed;
+    }
+    oso.detailPage = 1;
+    osoCloseFilterPop();
+    renderDetailTable();
+  };
+
+  window.osoClearCurrentColFilter = function() {
+    delete oso.detailColFilters[oso.activeFilterCol];
+    oso.detailPage = 1;
+    osoCloseFilterPop();
+    renderDetailTable();
+  };
+
+  window.osoApplyDetailSort = function(dir) {
+    oso.detailSortCol = oso.activeFilterCol;
+    oso.detailSortDir = dir;
+    oso.detailPage = 1;
+    osoCloseFilterPop();
+    renderDetailTable();
+  };
+
+  window.osoClearDetailFilters = function() {
+    oso.detailColFilters = {};
+    oso.detailSortCol = '';
+    oso.detailSortDir = '';
+    oso.detailPage = 1;
+    osoCloseFilterPop();
+    renderDetailTable();
+  };
+
+  document.addEventListener('click', (e) => {
+    const pop = document.getElementById('oso-filter-pop');
+    if (pop && pop.classList.contains('open') && !pop.contains(e.target) && !e.target.closest('.oso-col-filterable')) {
+      pop.classList.remove('open');
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') osoCloseFilterPop();
+  });
+
+
+  // ================= [기능] 상세 컬럼 너비 드래그 조절 =================
+  window.osoStartColResize = function(e, colKey) {
+    e.preventDefault();
+    e.stopPropagation();
+    osoCloseFilterPop();
+
+    const tableEl = document.getElementById('oso-detail-table');
+    const colgroup = document.getElementById('oso-detail-colgroup');
+    if (!tableEl || !colgroup) return;
+    const colEl = Array.from(colgroup.querySelectorAll('col[data-col-key]')).find((c) => c.dataset.colKey === colKey);
+    if (!colEl) return;
+
+    const handleEl = e.currentTarget;
+    const thEl = handleEl ? handleEl.closest('th') : null;
+    const startW = (thEl && thEl.offsetWidth) ? thEl.offsetWidth : getDetailColWidth(colKey);
+    const startTableW = tableEl.offsetWidth || parseInt(tableEl.style.width, 10) || 1000;
+
+    if (handleEl) handleEl.classList.add('resizing');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    oso.colResize = {
+      key: colKey,
+      startX: e.clientX,
+      startW,
+      curW: startW,
+      startTableW,
+      colEl,
+      tableEl,
+      handleEl
+    };
+  };
+
+  window.osoResetSingleColWidth = function(e, colKey) {
+    e.preventDefault();
+    e.stopPropagation();
+    oso.lastResizeAt = Date.now();
+    delete oso.detailColWidths[colKey];
+    saveDetailColWidths();
+    renderDetailTable();
+  };
+
+  window.osoResetAllColWidths = function() {
+    oso.detailColWidths = {};
+    saveDetailColWidths();
+    renderDetailTable();
+    toast('컬럼 너비가 초기화되었습니다.');
+  };
+
+  document.addEventListener('mousemove', (e) => {
+    if (!oso.colResize) return;
+    const r = oso.colResize;
+    const newW = Math.max(48, Math.min(650, Math.round(r.startW + (e.clientX - r.startX))));
+    r.curW = newW;
+    r.colEl.style.width = newW + 'px';
+    r.tableEl.style.width = (r.startTableW + (newW - r.startW)) + 'px';
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!oso.colResize) return;
+    const r = oso.colResize;
+    oso.colResize = null;
+    oso.lastResizeAt = Date.now();
+    if (r.handleEl) r.handleEl.classList.remove('resizing');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    oso.detailColWidths[r.key] = r.curW;
+    saveDetailColWidths();
+  });
 
   // ================= [기능] Edit 모드 핸들러 =================
   window.osoToggleEditMode = function() {
@@ -1389,6 +1877,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
             <span style="font-size:12px;color:var(--text-sub);">표시할 컬럼과 순서를 설정합니다.</span>
             <div style="display:flex;gap:6px;">
+              <button class="btn btn-outline btn-sm" onclick="osoResetAllColWidths()">너비 초기화</button>
               <button class="btn btn-outline btn-sm" onclick="osoColPreset('DEFAULT')">기본 보기 복원</button>
               <button class="btn btn-outline btn-sm" onclick="osoColPreset('ALL')">전체 선택</button>
             </div>
@@ -1488,6 +1977,14 @@
         })
       });
       oso.detailColumns = oso.colDraft.slice();
+      const visibleColSet = new Set(oso.detailColumns);
+      Object.keys(oso.detailColFilters).forEach((k) => {
+        if (!visibleColSet.has(k)) delete oso.detailColFilters[k];
+      });
+      if (oso.detailSortCol && !visibleColSet.has(oso.detailSortCol)) {
+        oso.detailSortCol = '';
+        oso.detailSortDir = '';
+      }
       closeModal('modal-oso-cols');
       renderDetailTable();
       toast('컬럼 설정이 저장되었습니다.');
