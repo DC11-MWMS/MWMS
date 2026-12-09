@@ -191,13 +191,13 @@
       display: flex; flex-direction: column; gap: 4px;
     }
     .ptl-zone-btn.active { border-color: #0284C7; background: #F0F9FF; }
-    .ptl-zone-btn.done { border-color: #94A3B8; background: #F1F5F9; }
+    .ptl-zone-btn.done { border-color: #475569; background: #CBD5E1; }
     .ptl-zone-btn.fixed-mine { box-shadow: 0 0 0 2px #00243D; }
     .ptl-zone-btn:active { transform: scale(0.98); }
     .ptl-zb-hd { display: flex; justify-content: space-between; align-items: center; font-size: 15px; font-weight: 900; color: #00243D; }
     .ptl-zb-tag { font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 800; }
     .ptl-zb-tag.run { background: #DBEAFE; color: #1D4ED8; }
-    .ptl-zb-tag.done { background: #E2E8F0; color: #475569; }
+    .ptl-zb-tag.done { background: #475569; color: #FFFFFF; }
     .ptl-zb-tag.wait { background: #F1F5F9; color: #64748B; }
     .ptl-zb-lk { font-size: 12px; font-family: Consolas, monospace; font-weight: 800; color: #334155; }
     .ptl-zb-prog { font-size: 11.5px; font-weight: 700; color: #0369A1; }
@@ -227,6 +227,36 @@
     }
     .ptl-tts-light.off {
       background: #F1F5F9; color: #64748B; border-color: #CBD5E1;
+    }
+    .ptl-tts-cfg-btn {
+      width: auto; margin-top: 0; padding: 4px 8px; font-size: 12px; border-radius: 6px; font-weight: 900;
+      background: #F8FAFC; color: #00243D; border: 1.5px solid #94A3B8;
+    }
+    .ptl-tts-opt-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px;
+    }
+    .ptl-tts-opt {
+      margin-top: 0; padding: 9px 6px; border-radius: 8px; font-size: 12.5px; font-weight: 800;
+      background: #F1F5F9; color: #334155; border: 2px solid #CBD5E1;
+    }
+    .ptl-tts-opt.active {
+      background: #E0F2FE; color: #0369A1; border-color: #0284C7;
+    }
+    .ptl-tts-rate-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: #F8FAFC; border: 1.5px solid #CBD5E1; border-radius: 8px; padding: 6px 10px;
+      margin-bottom: 12px;
+    }
+    .ptl-tts-rate-btn {
+      width: 44px; margin-top: 0; padding: 6px 0; font-size: 18px; border-radius: 6px;
+      background: #00243D; color: #FFFFFF;
+    }
+    .ptl-tts-test-row {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px;
+    }
+    .ptl-tts-test-btn {
+      margin-top: 0; padding: 8px 4px; font-size: 12.5px; border-radius: 7px;
+      background: #ECFDF5; color: #047857; border: 1.5px solid #10B981;
     }
 
     .ptl-coworker-strip {
@@ -617,7 +647,10 @@
         <div class="ptl-card" id="ptlSortCard">
           <div class="ptl-top-nav">
             <span class="ptl-nav-link blue" onclick="goBackToPtlZones()">&lt; 동 선택</span>
-            <button id="ptlTtsBtn" class="ptl-tts-light" onclick="togglePtlTts()">🔊 음성 ON</button>
+            <div style="display:flex;gap:4px;align-items:center;">
+              <button id="ptlTtsBtn" class="ptl-tts-light" onclick="togglePtlTts()">🔊 음성 ON</button>
+              <button class="ptl-tts-cfg-btn" onclick="openPtlTtsModal()" title="음성 속도/간격 설정">설정</button>
+            </div>
             <div style="display:flex;gap:10px;align-items:center;">
               <span class="ptl-nav-link" style="color:#7C3AED;" onclick="openPtlToteStatusModal()">토트현황</span>
               <span class="ptl-nav-link green" onclick="refreshPtlActiveZone()">새로고침</span>
@@ -724,6 +757,41 @@
     </div>
   </div>
 
+  <!-- Manual PTL 음성(TTS) 세부 설정 모달 (화이트톤) -->
+  <div class="modal-overlay" id="ptlTtsModal">
+    <div class="modal-box ptl-modal-box" style="max-width: 390px; text-align:left;">
+      <div class="modal-title" style="text-align:center;">음성(TTS) 간격 · 속도 설정</div>
+
+      <div style="font-size:12px;font-weight:800;color:#475569;margin-bottom:5px;">1. 숫자 · '번' 간격 스타일</div>
+      <div class="ptl-tts-opt-grid">
+        <button id="ptlGap-SPACE" class="ptl-tts-opt" onclick="setPtlTtsGap('SPACE')">짧게 띄우기<br><small>("일 번" · 기본)</small></button>
+        <button id="ptlGap-NONE" class="ptl-tts-opt" onclick="setPtlTtsGap('NONE')">붙여 읽기<br><small>("일번")</small></button>
+        <button id="ptlGap-COMMA" class="ptl-tts-opt" onclick="setPtlTtsGap('COMMA')">길게 띄우기<br><small>("일, 번")</small></button>
+        <button id="ptlGap-NUM_ONLY" class="ptl-tts-opt" onclick="setPtlTtsGap('NUM_ONLY')">숫자만 읽기<br><small>("일", "사십칠")</small></button>
+      </div>
+
+      <div style="font-size:12px;font-weight:800;color:#475569;margin-bottom:5px;">2. 읽기 속도</div>
+      <div class="ptl-tts-rate-row">
+        <button class="ptl-tts-rate-btn" onclick="stepPtlTtsRate(-0.05)">−</button>
+        <div style="text-align:center;">
+          <div id="ptlTtsRateVal" style="font-size:18px;font-weight:900;color:#00243D;">1.15x</div>
+          <div style="font-size:10.5px;color:#64748B;">권장: 1.05x ~ 1.25x</div>
+        </div>
+        <button class="ptl-tts-rate-btn" onclick="stepPtlTtsRate(0.05)">+</button>
+      </div>
+
+      <div style="font-size:12px;font-weight:800;color:#475569;margin-bottom:5px;">3. 테스트 듣기</div>
+      <div class="ptl-tts-test-row">
+        <button class="ptl-tts-test-btn" onclick="testPtlTts(1)">1번</button>
+        <button class="ptl-tts-test-btn" onclick="testPtlTts(12)">12번</button>
+        <button class="ptl-tts-test-btn" onclick="testPtlTts(47)">47번</button>
+        <button class="ptl-tts-test-btn" onclick="testPtlTts(105)">105번</button>
+      </div>
+
+      <button class="modal-btn modal-btn-confirm" style="width:100%;background:#00243D;" onclick="closePtlTtsModal()">저장 및 닫기</button>
+    </div>
+  </div>
+
   <script>
     // =========================================================
     // DC11 MWMS PDA 인증 & 세션 관리
@@ -776,6 +844,8 @@
       batch: null,
       direction: 'ASC',     // 'ASC' | 'DESC'
       ttsEnabled: true,
+      ttsGapMode: 'SPACE',  // 'SPACE'(기본) | 'NONE' | 'COMMA' | 'NUM_ONLY'
+      ttsRate: 1.15,        // 0.80 ~ 1.50
       isScanning: false,
       flashTimer: null,
       scanTimer: null,
@@ -814,7 +884,34 @@
       });
     }
 
+    var PTL_TTS_STORAGE_KEY = 'DC11_PTL_TTS_CFG_V1';
+
+    function loadPtlTtsConfig() {
+      try {
+        var raw = localStorage.getItem(PTL_TTS_STORAGE_KEY);
+        if (!raw) return;
+        var obj = JSON.parse(raw);
+        if (obj.gapMode && ['SPACE','NONE','COMMA','NUM_ONLY'].indexOf(obj.gapMode) !== -1) {
+          ptlState.ttsGapMode = obj.gapMode;
+        }
+        var r = parseFloat(obj.rate);
+        if (!isNaN(r) && r >= 0.8 && r <= 1.5) {
+          ptlState.ttsRate = Math.round(r * 100) / 100;
+        }
+      } catch (e) {}
+    }
+
+    function savePtlTtsConfig() {
+      try {
+        localStorage.setItem(PTL_TTS_STORAGE_KEY, JSON.stringify({
+          gapMode: ptlState.ttsGapMode,
+          rate: ptlState.ttsRate
+        }));
+      } catch (e) {}
+    }
+
     async function bootPda() {
+      loadPtlTtsConfig();
       updateTtsButtonUI();
       updatePtlTtsButtonUI();
       if (!window.SCE_CONFIG || typeof window.isSceConfigured !== 'function' || !window.isSceConfigured()) {
@@ -3030,23 +3127,67 @@
       }, ok ? 250 : 450);
     }
 
-    // 숫자와 '번' 사이 짧은 쉼표 휴지 + 또박또박한 속도(rate 1.02)로 인식성 향상
-    function speakPtlSlotNumber(slotNo) {
-      if (!ptlState.ttsEnabled) return;
+    // 사용자 설정(간격 모드 + 속도) 기반 PTL 번호 음성 안내
+    function speakPtlSlotNumber(slotNo, forceSpeak) {
+      if (!forceSpeak && !ptlState.ttsEnabled) return;
       if (!('speechSynthesis' in window)) return;
-      var spoken = window.PTL_CORE.slotToKoreanTTS(slotNo);
+      var spoken = window.PTL_CORE.slotToKoreanTTS(slotNo, ptlState.ttsGapMode);
       stopTTS();
       sortTtsTimer = setTimeout(function() {
         try {
           window.speechSynthesis.cancel();
           var utter = new SpeechSynthesisUtterance(spoken);
           utter.lang = 'ko-KR';
-          utter.rate = 1.02;
+          utter.rate = ptlState.ttsRate || 1.15;
           utter.pitch = 1.0;
           utter.volume = 1.0;
           window.speechSynthesis.speak(utter);
         } catch (e) {}
-      }, 60);
+      }, 45);
+    }
+
+    function renderPtlTtsModalUI() {
+      ['SPACE', 'NONE', 'COMMA', 'NUM_ONLY'].forEach(function(m) {
+        var btn = document.getElementById('ptlGap-' + m);
+        if (btn) btn.className = 'ptl-tts-opt' + (ptlState.ttsGapMode === m ? ' active' : '');
+      });
+      var rateEl = document.getElementById('ptlTtsRateVal');
+      if (rateEl) rateEl.textContent = ptlState.ttsRate.toFixed(2) + 'x';
+    }
+
+    function openPtlTtsModal() {
+      renderPtlTtsModalUI();
+      document.getElementById('ptlTtsModal').classList.add('active');
+    }
+
+    function setPtlTtsGap(mode) {
+      ptlState.ttsGapMode = mode;
+      savePtlTtsConfig();
+      renderPtlTtsModalUI();
+      speakPtlSlotNumber(1, true);
+    }
+
+    function stepPtlTtsRate(delta) {
+      var next = Math.round((ptlState.ttsRate + delta) * 100) / 100;
+      ptlState.ttsRate = Math.max(0.80, Math.min(1.50, next));
+      savePtlTtsConfig();
+      renderPtlTtsModalUI();
+      speakPtlSlotNumber(1, true);
+    }
+
+    function testPtlTts(sampleNo) {
+      speakPtlSlotNumber(sampleNo, true);
+    }
+
+    function closePtlTtsModal() {
+      savePtlTtsConfig();
+      document.getElementById('ptlTtsModal').classList.remove('active');
+      setTimeout(function() {
+        if (document.getElementById('ptlSortView').style.display === 'block' &&
+            document.getElementById('ptlMainContent').style.display !== 'none' && !ptlState.isScanning) {
+          ptlInput.focus();
+        }
+      }, 100);
     }
 
     function showPtlDoneView() {
@@ -3276,14 +3417,15 @@
         var loc = window.PTL_CORE.getSlotLocationInfo(t.slot_no);
         var col = loc.theme.frame || loc.theme.bgStrong;
         var stTxt = t.is_done
-          ? '<span style="color:#64748B;font-weight:900;">' + t.scanned_qty + '/' + t.total_qty + ' 완료</span>'
+          ? '<span style="color:#E2E8F0;font-weight:900;">' + t.scanned_qty + '/' + t.total_qty + ' 완료</span>'
           : '<span style="color:#0369A1;font-weight:900;">' + t.scanned_qty + '/' + t.total_qty + '</span>';
-        var rowStyle = t.is_done ? ' style="background:#E2E8F0;color:#64748B;"' : '';
+        var rowStyle = t.is_done ? ' style="background:#475569;color:#F8FAFC;border-color:#1E293B;"' : '';
+        var subColor = t.is_done ? '#CBD5E1' : '#64748B';
         return '<div class="ptl-tote-row"' + rowStyle + '>'
           + '<span style="display:flex;align-items:center;gap:6px;font-weight:800;">'
           + '<span class="ptl-cart-dot" style="background:' + col + ';"></span>'
           + '<span>' + t.slot_no + '번</span>'
-          + '<span style="font-size:11px;color:#64748B;font-weight:700;">' + esc(loc.side + ' ' + loc.tierLabel) + '</span>'
+          + '<span style="font-size:11px;color:' + subColor + ';font-weight:700;">' + esc(loc.side + ' ' + loc.tierLabel) + '</span>'
           + '</span>'
           + stTxt
           + '</div>';
@@ -3310,6 +3452,7 @@
       if (document.getElementById('progressModal').classList.contains('active')) return;
       if (document.getElementById('storeRemainModal').classList.contains('active')) return;
       if (document.getElementById('ptlToteStatusModal').classList.contains('active')) return;
+      if (document.getElementById('ptlTtsModal').classList.contains('active')) return;
 
       if (document.getElementById('pdaMainContent').style.display !== 'none' && document.getElementById('pdaView').style.display === 'block' && tg !== 'BUTTON' && tg !== 'INPUT') input.focus();
       if (document.getElementById('sortMainContent').style.display !== 'none' && document.getElementById('sortingView').style.display === 'block' && !isSortLiveChecking && tg !== 'BUTTON' && tg !== 'INPUT') sortInput.focus();

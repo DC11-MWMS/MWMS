@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Manual PTL 공용 코어 모듈 (ptl_core.js v1.2.0)
+// DC11 MWMS - Manual PTL 공용 코어 모듈 (ptl_core.js v1.3.0)
 // - PC(ptl.js) 및 PDA(pda.html) 공통 사용
 // - ISO 3166-1 숫자 3자리 -> 영문 2자리 국가코드 표준 매핑
 // - 53자리 Pricetag / IT69 바코드 파서
@@ -242,19 +242,33 @@
     };
   }
 
-  function slotToKoreanTTS(slotNo) {
+  /**
+   * 1~120+ 순번을 한국어 TTS 문자열로 변환
+   * gapMode:
+   *  - 'SPACE' (기본): "일 번" (짧은 자연 띄어쓰기)
+   *  - 'NONE':         "일번"  (붙여 읽기)
+   *  - 'COMMA':        "일, 번" (쉼표 간격)
+   *  - 'NUM_ONLY':     "일"    ('번' 생략, 숫자만)
+   */
+  function slotToKoreanTTS(slotNo, gapMode) {
+    const mode = String(gapMode || 'SPACE').toUpperCase();
     const n = parseInt(slotNo, 10);
-    if (isNaN(n) || n <= 0) return String(slotNo) + ', 번';
-    const digits = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
-    let res = '';
-    const hu = Math.floor((n % 1000) / 100);
-    const te = Math.floor((n % 100) / 10);
-    const on = n % 10;
-    if (hu > 0) res += (hu === 1 ? '' : digits[hu]) + '백';
-    if (te > 0) res += (te === 1 ? '' : digits[te]) + '십';
-    if (on > 0) res += digits[on];
-    // 숫자와 '번' 사이에 짧은 쉼표 휴지를 넣어 1번/2번 등 짧은 번호 인식성 향상
-    return res + ', 번';
+    let base = '';
+    if (isNaN(n) || n <= 0) {
+      base = String(slotNo);
+    } else {
+      const digits = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
+      const hu = Math.floor((n % 1000) / 100);
+      const te = Math.floor((n % 100) / 10);
+      const on = n % 10;
+      if (hu > 0) base += (hu === 1 ? '' : digits[hu]) + '백';
+      if (te > 0) base += (te === 1 ? '' : digits[te]) + '십';
+      if (on > 0) base += digits[on];
+    }
+    if (mode === 'NUM_ONLY') return base;
+    if (mode === 'NONE') return base + '번';
+    if (mode === 'COMMA') return base + ', 번';
+    return base + ' 번';
   }
 
   const WORKER_PALETTE = [

@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.2.0 - 75x50 라벨·완료 회색·동적 작업자 아이콘)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.3.0 - 진한 회색 완료·최근 스캔 지속 테두리)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -67,6 +67,7 @@
     pcScanning: false,
     lastPcResult: null,
     pulseTimers: {},
+    lastScannedByWorker: new Map(), // worker_name -> slot_no (작업자별 최근 스캔 슬롯 지속 테두리)
 
     // Config & master caches
     labelCfg: Object.assign({}, DEFAULT_LABEL_CFG),
@@ -582,7 +583,7 @@
       }
       .ptl-cell.empty:hover { transform: none; box-shadow: none; }
       .ptl-cell.in-prog { background: #E0F2FE; border-color: #0284C7; }
-      .ptl-cell.done { background: #E2E8F0; border-color: #94A3B8; }
+      .ptl-cell.done { background: #475569; border-color: #1E293B; }
       .ptl-cell.shortage { background: #FFEDD5; border-color: #EA580C; }
 
       .ptl-slot-num {
@@ -590,35 +591,50 @@
         font-variant-numeric: tabular-nums; text-align: center;
       }
       .ptl-cell.empty .ptl-slot-num { color: #CBD5E1; font-size: 14px; font-weight: 700; }
-      .ptl-cell.done .ptl-slot-num { color: #64748B; }
+      .ptl-cell.done .ptl-slot-num { color: #F8FAFC; }
       .ptl-slot-qty {
         font-size: 10.5px; font-weight: 800; color: #475569;
         font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap;
       }
       .ptl-cell.in-prog .ptl-slot-qty { color: #0369A1; }
-      .ptl-cell.done .ptl-slot-qty { color: #64748B; }
+      .ptl-cell.done .ptl-slot-qty { color: #E2E8F0; }
       .ptl-cell-bar {
         width: 100%; height: 4px; background: #E2E8F0; border-radius: 99px; overflow: hidden;
       }
-      .ptl-cell.done .ptl-cell-bar { background: #CBD5E1; }
+      .ptl-cell.done .ptl-cell-bar { background: #334155; }
       .ptl-cell-bar-fill { height: 100%; background: #0284C7; transition: width 0.18s; }
-      .ptl-cell.done .ptl-cell-bar-fill { background: #94A3B8; }
+      .ptl-cell.done .ptl-cell-bar-fill { background: #CBD5E1; }
       .ptl-cell.shortage .ptl-cell-bar-fill { background: #EA580C; }
       .ptl-cell-worker {
         width: 100%; text-align: center; font-size: 9px; font-weight: 700; color: #64748B;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 11px; line-height: 1.1;
       }
+      .ptl-cell.done .ptl-cell-worker { color: #CBD5E1; }
 
-      /* Scan pulse animation */
+      /* Persistent Last-Scanned Border + Brief Pop Animation */
       @keyframes ptlPulseRing {
-        0% { transform: scale(1.06); }
+        0% { transform: scale(1.08); }
         100% { transform: scale(1); }
       }
-      .ptl-cell.pulse {
-        animation: ptlPulseRing 0.35s ease-out;
-        box-shadow: 0 0 0 3px var(--pulse-color, #2563EB), 0 0 14px var(--pulse-color, #2563EB) !important;
-        border-color: var(--pulse-color, #2563EB) !important;
-        z-index: 5;
+      .ptl-cell.last-scanned {
+        border-color: var(--last-color, #EF4444) !important;
+        box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 5px var(--last-color, #EF4444), 0 0 12px var(--last-color, #EF4444) !important;
+        z-index: 6;
+      }
+      .ptl-cell.last-scanned::after {
+        content: '';
+        position: absolute;
+        top: -4px;
+        right: -4px;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--last-color, #EF4444);
+        border: 2px solid #FFFFFF;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+      }
+      .ptl-cell.pulse-pop {
+        animation: ptlPulseRing 0.32s ease-out;
       }
 
       /* Overflow Section (121+) */
@@ -660,7 +676,7 @@
       }
       .ptl-zone-card:hover { border-color: var(--ms-topbar); box-shadow: 0 4px 12px rgba(0,36,61,0.1); }
       .ptl-zone-card.active { border-top-color: #0284C7; }
-      .ptl-zone-card.done { border-top-color: #94A3B8; background: #F8FAFC; }
+      .ptl-zone-card.done { border-top-color: #475569; background: #E2E8F0; }
       .ptl-zone-card.idle-warn { border-top-color: #F59E0B; background: #FFFBEB; }
       .ptl-zc-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
       .ptl-zc-title { font-size: 15px; font-weight: 900; color: var(--ms-navy); }
@@ -900,6 +916,7 @@
         P.activeBatch = null;
         P.totesMap.clear();
         P.recentLogs = [];
+        P.lastScannedByWorker.clear();
         P.lastKnownBatchStatus = '';
         const workers = await window.sceFetch(
           `ptl_zone_workers?zone_id=eq.${encodeURIComponent(P.currentZoneId)}&order=last_seen_at.desc&limit=20`
@@ -923,6 +940,7 @@
       (totes || []).forEach((t) => P.totesMap.set(Number(t.slot_no), t));
       P.recentLogs = logs || [];
       P.activeWorkers = filterRecentWorkers(workers);
+      rebuildLastScannedFromLogs();
 
       renderBoardTab();
       if (resubscribe) setupRealtimeSubscription(P.currentZoneId, P.activeBatch ? P.activeBatch.id : null);
@@ -1147,7 +1165,7 @@
           <div class="ptl-legend-items">
             <span class="ptl-lg"><span class="ptl-lg-box" style="background:#FFFFFF;border-color:#94A3B8;"></span>미투입</span>
             <span class="ptl-lg"><span class="ptl-lg-box" style="background:#EFF6FF;border-color:#38BDF8;"></span>진행 중</span>
-            <span class="ptl-lg"><span class="ptl-lg-box" style="background:#E2E8F0;border-color:#94A3B8;"></span>분류 완료</span>
+            <span class="ptl-lg"><span class="ptl-lg-box" style="background:#475569;border-color:#1E293B;"></span>분류 완료</span>
             <span class="ptl-lg"><span class="ptl-lg-box" style="background:#FFEDD5;border-color:#EA580C;"></span>결품 마감</span>
           </div>
           <div class="ptl-legend-items">
@@ -1155,7 +1173,7 @@
             <span class="ptl-lg" style="color:#15803D;"><span class="ptl-lg-box" style="background:#16A34A;border-color:#15803D;"></span>우측 L카트2</span>
             <span class="ptl-lg" style="color:#854D0E;"><span class="ptl-lg-box" style="background:#FACC15;border-color:#CA8A04;"></span>좌측 L카트3</span>
             <span class="ptl-lg" style="color:#6D28D9;"><span class="ptl-lg-box" style="background:#7C3AED;border-color:#6D28D9;"></span>좌측 L카트4</span>
-            <span style="color:var(--text-muted);">※ 토트 클릭 시 품목 검수 · 취소 · 단건 라벨 출력</span>
+            <span style="color:var(--text-muted);">※ 색상 테두리: 최근 스캔 위치 · 토트 클릭: 검수/취소</span>
           </div>
         </div>
         ${renderFourCartGridHtml()}
@@ -1187,7 +1205,7 @@
 
   function renderBatchStatusBadge(status) {
     if (status === 'ACTIVE') return '<span class="badge badge-manager">진행 중</span>';
-    if (status === 'DONE') return '<span class="badge" style="background:#E2E8F0;color:#475569;">분류 완료</span>';
+    if (status === 'DONE') return '<span class="badge" style="background:#475569;color:#FFFFFF;">분류 완료</span>';
     if (status === 'SHORTAGE_DONE') return '<span class="badge" style="background:#FFEDD5;color:#9A3412;">결품 마감</span>';
     return '<span class="badge badge-worker">' + esc(status) + '</span>';
   }
@@ -1450,6 +1468,51 @@
     `;
   }
 
+  function rebuildLastScannedFromLogs() {
+    P.lastScannedByWorker.clear();
+    const seen = new Set();
+    for (let i = 0; i < P.recentLogs.length; i++) {
+      const l = P.recentLogs[i];
+      if (!l || l.delta !== 1 || l.is_undone) continue;
+      const wName = String(l.worker_name || 'PC');
+      if (!seen.has(wName)) {
+        seen.add(wName);
+        P.lastScannedByWorker.set(wName, Number(l.slot_no));
+      }
+    }
+  }
+
+  function getSlotLastHighlightColor(slotNo) {
+    const n = Number(slotNo);
+    let matchedWorker = null;
+    for (const [wName, sNo] of P.lastScannedByWorker.entries()) {
+      if (Number(sNo) === n) matchedWorker = wName;
+    }
+    return matchedWorker ? window.PTL_CORE.getWorkerColor(matchedWorker) : '';
+  }
+
+  function applySlotHighlightDOM(slotNo, triggerPop) {
+    const el = document.getElementById('ptl-slot-' + slotNo);
+    if (!el) return;
+    const color = getSlotLastHighlightColor(slotNo);
+    if (color) {
+      el.style.setProperty('--last-color', color);
+      el.classList.add('last-scanned');
+      if (triggerPop) {
+        el.classList.remove('pulse-pop');
+        void el.offsetWidth;
+        el.classList.add('pulse-pop');
+        if (P.pulseTimers[slotNo]) clearTimeout(P.pulseTimers[slotNo]);
+        P.pulseTimers[slotNo] = setTimeout(() => {
+          el.classList.remove('pulse-pop');
+        }, 350);
+      }
+    } else {
+      el.classList.remove('last-scanned', 'pulse-pop');
+      el.style.removeProperty('--last-color');
+    }
+  }
+
   function renderSingleSlotCellHtml(slotNo) {
     const tote = P.totesMap.get(slotNo) || null;
     const loc = window.PTL_CORE.getSlotLocationInfo(slotNo);
@@ -1459,7 +1522,10 @@
     }
 
     const cls = getCellStatusClass(tote);
-    return `<div id="ptl-slot-${slotNo}" class="ptl-cell ${cls} c${loc.dockPos}" onclick="window._ptl.openToteInspect(${slotNo})" title="${slotNo}번 (${esc(tote.orderkey)}) — 클릭하여 검수">${renderSlotInnerHtml(slotNo, tote)}</div>`;
+    const lastColor = getSlotLastHighlightColor(slotNo);
+    const lastCls = lastColor ? ' last-scanned' : '';
+    const lastStyle = lastColor ? ` style="--last-color:${lastColor};"` : '';
+    return `<div id="ptl-slot-${slotNo}" class="ptl-cell ${cls} c${loc.dockPos}${lastCls}"${lastStyle} onclick="window._ptl.openToteInspect(${slotNo})" title="${slotNo}번 (${esc(tote.orderkey)}) — 클릭하여 검수">${renderSlotInnerHtml(slotNo, tote)}</div>`;
   }
 
   function getCellStatusClass(tote) {
@@ -1486,7 +1552,7 @@
     `;
   }
 
-  // 단건 토트 DOM 갱신 (전체 리렌더링 방지)
+  // 단건 토트 DOM 갱신 + 작업자별 최근 스캔 자리 테두리 지속 유지
   function patchSingleCellDOM(tote, withPulse) {
     const slotNo = Number(tote.slot_no);
     const el = document.getElementById('ptl-slot-' + slotNo);
@@ -1499,15 +1565,15 @@
     el.innerHTML = renderSlotInnerHtml(slotNo, tote);
 
     if (withPulse) {
-      const pColor = window.PTL_CORE.getWorkerColor(tote.last_worker_name || 'PC');
-      el.style.setProperty('--pulse-color', pColor);
-      el.classList.remove('pulse');
-      void el.offsetWidth;
-      el.classList.add('pulse');
-      if (P.pulseTimers[slotNo]) clearTimeout(P.pulseTimers[slotNo]);
-      P.pulseTimers[slotNo] = setTimeout(() => {
-        el.classList.remove('pulse');
-      }, 1800);
+      const wName = String(tote.last_worker_name || 'PC');
+      const prevSlot = P.lastScannedByWorker.get(wName);
+      P.lastScannedByWorker.set(wName, slotNo);
+      if (prevSlot && prevSlot !== slotNo) {
+        applySlotHighlightDOM(prevSlot, false);
+      }
+      applySlotHighlightDOM(slotNo, true);
+    } else {
+      applySlotHighlightDOM(slotNo, false);
     }
   }
 
