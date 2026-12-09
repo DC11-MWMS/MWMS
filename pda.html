@@ -160,14 +160,15 @@
       margin-bottom: 8px;
       transition: background-color 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
     }
-    .ptl-card.ptl-flash-ok {
-      border-color: #16A34A !important;
-      box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.25) !important;
+    .ptl-card.ptl-flash-cart {
+      background-color: var(--ptl-flash-bg, #00A8E8) !important;
+      border-color: var(--ptl-flash-border, #0284C7) !important;
+      box-shadow: 0 0 22px var(--ptl-flash-border, #0284C7) !important;
     }
     .ptl-card.ptl-flash-err {
-      background-color: #FEF2F2 !important;
+      background-color: #FEE2E2 !important;
       border-color: #DC2626 !important;
-      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.22) !important;
+      box-shadow: 0 0 18px rgba(220, 38, 38, 0.45) !important;
     }
     .ptl-top-nav {
       display: flex; justify-content: space-between; align-items: center; gap: 6px;
@@ -190,13 +191,13 @@
       display: flex; flex-direction: column; gap: 4px;
     }
     .ptl-zone-btn.active { border-color: #0284C7; background: #F0F9FF; }
-    .ptl-zone-btn.done { border-color: #16A34A; background: #F0FDF4; }
+    .ptl-zone-btn.done { border-color: #94A3B8; background: #F1F5F9; }
     .ptl-zone-btn.fixed-mine { box-shadow: 0 0 0 2px #00243D; }
     .ptl-zone-btn:active { transform: scale(0.98); }
     .ptl-zb-hd { display: flex; justify-content: space-between; align-items: center; font-size: 15px; font-weight: 900; color: #00243D; }
     .ptl-zb-tag { font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 800; }
     .ptl-zb-tag.run { background: #DBEAFE; color: #1D4ED8; }
-    .ptl-zb-tag.done { background: #DCFCE7; color: #15803D; }
+    .ptl-zb-tag.done { background: #E2E8F0; color: #475569; }
     .ptl-zb-tag.wait { background: #F1F5F9; color: #64748B; }
     .ptl-zb-lk { font-size: 12px; font-family: Consolas, monospace; font-weight: 800; color: #334155; }
     .ptl-zb-prog { font-size: 11.5px; font-weight: 700; color: #0369A1; }
@@ -646,18 +647,12 @@
             <div id="ptlHeroSub" class="ptl-hero-sub">상품 택(IT69 또는 Pricetag)을 스캔하세요</div>
           </div>
 
-          <div class="ptl-detail-grid">
-            <div class="ptl-detail-tile">
-              <div class="k">이 토트 진행</div>
-              <div class="v" id="ptlToteDetailText">- / -</div>
-            </div>
-            <div class="ptl-detail-tile">
-              <div class="k">동일 LOT 전체 잔여</div>
-              <div class="v" id="ptlLotRemainText" style="color:#D97706;">-</div>
-            </div>
+          <div class="ptl-detail-tile" style="margin-bottom:6px;padding:7px 10px;">
+            <div class="k">이 토트 잔여</div>
+            <div class="v" id="ptlToteDetailText" style="font-size:15px;">- / -</div>
           </div>
 
-          <div id="ptlSkuStrip" class="ptl-sku-strip">SKU: - | LOT: -</div>
+          <div id="ptlSkuStrip" class="ptl-sku-strip">SKU: -</div>
         </div>
 
         <div style="display:flex; gap:6px; margin-top:6px;">
@@ -2954,21 +2949,19 @@
       sub.textContent = '상품 택(IT69 또는 53자리 Pricetag) 스캔';
 
       document.getElementById('ptlToteDetailText').textContent = '- / -';
-      document.getElementById('ptlLotRemainText').textContent = '-';
-      document.getElementById('ptlSkuStrip').textContent = 'SKU: - | LOT: -';
+      document.getElementById('ptlSkuStrip').textContent = 'SKU: -';
       document.getElementById('ptlStatus').innerHTML = '<span style="color:#475569;">' + esc(statusMsg || '스캔 대기 중') + '</span>';
     }
 
-    // 카트 4색 선명 번호판 렌더링 (L카트1 파랑 / L카트2 초록 / L카트3 노랑 / L카트4 보라 / 초과 오렌지)
+    // 카트 4색 선명 번호판 렌더링 (밝고 쨍한 카트 바탕 + 까만 글씨 + 간결한 '우측 3단' 표기)
     function renderPtlScanSuccessHero(res) {
       var loc = window.PTL_CORE.getSlotLocationInfo(res.slot_no);
       var th = loc.theme;
-      var isYellow = (loc.dockPos === 3);
 
-      var fillBg = th.frame || th.bgStrong;
+      var fillBg = th.pdaBg || th.bg || '#7DD3FC';
       var fillBorder = th.frameDark || th.border;
-      var fgColor = isYellow ? '#1E293B' : '#FFFFFF';
-      var pillBg = isYellow ? 'rgba(30, 41, 59, 0.14)' : 'rgba(255, 255, 255, 0.22)';
+      var fgColor = '#000000';
+      var pillBg = 'rgba(255, 255, 255, 0.72)';
 
       var box = document.getElementById('ptlHeroBox');
       var pill = document.getElementById('ptlHeroLocPill');
@@ -2980,15 +2973,15 @@
       box.style.color = fgColor;
       pill.style.background = pillBg;
       pill.style.color = fgColor;
-      pill.textContent = loc.shortLabel;
+      pill.textContent = loc.compactLabel || (th.arrow + ' ' + loc.side + ' ' + loc.tierLabel);
 
       num.className = 'ptl-hero-num';
       num.textContent = String(res.slot_no);
 
       if (res.tote_done) {
-        sub.textContent = '토트 투입 완료 (' + res.tote_scanned + ' / ' + res.tote_total + '개)';
+        sub.textContent = '토트 완료 (' + res.tote_scanned + ' / ' + res.tote_total + '개)';
       } else {
-        sub.textContent = '이 토트 남음 ' + res.tote_remaining + '개 (' + res.tote_scanned + ' / ' + res.tote_total + ')';
+        sub.textContent = '토트 잔여 ' + res.tote_remaining + '개 (' + res.tote_scanned + ' / ' + res.tote_total + ')';
       }
 
       box.classList.remove('pop');
@@ -2997,10 +2990,9 @@
       setTimeout(function() { box.classList.remove('pop'); }, 150);
 
       document.getElementById('ptlToteDetailText').innerHTML = res.tote_done
-        ? '<span style="color:#15803D;">' + res.tote_scanned + ' / ' + res.tote_total + ' (완료)</span>'
-        : '<span style="color:#0369A1;">' + res.tote_scanned + ' / ' + res.tote_total + ' (잔여 ' + res.tote_remaining + ')</span>';
-      document.getElementById('ptlLotRemainText').textContent = (res.lot_remaining || 0) + '개';
-      document.getElementById('ptlSkuStrip').textContent = 'SKU: ' + (res.sku || '-') + ' | LOT: ' + (res.lot || '-');
+        ? '<span style="color:#475569;">남은 수량 0개 (' + res.tote_scanned + ' / ' + res.tote_total + ' · 완료)</span>'
+        : '<span style="color:#0369A1;">남은 수량 ' + res.tote_remaining + '개 (' + res.tote_scanned + ' / ' + res.tote_total + ')</span>';
+      document.getElementById('ptlSkuStrip').textContent = 'SKU: ' + (res.sku || '-');
     }
 
     function renderPtlScanErrorHero(title, message) {
@@ -3020,19 +3012,25 @@
       sub.textContent = message || '바코드를 확인해 주세요.';
     }
 
-    function triggerPtlCardFlash(ok) {
+    // 스캔 성공 시 해당 L카트 색상으로 0.25초(250ms) 번쩍 / 오류 시 빨간색 0.45초 번쩍
+    function triggerPtlCardFlash(ok, cartTheme) {
       var card = document.getElementById('ptlSortCard');
       if (!card) return;
       if (ptlState.flashTimer) { clearTimeout(ptlState.flashTimer); ptlState.flashTimer = null; }
-      card.classList.remove('ptl-flash-ok', 'ptl-flash-err');
+      card.classList.remove('ptl-flash-cart', 'ptl-flash-err');
+      if (ok && cartTheme) {
+        card.style.setProperty('--ptl-flash-bg', cartTheme.frame || cartTheme.bgStrong || '#00A8E8');
+        card.style.setProperty('--ptl-flash-border', cartTheme.frameDark || cartTheme.border || '#0284C7');
+      }
       void card.offsetWidth;
-      card.classList.add(ok ? 'ptl-flash-ok' : 'ptl-flash-err');
+      card.classList.add(ok ? 'ptl-flash-cart' : 'ptl-flash-err');
       ptlState.flashTimer = setTimeout(function() {
-        card.classList.remove('ptl-flash-ok', 'ptl-flash-err');
+        card.classList.remove('ptl-flash-cart', 'ptl-flash-err');
         ptlState.flashTimer = null;
-      }, ok ? 240 : 480);
+      }, ok ? 250 : 450);
     }
 
+    // 숫자와 '번' 사이 짧은 쉼표 휴지 + 또박또박한 속도(rate 1.02)로 인식성 향상
     function speakPtlSlotNumber(slotNo) {
       if (!ptlState.ttsEnabled) return;
       if (!('speechSynthesis' in window)) return;
@@ -3043,11 +3041,12 @@
           window.speechSynthesis.cancel();
           var utter = new SpeechSynthesisUtterance(spoken);
           utter.lang = 'ko-KR';
-          utter.rate = 1.35;
+          utter.rate = 1.02;
+          utter.pitch = 1.0;
           utter.volume = 1.0;
           window.speechSynthesis.speak(utter);
         } catch (e) {}
-      }, 45);
+      }, 60);
     }
 
     function showPtlDoneView() {
@@ -3155,7 +3154,8 @@
         ptlInput.disabled = false;
 
         if (res && res.ok) {
-          triggerPtlCardFlash(true);
+          var scannedLoc = window.PTL_CORE.getSlotLocationInfo(res.slot_no);
+          triggerPtlCardFlash(true, scannedLoc.theme);
           beep(true);
           vibratePattern('ok');
           speakPtlSlotNumber(res.slot_no);
@@ -3276,13 +3276,14 @@
         var loc = window.PTL_CORE.getSlotLocationInfo(t.slot_no);
         var col = loc.theme.frame || loc.theme.bgStrong;
         var stTxt = t.is_done
-          ? '<span style="color:#15803D;font-weight:900;">' + t.scanned_qty + '/' + t.total_qty + ' 완료</span>'
+          ? '<span style="color:#64748B;font-weight:900;">' + t.scanned_qty + '/' + t.total_qty + ' 완료</span>'
           : '<span style="color:#0369A1;font-weight:900;">' + t.scanned_qty + '/' + t.total_qty + '</span>';
-        return '<div class="ptl-tote-row">'
+        var rowStyle = t.is_done ? ' style="background:#E2E8F0;color:#64748B;"' : '';
+        return '<div class="ptl-tote-row"' + rowStyle + '>'
           + '<span style="display:flex;align-items:center;gap:6px;font-weight:800;">'
           + '<span class="ptl-cart-dot" style="background:' + col + ';"></span>'
           + '<span>' + t.slot_no + '번</span>'
-          + '<span style="font-size:11px;color:#64748B;font-weight:700;">' + esc(loc.side + '·' + loc.cartLabel + '·' + loc.tierLabel) + '</span>'
+          + '<span style="font-size:11px;color:#64748B;font-weight:700;">' + esc(loc.side + ' ' + loc.tierLabel) + '</span>'
           + '</span>'
           + stTxt
           + '</div>';

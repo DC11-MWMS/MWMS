@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Manual PTL 공용 코어 모듈 (ptl_core.js v1.1.0)
+// DC11 MWMS - Manual PTL 공용 코어 모듈 (ptl_core.js v1.2.0)
 // - PC(ptl.js) 및 PDA(pda.html) 공통 사용
 // - ISO 3166-1 숫자 3자리 -> 영문 2자리 국가코드 표준 매핑
 // - 53자리 Pricetag / IT69 바코드 파서
@@ -54,7 +54,8 @@
       arrow: '▶',
       frame: '#00A8E8',     // L자형 카트 프레임 색 (파랑)
       frameDark: '#0284C7',
-      bg: '#DBEAFE',        // 번호 바탕색
+      pdaBg: '#7DD3FC',     // PDA 번호판 바탕 (검정 글씨 고대비 파랑)
+      bg: '#DBEAFE',
       bgStrong: '#0284C7',
       border: '#0284C7',
       text: '#0C4A6E',
@@ -68,7 +69,8 @@
       arrow: '▶',
       frame: '#16A34A',     // L자형 카트 프레임 색 (초록)
       frameDark: '#15803D',
-      bg: '#DCFCE7',        // 번호 바탕색
+      pdaBg: '#86EFAC',     // PDA 번호판 바탕 (검정 글씨 고대비 초록)
+      bg: '#DCFCE7',
       bgStrong: '#16A34A',
       border: '#16A34A',
       text: '#14532D',
@@ -82,7 +84,8 @@
       arrow: '◀',
       frame: '#FACC15',     // L자형 카트 프레임 색 (노랑)
       frameDark: '#CA8A04',
-      bg: '#FEF08A',        // 번호 바탕색
+      pdaBg: '#FEF08A',     // PDA 번호판 바탕 (검정 글씨 고대비 노랑)
+      bg: '#FEF08A',
       bgStrong: '#EAB308',
       border: '#CA8A04',
       text: '#713F12',
@@ -96,7 +99,8 @@
       arrow: '◀',
       frame: '#7C3AED',     // L자형 카트 프레임 색 (보라)
       frameDark: '#6D28D9',
-      bg: '#EDE9FE',        // 번호 바탕색
+      pdaBg: '#D8B4FE',     // PDA 번호판 바탕 (검정 글씨 고대비 보라)
+      bg: '#EDE9FE',
       bgStrong: '#7C3AED',
       border: '#7C3AED',
       text: '#4C1D95',
@@ -110,7 +114,8 @@
       arrow: '★',
       frame: '#F97316',
       frameDark: '#EA580C',
-      bg: '#FFEDD5',        // 121~ 초과 슬롯 (오렌지 톤)
+      pdaBg: '#FDBA74',     // PDA 번호판 바탕 (검정 글씨 고대비 주황)
+      bg: '#FFEDD5',
       bgStrong: '#EA580C',
       border: '#F97316',
       text: '#7C2D12',
@@ -141,6 +146,7 @@
         rowInCart: 0,
         cartPos: 0,
         theme: CART_THEMES[0],
+        compactLabel: `★ 추가 ${n}번`,
         shortLabel: `추가 · ${n}번`,
         fullLabel: `보조 토트 · ${n}번`
       };
@@ -168,6 +174,7 @@
       rowInCart,
       cartPos,
       theme,
+      compactLabel: `${theme.arrow} ${theme.side} ${tier}단`,
       shortLabel: `${theme.arrow} ${theme.side} · ${theme.cartLabel} · ${tier}단`,
       fullLabel: `${theme.side} ${theme.cartLabel} ${tier}단 (${n}번)`
     };
@@ -237,7 +244,7 @@
 
   function slotToKoreanTTS(slotNo) {
     const n = parseInt(slotNo, 10);
-    if (isNaN(n) || n <= 0) return String(slotNo) + '번';
+    if (isNaN(n) || n <= 0) return String(slotNo) + ', 번';
     const digits = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
     let res = '';
     const hu = Math.floor((n % 1000) / 100);
@@ -246,7 +253,8 @@
     if (hu > 0) res += (hu === 1 ? '' : digits[hu]) + '백';
     if (te > 0) res += (te === 1 ? '' : digits[te]) + '십';
     if (on > 0) res += digits[on];
-    return res + '번';
+    // 숫자와 '번' 사이에 짧은 쉼표 휴지를 넣어 1번/2번 등 짧은 번호 인식성 향상
+    return res + ', 번';
   }
 
   const WORKER_PALETTE = [

@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.1.0 - L자형 카트·세로형 토트·PC 워크스테이션)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.2.0 - 75x50 라벨·완료 회색·동적 작업자 아이콘)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -15,8 +15,8 @@
   const DEFAULT_SUPABASE_KEY = 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR';
 
   const DEFAULT_LABEL_CFG = {
-    label_w: 65,
-    label_h: 30,
+    label_w: 75,
+    label_h: 50,
     include_header: true,
     show_location: true,
     use_border: true
@@ -528,6 +528,36 @@
         color: #475569;
         line-height: 1.3;
       }
+      .ptl-aisle-workers {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: flex-start;
+        gap: 8px 6px;
+        width: 100%;
+        min-height: 62px;
+      }
+      .ptl-aisle-person {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        width: 42px;
+      }
+      .ptl-aisle-person-name {
+        font-size: 9.5px;
+        font-weight: 800;
+        color: #0F172A;
+        background: #FFFFFF;
+        border: 1px solid #CBD5E1;
+        border-radius: 4px;
+        padding: 1px 4px;
+        max-width: 46px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        line-height: 1.2;
+      }
 
       /* Individual Portrait Tote Slot Cell (54px x 68px 세로형 토트) */
       .ptl-cell {
@@ -552,7 +582,7 @@
       }
       .ptl-cell.empty:hover { transform: none; box-shadow: none; }
       .ptl-cell.in-prog { background: #E0F2FE; border-color: #0284C7; }
-      .ptl-cell.done { background: #DCFCE7; border-color: #15803D; }
+      .ptl-cell.done { background: #E2E8F0; border-color: #94A3B8; }
       .ptl-cell.shortage { background: #FFEDD5; border-color: #EA580C; }
 
       .ptl-slot-num {
@@ -560,18 +590,19 @@
         font-variant-numeric: tabular-nums; text-align: center;
       }
       .ptl-cell.empty .ptl-slot-num { color: #CBD5E1; font-size: 14px; font-weight: 700; }
-      .ptl-cell.done .ptl-slot-num { color: #14532D; }
+      .ptl-cell.done .ptl-slot-num { color: #64748B; }
       .ptl-slot-qty {
         font-size: 10.5px; font-weight: 800; color: #475569;
         font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap;
       }
       .ptl-cell.in-prog .ptl-slot-qty { color: #0369A1; }
-      .ptl-cell.done .ptl-slot-qty { color: #15803D; }
+      .ptl-cell.done .ptl-slot-qty { color: #64748B; }
       .ptl-cell-bar {
         width: 100%; height: 4px; background: #E2E8F0; border-radius: 99px; overflow: hidden;
       }
+      .ptl-cell.done .ptl-cell-bar { background: #CBD5E1; }
       .ptl-cell-bar-fill { height: 100%; background: #0284C7; transition: width 0.18s; }
-      .ptl-cell.done .ptl-cell-bar-fill { background: #16A34A; }
+      .ptl-cell.done .ptl-cell-bar-fill { background: #94A3B8; }
       .ptl-cell.shortage .ptl-cell-bar-fill { background: #EA580C; }
       .ptl-cell-worker {
         width: 100%; text-align: center; font-size: 9px; font-weight: 700; color: #64748B;
@@ -629,7 +660,7 @@
       }
       .ptl-zone-card:hover { border-color: var(--ms-topbar); box-shadow: 0 4px 12px rgba(0,36,61,0.1); }
       .ptl-zone-card.active { border-top-color: #0284C7; }
-      .ptl-zone-card.done { border-top-color: #16A34A; }
+      .ptl-zone-card.done { border-top-color: #94A3B8; background: #F8FAFC; }
       .ptl-zone-card.idle-warn { border-top-color: #F59E0B; background: #FFFBEB; }
       .ptl-zc-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
       .ptl-zc-title { font-size: 15px; font-weight: 900; color: var(--ms-navy); }
@@ -1116,7 +1147,7 @@
           <div class="ptl-legend-items">
             <span class="ptl-lg"><span class="ptl-lg-box" style="background:#FFFFFF;border-color:#94A3B8;"></span>미투입</span>
             <span class="ptl-lg"><span class="ptl-lg-box" style="background:#EFF6FF;border-color:#38BDF8;"></span>진행 중</span>
-            <span class="ptl-lg"><span class="ptl-lg-box" style="background:#DCFCE7;border-color:#16A34A;"></span>토트 완료</span>
+            <span class="ptl-lg"><span class="ptl-lg-box" style="background:#E2E8F0;border-color:#94A3B8;"></span>분류 완료</span>
             <span class="ptl-lg"><span class="ptl-lg-box" style="background:#FFEDD5;border-color:#EA580C;"></span>결품 마감</span>
           </div>
           <div class="ptl-legend-items">
@@ -1142,8 +1173,8 @@
       ` : ''}
     `;
 
+    renderActiveWorkersDOM();
     if (hasBatch) {
-      renderActiveWorkersDOM();
       renderRecentLogsDOM();
       if (isPcScan && b.status === 'ACTIVE') {
         setTimeout(() => {
@@ -1156,7 +1187,7 @@
 
   function renderBatchStatusBadge(status) {
     if (status === 'ACTIVE') return '<span class="badge badge-manager">진행 중</span>';
-    if (status === 'DONE') return '<span class="badge badge-active">분류 완료</span>';
+    if (status === 'DONE') return '<span class="badge" style="background:#E2E8F0;color:#475569;">분류 완료</span>';
     if (status === 'SHORTAGE_DONE') return '<span class="badge" style="background:#FFEDD5;color:#9A3412;">결품 마감</span>';
     return '<span class="badge badge-worker">' + esc(status) + '</span>';
   }
@@ -1243,15 +1274,43 @@
   }
 
   /**
-   * 중앙 작업 통로 내 작업자 아이콘 SVG
+   * 중앙 작업 통로 내 개별 작업자 아이콘 SVG
    */
-  function renderWorkerAisleSvgHtml() {
+  function renderWorkerAisleSvgHtml(shirtColor, headColor, opacityVal) {
+    const sc = shirtColor || '#00243D';
+    const hc = headColor || '#3196C4';
+    const op = opacityVal != null ? opacityVal : 1;
     return `
-      <svg width="34" height="44" viewBox="0 0 34 44" fill="none" xmlns="http://www.w3.org/2000/svg" opacity="0.72">
-        <circle cx="17" cy="9" r="5.5" fill="#3196C4"/>
-        <path d="M7 24C7 19.5 10.6 16.5 17 16.5C23.4 16.5 27 19.5 27 24V29H23V41H18.5V31H15.5V41H11V29H7V24Z" fill="#00243D"/>
+      <svg width="28" height="36" viewBox="0 0 34 44" fill="none" xmlns="http://www.w3.org/2000/svg" opacity="${op}">
+        <circle cx="17" cy="9" r="5.5" fill="${hc}"/>
+        <path d="M7 24C7 19.5 10.6 16.5 17 16.5C23.4 16.5 27 19.5 27 24V29H23V41H18.5V31H15.5V41H11V29H7V24Z" fill="${sc}"/>
       </svg>
     `;
+  }
+
+  /**
+   * 투입 인원 수에 맞춰 중앙 작업 통로 사람 아이콘 생성 (1명→1사람, 2명→2사람, 3명→3사람...)
+   */
+  function renderAisleWorkersHtml() {
+    if (!P.activeWorkers || !P.activeWorkers.length) {
+      return `
+        <div class="ptl-aisle-person" title="작업자 대기 중">
+          ${renderWorkerAisleSvgHtml('#94A3B8', '#CBD5E1', 0.55)}
+          <span class="ptl-aisle-person-name" style="color:#64748B;">대기</span>
+        </div>
+      `;
+    }
+    return P.activeWorkers.map((w) => {
+      const col = window.PTL_CORE.getWorkerColor(w.worker_name);
+      const dirTxt = w.direction === 'DESC' ? '역' : '정';
+      const shortName = String(w.worker_name || '').slice(0, 4);
+      return `
+        <div class="ptl-aisle-person" title="${esc(w.worker_name)} (${dirTxt}방향)">
+          ${renderWorkerAisleSvgHtml(col, '#00243D', 1)}
+          <span class="ptl-aisle-person-name" style="border-color:${col};">${esc(shortName)}(${dirTxt})</span>
+        </div>
+      `;
+    }).join('');
   }
 
   /**
@@ -1274,7 +1333,6 @@
     const labelHtml = `
       <div class="ptl-lcart-side-lbl" style="background:${th.bg};color:${th.text};">
         <span>${esc(th.cartLabel)}</span>
-        <span style="font-size:9.5px;opacity:0.8;margin-top:2px;">${esc(opts.subLabel)}</span>
       </div>
     `;
     const totesHtml = `<div class="ptl-lcart-totes">${cellsHtml}</div>`;
@@ -1352,9 +1410,9 @@
           <div class="ptl-work-aisle">
             <span class="ptl-aisle-front">▲ PC 정면</span>
             <div class="ptl-aisle-mid">
-              ${renderWorkerAisleSvgHtml()}
+              <div id="ptl-aisle-workers" class="ptl-aisle-workers">${renderAisleWorkersHtml()}</div>
               <div class="ptl-aisle-arrows">◀ 좌측 | 우측 ▶</div>
-              <div class="ptl-aisle-label">작업자<br>이동 통로</div>
+              <div class="ptl-aisle-label" id="ptl-aisle-count-lbl">작업자 ${P.activeWorkers.length}명</div>
             </div>
             <div style="font-size:10px;color:#94A3B8;font-weight:700;">L카트 도킹 구역</div>
           </div>
@@ -1472,16 +1530,21 @@
 
   function renderActiveWorkersDOM() {
     const el = document.getElementById('ptl-active-workers');
-    if (!el) return;
-    if (!P.activeWorkers.length) {
-      el.innerHTML = '<span style="font-size:11.5px;color:var(--text-muted);">투입 작업자 대기 중</span>';
-      return;
+    if (el) {
+      if (!P.activeWorkers.length) {
+        el.innerHTML = '<span style="font-size:11.5px;color:var(--text-muted);">투입 작업자 대기 중</span>';
+      } else {
+        el.innerHTML = P.activeWorkers.map((w) => {
+          const col = window.PTL_CORE.getWorkerColor(w.worker_name);
+          const dirTxt = w.direction === 'DESC' ? '역' : '정';
+          return `<span class="ptl-worker-chip"><span class="ptl-worker-dot" style="background:${col};"></span>${esc(w.worker_name)} (${dirTxt})</span>`;
+        }).join('');
+      }
     }
-    el.innerHTML = P.activeWorkers.map((w) => {
-      const col = window.PTL_CORE.getWorkerColor(w.worker_name);
-      const dirTxt = w.direction === 'DESC' ? '역' : '정';
-      return `<span class="ptl-worker-chip"><span class="ptl-worker-dot" style="background:${col};"></span>${esc(w.worker_name)} (${dirTxt})</span>`;
-    }).join('');
+    const aisleEl = document.getElementById('ptl-aisle-workers');
+    if (aisleEl) aisleEl.innerHTML = renderAisleWorkersHtml();
+    const cntEl = document.getElementById('ptl-aisle-count-lbl');
+    if (cntEl) cntEl.textContent = P.activeWorkers.length > 0 ? `투입 인원 ${P.activeWorkers.length}명` : '작업자 이동 통로';
   }
 
   function renderRecentLogsDOM() {
@@ -2104,8 +2167,8 @@
 
   function executeLabelPrint(batch, totes, includeHeader) {
     if (!batch || !totes || !totes.length) return;
-    const w = Number(P.labelCfg.label_w) || 65;
-    const h = Number(P.labelCfg.label_h) || 30;
+    const w = Number(P.labelCfg.label_w) || 75;
+    const h = Number(P.labelCfg.label_h) || 50;
     const useBorder = !!P.labelCfg.use_border;
     const showLoc = P.labelCfg.show_location !== false;
 
@@ -2114,18 +2177,19 @@
       const loc = window.PTL_CORE.getSlotLocationInfo(t.slot_no);
       return {
         slot_no: t.slot_no,
-        orderkey: t.orderkey,
-        userdefine02: t.userdefine02 || '',
+        loadkey: batch.loadkey || '',
+        orderkey: t.orderkey || '',
+        brand: t.userdefine02 || '',
         orderdate: t.orderdate || '',
-        total_qty: t.total_qty,
-        loc_text: showLoc ? `${loc.side} ${loc.cartLabel} ${loc.tierLabel}` : ''
+        total_qty: t.total_qty || 0,
+        loc_text: showLoc ? `${loc.side} ${loc.tierLabel}` : ''
       };
     });
 
     const totalPages = itemsPayload.length + (includeHeader ? 1 : 0);
     const rangeLabel = `${sorted[0].slot_no}~${sorted[sorted.length - 1].slot_no}번`;
 
-    const printWin = window.open('', '_blank', 'width=920,height=740');
+    const printWin = window.open('', '_blank', 'width=960,height=780');
     if (!printWin) {
       toast('팝업이 차단되었습니다. 브라우저 팝업 허용 후 다시 시도해 주세요.', 'err');
       return;
@@ -2136,33 +2200,86 @@
 <title>DC11 MWMS Manual PTL 라벨 인쇄 (${esc(batch.zone_id)} / ${esc(batch.loadkey)})</title>
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.0/dist/JsBarcode.all.min.js"><\/script>
 <style>
-  body { font-family: 'Malgun Gothic', sans-serif; background: #E2E8F0; margin: 0; padding: 18px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Malgun Gothic', Arial, sans-serif; background: #E2E8F0; padding: 18px; }
   .ctrl { background: #fff; padding: 14px; border-radius: 8px; text-align: center; margin-bottom: 18px; box-shadow: 0 3px 8px rgba(0,0,0,0.08); }
   .btn-pr { background: #00243D; color: #fff; border: none; padding: 10px 22px; font-size: 15px; font-weight: 800; border-radius: 6px; cursor: pointer; }
   .btn-pr:hover { background: #3196C4; }
   .grid { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+
   .lbl {
-    width: ${w}mm; height: ${h}mm; background: #fff;
+    width: ${w}mm; height: ${h}mm; background: #fff; color: #000;
     border: ${useBorder ? '1px solid #000' : 'none'};
-    box-sizing: border-box; position: relative; overflow: hidden;
-    padding: 1.5mm 2mm; display: flex; flex-direction: column; justify-content: space-between;
+    position: relative; overflow: hidden;
+    padding: 1.5mm 2.2mm;
+    display: flex; flex-direction: column; justify-content: space-between;
   }
+
+  /* 동 구분 헤더 라벨 (75x50 기준) */
   .lbl-hdr {
     border: 2px solid #000 !important;
-    align-items: center; justify-content: center; text-align: center;
+    align-items: center; justify-content: center; text-align: center; gap: 2mm;
   }
-  .hdr-zone { font-size: 20px; font-weight: 900; background: #000; color: #fff; padding: 1mm 4mm; border-radius: 2mm; margin-bottom: 1.5mm; }
-  .hdr-lk { font-size: 13px; font-weight: 900; font-family: Consolas, monospace; }
-  .hdr-sub { font-size: 10px; font-weight: 700; margin-top: 1mm; }
-  .row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 1.5mm; }
-  .slot-big { font-size: 32px; font-weight: 900; line-height: 0.9; letter-spacing: -1px; color: #000; }
-  .bc-wrap { flex: 1; text-align: right; overflow: hidden; }
-  .bc-wrap svg { height: 11mm; max-width: 100%; display: block; margin-left: auto; }
-  .ord-txt { font-size: 11px; font-weight: 900; font-family: Consolas, monospace; text-align: right; margin-top: 0.5mm; }
-  .row-bot {
-    display: flex; justify-content: space-between; align-items: center;
-    border-top: 1px solid #000; padding-top: 1mm; font-size: 9.5px; font-weight: 800;
+  .hdr-zone { font-size: 28px; font-weight: 900; background: #000; color: #fff; padding: 1.5mm 6mm; border-radius: 2mm; }
+  .hdr-lk { font-size: 16px; font-weight: 900; font-family: Consolas, monospace; }
+  .hdr-sub { font-size: 13px; font-weight: 800; }
+
+  /* 75x50 표준 포멀 라벨 양식 */
+  .meta-tbl { width: 100%; border-collapse: collapse; }
+  .meta-tbl td {
+    font-size: 11px; font-weight: 800; line-height: 1.25;
+    padding: 0.4mm 0.8mm; border-bottom: 1px solid #CBD5E1;
   }
+  .meta-tbl tr:last-child td { border-bottom: 1.5px solid #000; }
+  .meta-k { width: 34%; color: #000; }
+  .meta-v { width: 66%; text-align: right; font-family: Consolas, monospace; font-size: 12px; font-weight: 900; }
+
+  .loc-row {
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1.5px solid #000;
+    padding: 0.5mm 1mm;
+    min-height: 12.5mm;
+  }
+  .loc-left {
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .loc-lbl { font-size: 26px; font-weight: 900; line-height: 0.95; letter-spacing: -0.5px; }
+  .loc-sub { font-size: 9.5px; font-weight: 800; color: #334155; margin-top: 0.5mm; }
+  .loc-num {
+    font-size: 38px; font-weight: 900; line-height: 0.9;
+    letter-spacing: -1px; font-variant-numeric: tabular-nums;
+    text-align: right; flex: 1;
+  }
+
+  .bc-row {
+    flex: 1;
+    display: flex; align-items: center; justify-content: center;
+    padding: 1mm 1mm 0.5mm;
+    overflow: hidden;
+  }
+  .bc-row svg { width: 96%; height: 12.5mm; display: block; }
+
+  .bot-row {
+    display: flex; align-items: stretch; justify-content: space-between;
+    border-top: 1px solid #94A3B8;
+    min-height: 8.5mm;
+  }
+  .bot-ord {
+    flex: 1.15;
+    display: flex; align-items: center; justify-content: center;
+    font-family: Consolas, monospace; font-size: 13px; font-weight: 900;
+    padding: 0.5mm 1mm;
+  }
+  .bot-brand {
+    flex: 0.95;
+    display: flex; align-items: center; justify-content: center;
+    border: 2px solid #000;
+    font-size: 22px; font-weight: 900; line-height: 1;
+    letter-spacing: 0.5px; padding: 0.5mm 1.5mm;
+    white-space: nowrap; overflow: hidden;
+  }
+  .bot-brand.long-txt { font-size: 16px; }
+
   @media print {
     body { padding: 0; background: #fff; }
     .ctrl { display: none; }
@@ -2191,25 +2308,35 @@
       hDiv.className = 'lbl lbl-hdr';
       hDiv.innerHTML =
         '<div class="hdr-zone">' + batch.zone_id + '</div>' +
-        '<div class="hdr-lk">LK: ' + batch.loadkey + '</div>' +
-        '<div class="hdr-sub">' + batch.rangeLabel + ' (총 ' + batch.count + '장)</div>';
+        '<div class="hdr-lk">Loadkey: ' + batch.loadkey + '</div>' +
+        '<div class="hdr-sub">순번 ' + batch.rangeLabel + ' (총 ' + batch.count + '장)</div>';
       box.appendChild(hDiv);
     }
     items.forEach(function(it, idx) {
+      var brandStr = it.brand || '-';
+      var brandCls = brandStr.length >= 6 ? 'bot-brand long-txt' : 'bot-brand';
       var div = document.createElement('div');
       div.className = 'lbl';
       div.innerHTML =
-        '<div class="row-top">' +
-          '<div class="slot-big">' + it.slot_no + '</div>' +
-          '<div class="bc-wrap"><svg id="bc-' + idx + '"></svg><div class="ord-txt">' + it.orderkey + '</div></div>' +
+        '<table class="meta-tbl">' +
+          '<tr><td class="meta-k">Orderdate</td><td class="meta-v">' + (it.orderdate || '-') + '</td></tr>' +
+          '<tr><td class="meta-k">Loadkey</td><td class="meta-v">' + it.loadkey + '</td></tr>' +
+        '</table>' +
+        '<div class="loc-row">' +
+          '<div class="loc-left">' +
+            '<div class="loc-lbl">LOC:</div>' +
+            (it.loc_text ? '<div class="loc-sub">' + it.loc_text + ' · Q:' + it.total_qty + '</div>' : '') +
+          '</div>' +
+          '<div class="loc-num">' + it.slot_no + '</div>' +
         '</div>' +
-        '<div class="row-bot">' +
-          '<span>' + (it.loc_text || batch.zone_id) + '</span>' +
-          '<span>' + (it.userdefine02 ? it.userdefine02 + ' · ' : '') + 'Q:' + it.total_qty + ' · ' + it.orderdate + '</span>' +
+        '<div class="bc-row"><svg id="bc-' + idx + '"></svg></div>' +
+        '<div class="bot-row">' +
+          '<div class="bot-ord">' + it.orderkey + '</div>' +
+          '<div class="' + brandCls + '">' + brandStr + '</div>' +
         '</div>';
       box.appendChild(div);
       if (typeof JsBarcode !== 'undefined') {
-        JsBarcode('#bc-' + idx, it.orderkey, { format: 'CODE128', displayValue: false, margin: 0, height: 36, width: 1.3 });
+        JsBarcode('#bc-' + idx, it.orderkey, { format: 'CODE128', displayValue: false, margin: 0, height: 46, width: 1.8 });
       }
     });
     setTimeout(function() { window.print(); }, 450);
@@ -2550,7 +2677,7 @@
         <div class="form-group">
           <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
             <input type="checkbox" id="ptl-lc-loc" ${c.show_location ? 'checked' : ''}>
-            <span>라벨 하단에 L카트·단 위치(예: 우측 L카트1 6단) 표기</span>
+            <span>LOC 아래에 위치·수량 보조 표기 (예: 우측 6단 · Q:3)</span>
           </label>
         </div>
         <div class="form-group">
@@ -2559,15 +2686,18 @@
             <span>미리보기 테두리 표시</span>
           </label>
         </div>
-        <button class="btn btn-primary" onclick="window._ptl.saveLabelConfig()">라벨 설정 저장</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-primary" onclick="window._ptl.saveLabelConfig()">라벨 설정 저장</button>
+          <button class="btn btn-outline" onclick="document.getElementById('ptl-lc-w').value=75;document.getElementById('ptl-lc-h').value=50;">75×50 기본값 입력</button>
+        </div>
       </div>
     `;
   }
 
   async function saveLabelConfig() {
     const nextCfg = {
-      label_w: parseInt(document.getElementById('ptl-lc-w').value, 10) || 65,
-      label_h: parseInt(document.getElementById('ptl-lc-h').value, 10) || 30,
+      label_w: parseInt(document.getElementById('ptl-lc-w').value, 10) || 75,
+      label_h: parseInt(document.getElementById('ptl-lc-h').value, 10) || 50,
       include_header: !!document.getElementById('ptl-lc-hdr').checked,
       show_location: !!document.getElementById('ptl-lc-loc').checked,
       use_border: !!document.getElementById('ptl-lc-bd').checked
