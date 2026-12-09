@@ -1,9 +1,9 @@
 // =========================================================
-// DC11 MWMS - Manual PTL 공용 코어 모듈 (ptl_core.js v1.0.0)
+// DC11 MWMS - Manual PTL 공용 코어 모듈 (ptl_core.js v1.1.0)
 // - PC(ptl.js) 및 PDA(pda.html) 공통 사용
 // - ISO 3166-1 숫자 3자리 -> 영문 2자리 국가코드 표준 매핑
 // - 53자리 Pricetag / IT69 바코드 파서
-// - 4카트(5열×6행, PC 중앙 대칭) 물리 위치 & 카트 컬러 계산기
+// - 4카트(5열×6행, PC 중앙 대칭 L자형) 물리 위치 & 카트 컬러 계산기
 // =========================================================
 (function (global) {
   'use strict';
@@ -44,18 +44,21 @@
     '894':'ZM'
   };
 
-  // L카트 1~4 및 초과 슬롯 테마 (PC 전광판 + PDA 화이트톤 번호판 공통)
+  // L카트 1~4 및 초과 슬롯 테마 (현장 4색 L카트 프레임 + PDA 화이트톤 번호판 공통)
+  // L카트1: 하늘/파랑 | L카트2: 초록 | L카트3: 노랑 | L카트4: 보라
   const CART_THEMES = {
     1: {
       dockPos: 1,
       cartLabel: 'L카트1',
       side: '우측',
       arrow: '▶',
-      bg: '#DBEAFE',       // 번호 바탕색 (파랑 톤)
-      bgStrong: '#2563EB',
-      border: '#3B82F6',
-      text: '#1E3A8A',
-      pillBg: '#1D4ED8',
+      frame: '#00A8E8',     // L자형 카트 프레임 색 (파랑)
+      frameDark: '#0284C7',
+      bg: '#DBEAFE',        // 번호 바탕색
+      bgStrong: '#0284C7',
+      border: '#0284C7',
+      text: '#0C4A6E',
+      pillBg: '#0284C7',
       pillText: '#FFFFFF'
     },
     2: {
@@ -63,11 +66,13 @@
       cartLabel: 'L카트2',
       side: '우측',
       arrow: '▶',
-      bg: '#CCFBF1',       // 번호 바탕색 (청록 톤)
-      bgStrong: '#0D9488',
-      border: '#14B8A6',
-      text: '#115E59',
-      pillBg: '#0F766E',
+      frame: '#16A34A',     // L자형 카트 프레임 색 (초록)
+      frameDark: '#15803D',
+      bg: '#DCFCE7',        // 번호 바탕색
+      bgStrong: '#16A34A',
+      border: '#16A34A',
+      text: '#14532D',
+      pillBg: '#15803D',
       pillText: '#FFFFFF'
     },
     3: {
@@ -75,11 +80,13 @@
       cartLabel: 'L카트3',
       side: '좌측',
       arrow: '◀',
-      bg: '#FEF3C7',       // 번호 바탕색 (앰버 톤)
-      bgStrong: '#D97706',
-      border: '#F59E0B',
-      text: '#78350F',
-      pillBg: '#B45309',
+      frame: '#FACC15',     // L자형 카트 프레임 색 (노랑)
+      frameDark: '#CA8A04',
+      bg: '#FEF08A',        // 번호 바탕색
+      bgStrong: '#EAB308',
+      border: '#CA8A04',
+      text: '#713F12',
+      pillBg: '#CA8A04',
       pillText: '#FFFFFF'
     },
     4: {
@@ -87,9 +94,11 @@
       cartLabel: 'L카트4',
       side: '좌측',
       arrow: '◀',
-      bg: '#EDE9FE',       // 번호 바탕색 (바이올렛 톤)
+      frame: '#7C3AED',     // L자형 카트 프레임 색 (보라)
+      frameDark: '#6D28D9',
+      bg: '#EDE9FE',        // 번호 바탕색
       bgStrong: '#7C3AED',
-      border: '#8B5CF6',
+      border: '#7C3AED',
       text: '#4C1D95',
       pillBg: '#6D28D9',
       pillText: '#FFFFFF'
@@ -99,7 +108,9 @@
       cartLabel: '보조 토트',
       side: '추가',
       arrow: '★',
-      bg: '#FFEDD5',       // 121~ 초과 슬롯 (오렌지 톤)
+      frame: '#F97316',
+      frameDark: '#EA580C',
+      bg: '#FFEDD5',        // 121~ 초과 슬롯 (오렌지 톤)
       bgStrong: '#EA580C',
       border: '#F97316',
       text: '#7C2D12',
@@ -162,9 +173,6 @@
     };
   }
 
-  /**
-   * 3자리 숫자 국가코드 -> 2자리 영문 국가코드 변환
-   */
   function resolveCountryCode(numCode, overridesMap) {
     const k = String(numCode || '').trim();
     if (!k) return '';
@@ -172,15 +180,6 @@
     return ISO_NUM_TO_ALPHA2[k] || '';
   }
 
-  /**
-   * 바코드 자동 판별 및 파싱
-   * - 53자리: Pricetag
-   *     mid(3,14)  = manufacturersku
-   *     mid(19,6)  = lottable12
-   *     mid(28,6)  = season
-   *     mid(37,3)  = lottable06 (ISO 숫자 3자리 -> 2자리 변환)
-   * - 그 외: IT69 전체 문자열 매칭
-   */
   function parsePtlBarcode(rawInput, overridesMap) {
     const raw = String(rawInput || '').trim().replace(/[\r\n\t\s]+/g, '');
     if (!raw) {
@@ -216,7 +215,6 @@
       };
     }
 
-    // 13자리/16자리 단순 SKU 스캔 경고 (LOT 검증 불가)
     if (raw.length === 13 || raw.length === 16) {
       return {
         ok: false,
@@ -237,9 +235,6 @@
     };
   }
 
-  /**
-   * 1~120번 숫자를 한국어 한자어 음성 텍스트로 변환 (예: 47 -> "사십칠번")
-   */
   function slotToKoreanTTS(slotNo) {
     const n = parseInt(slotNo, 10);
     if (isNaN(n) || n <= 0) return String(slotNo) + '번';
@@ -254,9 +249,6 @@
     return res + '번';
   }
 
-  /**
-   * 작업자별 고유 테두리 강조 색상 (PC 전광판 펄스 효과용)
-   */
   const WORKER_PALETTE = [
     '#2563EB', '#EA580C', '#7C3AED', '#0D9488',
     '#DB2777', '#CA8A04', '#0891B2', '#4F46E5'
@@ -271,9 +263,6 @@
     return WORKER_PALETTE[Math.abs(h) % WORKER_PALETTE.length];
   }
 
-  /**
-   * 로그인 ID가 고정 PTL 동 계정(PTL1~PTL8)인지 판별
-   */
   function detectFixedZoneId(loginId) {
     const m = String(loginId || '').trim().toUpperCase().match(/^PTL([1-8])$/);
     return m ? ('PTL' + m[1]) : null;

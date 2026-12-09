@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.0.0)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.1.0 - L자형 카트·세로형 토트·PC 워크스테이션)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -352,98 +352,235 @@
         border: 2px solid transparent;
       }
 
-      /* 4-Cart Physical Layout Board (Exact match to center PC diagram) */
+      /* 4-Cart Physical L-Shaped Layout Board (Center PC + Work Aisle + Portrait Totes) */
       .ptl-board-card {
         background: #fff; border: 1px solid var(--border); border-radius: 6px;
-        padding: 12px; margin-bottom: 10px; overflow-x: auto;
+        padding: 12px 14px; margin-bottom: 10px; overflow-x: auto;
       }
       .ptl-board-legend {
         display: flex; align-items: center; justify-content: space-between; gap: 10px;
-        flex-wrap: wrap; margin-bottom: 10px; font-size: 11.5px; color: var(--text-sub);
+        flex-wrap: wrap; margin-bottom: 10px; padding-bottom: 8px;
+        border-bottom: 1px solid var(--border-light); font-size: 11.5px; color: var(--text-sub);
       }
       .ptl-legend-items { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
       .ptl-lg { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
-      .ptl-lg-box { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.18); }
+      .ptl-lg-box { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.22); }
 
-      .ptl-rack-grid {
+      .ptl-floor-wrap {
         display: grid;
-        grid-template-columns: 54px repeat(6, minmax(66px, 1fr)) 52px repeat(6, minmax(66px, 1fr)) 54px;
-        gap: 4px;
-        min-width: 1000px;
+        grid-template-columns: auto 114px auto;
         align-items: stretch;
+        width: fit-content;
+        margin: 0 auto;
+        padding: 4px 2px 6px;
+      }
+      .ptl-wing {
+        display: flex;
+        flex-direction: column;
+      }
+
+      /* Wing Tier Header (exact column match with cart upper grid) */
+      .ptl-wing-hd {
+        display: grid;
+        height: 68px;
+        align-items: end;
+        padding-bottom: 5px;
+      }
+      .ptl-wing-hd.left-hd { grid-template-columns: 46px auto 18px; }
+      .ptl-wing-hd.right-hd { grid-template-columns: 18px auto 46px; }
+      .ptl-tier-row {
+        display: grid;
+        grid-template-columns: repeat(6, 54px);
+        gap: 3px;
+        padding: 0 3px;
       }
       .ptl-tier-hd {
         text-align: center; font-size: 11.5px; font-weight: 800; color: var(--ms-navy);
         background: #EEF2F6; border: 1px solid var(--border); border-radius: 4px;
         padding: 5px 2px;
       }
-      .ptl-pc-hd {
-        text-align: center; font-size: 11.5px; font-weight: 900; color: #fff;
-        background: var(--ms-navy); border-radius: 4px; padding: 5px 2px;
-      }
-      .ptl-cart-label {
-        display: flex; flex-direction: column; align-items: center; justify-content: center;
-        border-radius: 5px; font-size: 11.5px; font-weight: 900; text-align: center;
-        padding: 4px 2px; line-height: 1.25; border: 1.5px solid transparent;
-      }
-      .ptl-pc-pillar {
-        display: flex; flex-direction: column; align-items: center; justify-content: center;
-        background: linear-gradient(180deg, #00243D 0%, #0F3B5C 100%);
-        color: #E0F2FE; border-radius: 5px; font-size: 12px; font-weight: 900;
-        letter-spacing: 1px; gap: 6px; padding: 8px 2px; text-align: center;
+      .ptl-side-hd {
+        text-align: center; font-size: 11.5px; font-weight: 900;
+        border-radius: 4px; padding: 5px 2px; border: 1px solid transparent;
       }
 
-      /* Individual Tote Slot Cell */
+      /* L-Shaped Cart Unit */
+      .ptl-lcart {
+        display: flex;
+        flex-direction: column;
+        margin-bottom: 10px;
+      }
+      .ptl-lcart:last-child { margin-bottom: 0; }
+      .ptl-lcart-upper {
+        display: grid;
+        align-items: stretch;
+      }
+      .ptl-lcart.left-cart .ptl-lcart-upper { grid-template-columns: 46px auto 18px; }
+      .ptl-lcart.right-cart .ptl-lcart-upper { grid-template-columns: 18px auto 46px; }
+
+      .ptl-lcart-side-lbl {
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        font-size: 11px; font-weight: 900; text-align: center; line-height: 1.25;
+        padding: 4px 2px; background: #FFFFFF;
+        border: 1.5px solid #94A3B8; color: var(--ms-navy);
+      }
+      .ptl-lcart.left-cart .ptl-lcart-side-lbl { border-right: none; border-radius: 5px 0 0 0; }
+      .ptl-lcart.right-cart .ptl-lcart-side-lbl { border-left: none; border-radius: 0 5px 0 0; }
+
+      .ptl-lcart-totes {
+        display: grid;
+        grid-template-columns: repeat(6, 54px);
+        gap: 3px;
+        padding: 3px;
+        background: #E2E8F0;
+        border-top: 1.5px solid #94A3B8;
+      }
+
+      /* Solid Seamless L-Frame Bars (Vertical + Horizontal) */
+      .ptl-lcart-vbar {
+        width: 18px;
+        background: var(--cart-frame, #0284C7);
+        position: relative;
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+      }
+      .ptl-lcart.left-cart .ptl-lcart-vbar { border-radius: 4px 4px 0 0; }
+      .ptl-lcart.right-cart .ptl-lcart-vbar { border-radius: 4px 4px 0 0; }
+      .ptl-lcart-hbar {
+        height: 18px;
+        width: 100%;
+        background: var(--cart-frame, #0284C7);
+        box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.14);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 10px; font-weight: 900; letter-spacing: 0.4px;
+        color: var(--cart-bar-text, #FFFFFF);
+      }
+      .ptl-lcart.left-cart .ptl-lcart-hbar { border-radius: 4px 0 5px 5px; }
+      .ptl-lcart.right-cart .ptl-lcart-hbar { border-radius: 0 4px 5px 5px; }
+
+      /* Center PC Workstation & Open Work Aisle */
+      .ptl-center-col {
+        display: flex;
+        flex-direction: column;
+        padding: 0 10px;
+      }
+      .ptl-pc-station {
+        height: 68px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-end;
+        padding-bottom: 4px;
+      }
+      .ptl-pc-zone-tag {
+        margin-top: 2px;
+        padding: 1px 7px;
+        border-radius: 99px;
+        background: var(--ms-navy);
+        color: #7DD3FC;
+        font-size: 10px;
+        font-weight: 900;
+        letter-spacing: 0.4px;
+      }
+      .ptl-work-aisle {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 4px 20px;
+        background: repeating-linear-gradient(
+          180deg,
+          #F8FAFC 0px,
+          #F8FAFC 18px,
+          #F1F5F9 18px,
+          #F1F5F9 36px
+        );
+        border: 1.5px dashed #CBD5E1;
+        border-radius: 6px;
+        color: #64748B;
+        text-align: center;
+      }
+      .ptl-aisle-front {
+        font-size: 10px;
+        font-weight: 800;
+        color: var(--ms-navy);
+        background: #E0F2FE;
+        border: 1px solid #BAE6FD;
+        padding: 2px 7px;
+        border-radius: 99px;
+      }
+      .ptl-aisle-mid {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 4px;
+      }
+      .ptl-aisle-arrows {
+        font-size: 10px;
+        font-weight: 800;
+        color: #475569;
+        white-space: nowrap;
+      }
+      .ptl-aisle-label {
+        font-size: 10.5px;
+        font-weight: 800;
+        color: #475569;
+        line-height: 1.3;
+      }
+
+      /* Individual Portrait Tote Slot Cell (54px x 68px 세로형 토트) */
       .ptl-cell {
         position: relative;
-        min-height: 50px;
-        border-radius: 5px;
-        border: 1.5px solid #CBD5E1;
+        height: 68px;
+        border-radius: 4px;
+        border: 1.5px solid #94A3B8;
         background: #FFFFFF;
-        padding: 4px 5px;
-        display: flex; flex-direction: column; justify-content: space-between;
+        padding: 5px 4px 4px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
         cursor: pointer;
         transition: transform 0.12s, box-shadow 0.15s, border-color 0.15s, background-color 0.15s;
         user-select: none;
+        box-sizing: border-box;
       }
-      .ptl-cell:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(0, 36, 61, 0.14); z-index: 2; }
+      .ptl-cell:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(0, 36, 61, 0.18); z-index: 2; }
       .ptl-cell.empty {
-        background: #F8FAFC; border: 1px dashed #E2E8F0; color: #CBD5E1; cursor: default;
+        background: #F8FAFC; border: 1px dashed #CBD5E1; color: #CBD5E1; cursor: default;
       }
       .ptl-cell.empty:hover { transform: none; box-shadow: none; }
-      .ptl-cell.in-prog { background: #EFF6FF; border-color: #38BDF8; }
-      .ptl-cell.done { background: #DCFCE7; border-color: #16A34A; }
+      .ptl-cell.in-prog { background: #E0F2FE; border-color: #0284C7; }
+      .ptl-cell.done { background: #DCFCE7; border-color: #15803D; }
       .ptl-cell.shortage { background: #FFEDD5; border-color: #EA580C; }
 
-      .ptl-cell-top { display: flex; align-items: baseline; justify-content: space-between; gap: 2px; }
-      .ptl-slot-num { font-size: 16px; font-weight: 900; color: #0F172A; line-height: 1; font-variant-numeric: tabular-nums; }
-      .ptl-cell.empty .ptl-slot-num { color: #CBD5E1; font-size: 13px; font-weight: 700; }
+      .ptl-slot-num {
+        font-size: 17px; font-weight: 900; color: #0F172A; line-height: 1;
+        font-variant-numeric: tabular-nums; text-align: center;
+      }
+      .ptl-cell.empty .ptl-slot-num { color: #CBD5E1; font-size: 14px; font-weight: 700; }
       .ptl-cell.done .ptl-slot-num { color: #14532D; }
-      .ptl-slot-qty { font-size: 11px; font-weight: 800; color: #475569; font-variant-numeric: tabular-nums; }
+      .ptl-slot-qty {
+        font-size: 10.5px; font-weight: 800; color: #475569;
+        font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap;
+      }
       .ptl-cell.in-prog .ptl-slot-qty { color: #0369A1; }
       .ptl-cell.done .ptl-slot-qty { color: #15803D; }
-      .ptl-cell-bar { width: 100%; height: 4px; background: #E2E8F0; border-radius: 99px; overflow: hidden; margin-top: 3px; }
+      .ptl-cell-bar {
+        width: 100%; height: 4px; background: #E2E8F0; border-radius: 99px; overflow: hidden;
+      }
       .ptl-cell-bar-fill { height: 100%; background: #0284C7; transition: width 0.18s; }
       .ptl-cell.done .ptl-cell-bar-fill { background: #16A34A; }
       .ptl-cell.shortage .ptl-cell-bar-fill { background: #EA580C; }
       .ptl-cell-worker {
-        font-size: 9.5px; font-weight: 700; color: #64748B; white-space: nowrap;
-        overflow: hidden; text-overflow: ellipsis; margin-top: 2px; min-height: 12px;
+        width: 100%; text-align: center; font-size: 9px; font-weight: 700; color: #64748B;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 11px; line-height: 1.1;
       }
-
-      /* Cart top-edge stripe */
-      .ptl-cell.c1:not(.empty) { border-top: 3px solid #2563EB; }
-      .ptl-cell.c2:not(.empty) { border-top: 3px solid #0D9488; }
-      .ptl-cell.c3:not(.empty) { border-top: 3px solid #D97706; }
-      .ptl-cell.c4:not(.empty) { border-top: 3px solid #7C3AED; }
-      .ptl-cell.c0:not(.empty) { border-top: 3px solid #EA580C; }
-
-      /* Cart divider gap between row 5 and row 6 */
-      .ptl-cart-gap { grid-column: 1 / -1; height: 6px; }
 
       /* Scan pulse animation */
       @keyframes ptlPulseRing {
-        0% { transform: scale(1.04); }
+        0% { transform: scale(1.06); }
         100% { transform: scale(1); }
       }
       .ptl-cell.pulse {
@@ -983,10 +1120,10 @@
             <span class="ptl-lg"><span class="ptl-lg-box" style="background:#FFEDD5;border-color:#EA580C;"></span>결품 마감</span>
           </div>
           <div class="ptl-legend-items">
-            <span class="ptl-lg" style="color:#1E3A8A;"><span class="ptl-lg-box" style="background:#DBEAFE;border-color:#2563EB;"></span>우측 L카트1</span>
-            <span class="ptl-lg" style="color:#115E59;"><span class="ptl-lg-box" style="background:#CCFBF1;border-color:#0D9488;"></span>우측 L카트2</span>
-            <span class="ptl-lg" style="color:#78350F;"><span class="ptl-lg-box" style="background:#FEF3C7;border-color:#D97706;"></span>좌측 L카트3</span>
-            <span class="ptl-lg" style="color:#4C1D95;"><span class="ptl-lg-box" style="background:#EDE9FE;border-color:#7C3AED;"></span>좌측 L카트4</span>
+            <span class="ptl-lg" style="color:#0369A1;"><span class="ptl-lg-box" style="background:#00A8E8;border-color:#0284C7;"></span>우측 L카트1</span>
+            <span class="ptl-lg" style="color:#15803D;"><span class="ptl-lg-box" style="background:#16A34A;border-color:#15803D;"></span>우측 L카트2</span>
+            <span class="ptl-lg" style="color:#854D0E;"><span class="ptl-lg-box" style="background:#FACC15;border-color:#CA8A04;"></span>좌측 L카트3</span>
+            <span class="ptl-lg" style="color:#6D28D9;"><span class="ptl-lg-box" style="background:#7C3AED;border-color:#6D28D9;"></span>좌측 L카트4</span>
             <span style="color:var(--text-muted);">※ 토트 클릭 시 품목 검수 · 취소 · 단건 라벨 출력</span>
           </div>
         </div>
@@ -1075,80 +1212,196 @@
   }
 
   /**
-   * 정확히 image_8bc327.png 도면과 일치하는 4카트 10행×12열 그리드 생성
-   * 좌측: 6단(61~70), 5단(71~80), 4단(81~90), 3단(91~100), 2단(101~110), 1단(111~120)
-   * 중앙: PC
-   * 우측: 1단(51~60), 2단(41~50), 3단(31~40), 4단(21~30), 5단(11~20), 6단(1~10)
+   * PC 워크스테이션 SVG 아이콘 (전광판 중앙 상단 배치용)
+   */
+  function renderPcStationSvgHtml(zoneId) {
+    return `
+      <div class="ptl-pc-station" title="작업대 PC (${esc(zoneId)})">
+        <svg width="64" height="44" viewBox="0 0 64 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Monitor outer bezel -->
+          <rect x="6" y="2" width="52" height="30" rx="3.5" fill="#00243D" stroke="#0F172A" stroke-width="1.5"/>
+          <!-- Screen -->
+          <rect x="9.5" y="5.5" width="45" height="22.5" rx="1.5" fill="#E0F2FE"/>
+          <!-- Mini PTL layout inside screen -->
+          <rect x="12" y="8" width="15" height="7" rx="1" fill="#FACC15"/>
+          <rect x="12" y="17" width="15" height="8" rx="1" fill="#7C3AED"/>
+          <rect x="37" y="8" width="15" height="7" rx="1" fill="#00A8E8"/>
+          <rect x="37" y="17" width="15" height="8" rx="1" fill="#16A34A"/>
+          <rect x="29.5" y="8" width="5" height="17" rx="1" fill="#94A3B8" opacity="0.5"/>
+          <!-- Power LED -->
+          <circle cx="53.5" cy="29.8" r="1.1" fill="#22C55E"/>
+          <!-- Monitor neck & base -->
+          <rect x="28" y="32" width="8" height="4.5" fill="#334155"/>
+          <rect x="21" y="36" width="22" height="2.6" rx="1.3" fill="#1E293B"/>
+          <!-- Keyboard -->
+          <rect x="14" y="40" width="36" height="3.2" rx="1.2" fill="#475569"/>
+          <line x1="17" y1="41.6" x2="47" y2="41.6" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="2.5 1.5"/>
+        </svg>
+        <span class="ptl-pc-zone-tag">PC · ${esc(zoneId)}</span>
+      </div>
+    `;
+  }
+
+  /**
+   * 중앙 작업 통로 내 작업자 아이콘 SVG
+   */
+  function renderWorkerAisleSvgHtml() {
+    return `
+      <svg width="34" height="44" viewBox="0 0 34 44" fill="none" xmlns="http://www.w3.org/2000/svg" opacity="0.72">
+        <circle cx="17" cy="9" r="5.5" fill="#3196C4"/>
+        <path d="M7 24C7 19.5 10.6 16.5 17 16.5C23.4 16.5 27 19.5 27 24V29H23V41H18.5V31H15.5V41H11V29H7V24Z" fill="#00243D"/>
+      </svg>
+    `;
+  }
+
+  /**
+   * L자형 카트 1대 렌더링 (좌측: ┘ 형태 / 우측: └ 형태, 5행×6열 세로형 토트)
+   */
+  function renderSingleLCartHtml(opts) {
+    const th = window.PTL_CORE.CART_THEMES[opts.dockPos];
+    const frameColor = th.frame || th.bgStrong;
+    const barTextColor = opts.dockPos === 3 ? '#713F12' : '#FFFFFF';
+    const sideCls = opts.side === 'LEFT' ? 'left-cart' : 'right-cart';
+
+    let cellsHtml = '';
+    for (let r = opts.rowStart; r < opts.rowStart + 5; r++) {
+      opts.tiers.forEach((tier) => {
+        const slotNo = opts.baseSlot + (6 - tier) * 10 + r;
+        cellsHtml += renderSingleSlotCellHtml(slotNo);
+      });
+    }
+
+    const labelHtml = `
+      <div class="ptl-lcart-side-lbl" style="background:${th.bg};color:${th.text};">
+        <span>${esc(th.cartLabel)}</span>
+        <span style="font-size:9.5px;opacity:0.8;margin-top:2px;">${esc(opts.subLabel)}</span>
+      </div>
+    `;
+    const totesHtml = `<div class="ptl-lcart-totes">${cellsHtml}</div>`;
+    const vbarHtml = `<div class="ptl-lcart-vbar"></div>`;
+
+    const upperInner = opts.side === 'LEFT'
+      ? (labelHtml + totesHtml + vbarHtml)
+      : (vbarHtml + totesHtml + labelHtml);
+
+    return `
+      <div class="ptl-lcart ${sideCls} c${opts.dockPos}" style="--cart-frame:${frameColor};--cart-bar-text:${barTextColor};">
+        <div class="ptl-lcart-upper">${upperInner}</div>
+        <div class="ptl-lcart-hbar">${esc(th.cartLabel)} (${opts.slotRangeText})</div>
+      </div>
+    `;
+  }
+
+  /**
+   * PC 중앙 작업 통로 + 좌/우 대칭 L자형 카트 4대 레이아웃
+   * 좌측(61~120): L카트3(노랑 ┘, 61~115) / L카트4(보라 ┘, 66~120)
+   * 중앙: PC 워크스테이션 아이콘 + 작업 공간 통로
+   * 우측(1~60):  L카트1(파랑 └, 1~55)   / L카트2(초록 └, 6~60)
    */
   function renderFourCartGridHtml() {
     const leftTiers = [6, 5, 4, 3, 2, 1];
     const rightTiers = [1, 2, 3, 4, 5, 6];
-    const th3 = window.PTL_CORE.CART_THEMES[3];
-    const th4 = window.PTL_CORE.CART_THEMES[4];
-    const th1 = window.PTL_CORE.CART_THEMES[1];
-    const th2 = window.PTL_CORE.CART_THEMES[2];
 
-    let html = '<div class="ptl-rack-grid">';
+    const leftHeaderHtml = `
+      <div class="ptl-wing-hd left-hd">
+        <div class="ptl-side-hd" style="background:#FEF9C3;color:#854D0E;border-color:#FDE047;">좌측</div>
+        <div class="ptl-tier-row">
+          ${leftTiers.map((t) => `<div class="ptl-tier-hd">${t}단</div>`).join('')}
+        </div>
+        <div></div>
+      </div>
+    `;
 
-    // Header Row (Row 1)
-    html += '<div class="ptl-tier-hd" style="background:#FFFBEB;color:#92400E;">좌측</div>';
-    leftTiers.forEach((t) => { html += `<div class="ptl-tier-hd">${t}단</div>`; });
-    html += '<div class="ptl-pc-hd">PC</div>';
-    rightTiers.forEach((t) => { html += `<div class="ptl-tier-hd">${t}단</div>`; });
-    html += '<div class="ptl-tier-hd" style="background:#EFF6FF;color:#1E40AF;">우측</div>';
+    const rightHeaderHtml = `
+      <div class="ptl-wing-hd right-hd">
+        <div></div>
+        <div class="ptl-tier-row">
+          ${rightTiers.map((t) => `<div class="ptl-tier-hd">${t}단</div>`).join('')}
+        </div>
+        <div class="ptl-side-hd" style="background:#E0F2FE;color:#0369A1;border-color:#7DD3FC;">우측</div>
+      </div>
+    `;
 
-    // Grid Rows 2..6 (L카트3 & L카트1), Row 7 (Gap), Rows 8..12 (L카트4 & L카트2)
-    // Left Cart Labels & PC Pillar & Right Cart Labels positioned via explicit grid-row/grid-column
-    html += `<div class="ptl-cart-label" style="grid-column:1;grid-row:2 / span 5;background:${th3.bg};border-color:${th3.border};color:${th3.text};">L카트3<span style="font-size:10px;opacity:0.8;">좌·상</span></div>`;
-    html += `<div class="ptl-cart-label" style="grid-column:1;grid-row:8 / span 5;background:${th4.bg};border-color:${th4.border};color:${th4.text};">L카트4<span style="font-size:10px;opacity:0.8;">좌·하</span></div>`;
-    html += `<div class="ptl-pc-pillar" style="grid-column:8;grid-row:2 / span 11;"><span>PC</span><span style="font-size:10px;color:#7DD3FC;font-weight:700;">${esc(P.currentZoneId)}</span></div>`;
-    html += `<div class="ptl-cart-label" style="grid-column:15;grid-row:2 / span 5;background:${th1.bg};border-color:${th1.border};color:${th1.text};">L카트1<span style="font-size:10px;opacity:0.8;">우·상</span></div>`;
-    html += `<div class="ptl-cart-label" style="grid-column:15;grid-row:8 / span 5;background:${th2.bg};border-color:${th2.border};color:${th2.text};">L카트2<span style="font-size:10px;opacity:0.8;">우·하</span></div>`;
+    const cart3Html = renderSingleLCartHtml({
+      dockPos: 3, side: 'LEFT', tiers: leftTiers, baseSlot: 61, rowStart: 0,
+      subLabel: '좌·상', slotRangeText: '61~65 ··· 111~115'
+    });
+    const cart4Html = renderSingleLCartHtml({
+      dockPos: 4, side: 'LEFT', tiers: leftTiers, baseSlot: 61, rowStart: 5,
+      subLabel: '좌·하', slotRangeText: '66~70 ··· 116~120'
+    });
+    const cart1Html = renderSingleLCartHtml({
+      dockPos: 1, side: 'RIGHT', tiers: rightTiers, baseSlot: 1, rowStart: 0,
+      subLabel: '우·상', slotRangeText: '1~5 ··· 51~55'
+    });
+    const cart2Html = renderSingleLCartHtml({
+      dockPos: 2, side: 'RIGHT', tiers: rightTiers, baseSlot: 1, rowStart: 5,
+      subLabel: '우·하', slotRangeText: '6~10 ··· 56~60'
+    });
 
-    for (let r = 0; r < 10; r++) {
-      const gridRow = r < 5 ? (r + 2) : (r + 3); // row 7 is visual gap between upper & lower carts
-      // Left 6 columns: tier 6..1 -> slot = 61 + (6 - tier)*10 + r
-      leftTiers.forEach((tier, colOffset) => {
-        const slotNo = 61 + (6 - tier) * 10 + r;
-        html += renderSingleSlotCellHtml(slotNo, colOffset + 2, gridRow);
-      });
-      // Right 6 columns: tier 1..6 -> slot = 1 + (6 - tier)*10 + r
-      rightTiers.forEach((tier, colOffset) => {
-        const slotNo = 1 + (6 - tier) * 10 + r;
-        html += renderSingleSlotCellHtml(slotNo, colOffset + 9, gridRow);
-      });
-    }
+    return `
+      <div class="ptl-floor-wrap">
+        <div class="ptl-wing left">
+          ${leftHeaderHtml}
+          ${cart3Html}
+          ${cart4Html}
+        </div>
 
-    html += '</div>';
-    return html;
+        <div class="ptl-center-col">
+          ${renderPcStationSvgHtml(P.currentZoneId)}
+          <div class="ptl-work-aisle">
+            <span class="ptl-aisle-front">▲ PC 정면</span>
+            <div class="ptl-aisle-mid">
+              ${renderWorkerAisleSvgHtml()}
+              <div class="ptl-aisle-arrows">◀ 좌측 | 우측 ▶</div>
+              <div class="ptl-aisle-label">작업자<br>이동 통로</div>
+            </div>
+            <div style="font-size:10px;color:#94A3B8;font-weight:700;">L카트 도킹 구역</div>
+          </div>
+        </div>
+
+        <div class="ptl-wing right">
+          ${rightHeaderHtml}
+          ${cart1Html}
+          ${cart2Html}
+        </div>
+      </div>
+    `;
   }
 
-  function renderSingleSlotCellHtml(slotNo, gridCol, gridRow) {
-    const tote = P.totesMap.get(slotNo) || null;
-    const loc = window.PTL_CORE.getSlotLocationInfo(slotNo);
-    const posStyle = (gridCol && gridRow) ? `grid-column:${gridCol};grid-row:${gridRow};` : '';
-
+  function renderSlotInnerHtml(slotNo, tote) {
     if (!tote) {
-      return `<div id="ptl-slot-${slotNo}" class="ptl-cell empty c${loc.dockPos}" style="${posStyle}">
-        <div class="ptl-cell-top"><span class="ptl-slot-num">${slotNo}</span><span class="ptl-slot-qty">-</span></div>
-      </div>`;
+      return `
+        <span class="ptl-slot-num">${slotNo}</span>
+        <span class="ptl-slot-qty" style="color:#CBD5E1;">-</span>
+        <div class="ptl-cell-bar" style="opacity:0.35;"><div class="ptl-cell-bar-fill" style="width:0%"></div></div>
+        <div class="ptl-cell-worker"></div>
+      `;
     }
-
-    const cls = getCellStatusClass(tote);
     const pct = tote.total_qty > 0 ? Math.min(100, Math.round(((tote.scanned_qty + tote.shortage_qty) / tote.total_qty) * 100)) : 0;
     const qtyTxt = tote.is_done
-      ? (tote.shortage_qty > 0 ? `결품 ${tote.shortage_qty}` : `${tote.scanned_qty}/${tote.total_qty} ✓`)
+      ? (tote.shortage_qty > 0 ? `결품${tote.shortage_qty}` : `${tote.scanned_qty}/${tote.total_qty} ✓`)
       : `${tote.scanned_qty}/${tote.total_qty}`;
     const workerTxt = tote.last_worker_name ? esc(tote.last_worker_name) : '';
 
-    return `<div id="ptl-slot-${slotNo}" class="ptl-cell ${cls} c${loc.dockPos}" style="${posStyle}" onclick="window._ptl.openToteInspect(${slotNo})" title="${slotNo}번 (${esc(tote.orderkey)}) — 클릭하여 검수">
-      <div class="ptl-cell-top">
-        <span class="ptl-slot-num">${slotNo}</span>
-        <span class="ptl-slot-qty">${qtyTxt}</span>
-      </div>
+    return `
+      <span class="ptl-slot-num">${slotNo}</span>
+      <span class="ptl-slot-qty">${qtyTxt}</span>
       <div class="ptl-cell-bar"><div class="ptl-cell-bar-fill" style="width:${pct}%"></div></div>
       <div class="ptl-cell-worker">${workerTxt}</div>
-    </div>`;
+    `;
+  }
+
+  function renderSingleSlotCellHtml(slotNo) {
+    const tote = P.totesMap.get(slotNo) || null;
+    const loc = window.PTL_CORE.getSlotLocationInfo(slotNo);
+
+    if (!tote) {
+      return `<div id="ptl-slot-${slotNo}" class="ptl-cell empty c${loc.dockPos}">${renderSlotInnerHtml(slotNo, null)}</div>`;
+    }
+
+    const cls = getCellStatusClass(tote);
+    return `<div id="ptl-slot-${slotNo}" class="ptl-cell ${cls} c${loc.dockPos}" onclick="window._ptl.openToteInspect(${slotNo})" title="${slotNo}번 (${esc(tote.orderkey)}) — 클릭하여 검수">${renderSlotInnerHtml(slotNo, tote)}</div>`;
   }
 
   function getCellStatusClass(tote) {
@@ -1168,8 +1421,8 @@
           <strong style="color:#9A3412;font-size:12.5px;">추가 슬롯 (121~${overflowSlots[overflowSlots.length - 1]}번 · 보조 토트 ${overflowSlots.length}개 필요)</strong>
           <span style="font-size:11.5px;color:#C2410C;">기본 L카트 4대(120토트) 초과 물량입니다.</span>
         </div>
-        <div class="ptl-overflow-grid">
-          ${overflowSlots.map((n) => renderSingleSlotCellHtml(n, null, null)).join('')}
+        <div class="ptl-overflow-grid" style="grid-template-columns:repeat(auto-fill, 56px);">
+          ${overflowSlots.map((n) => renderSingleSlotCellHtml(n)).join('')}
         </div>
       </div>
     `;
@@ -1183,20 +1436,9 @@
 
     const loc = window.PTL_CORE.getSlotLocationInfo(slotNo);
     const cls = getCellStatusClass(tote);
-    const pct = tote.total_qty > 0 ? Math.min(100, Math.round(((tote.scanned_qty + tote.shortage_qty) / tote.total_qty) * 100)) : 0;
-    const qtyTxt = tote.is_done
-      ? (tote.shortage_qty > 0 ? `결품 ${tote.shortage_qty}` : `${tote.scanned_qty}/${tote.total_qty} ✓`)
-      : `${tote.scanned_qty}/${tote.total_qty}`;
 
     el.className = `ptl-cell ${cls} c${loc.dockPos}`;
-    el.innerHTML = `
-      <div class="ptl-cell-top">
-        <span class="ptl-slot-num">${slotNo}</span>
-        <span class="ptl-slot-qty">${qtyTxt}</span>
-      </div>
-      <div class="ptl-cell-bar"><div class="ptl-cell-bar-fill" style="width:${pct}%"></div></div>
-      <div class="ptl-cell-worker">${tote.last_worker_name ? esc(tote.last_worker_name) : ''}</div>
-    `;
+    el.innerHTML = renderSlotInnerHtml(slotNo, tote);
 
     if (withPulse) {
       const pColor = window.PTL_CORE.getWorkerColor(tote.last_worker_name || 'PC');
