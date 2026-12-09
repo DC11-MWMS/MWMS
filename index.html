@@ -6,9 +6,12 @@
 <title>DC11 MWMS</title>
 <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
 <script src="./config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="./oso.js"></script>
 <script src="./labor.js"></script>
+<script src="./ptl_core.js"></script>
+<script src="./ptl.js"></script>
 <style>
   :root {
     --ms-topbar: #3196C4;
@@ -328,7 +331,7 @@
     gap: 12px;
     flex-wrap: wrap;
   }
-  .page-title-row { display: flex; align-items: center; gap: 12px; }
+  .page-title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .page-title { font-size: 19px; font-weight: 700; color: var(--text-main); }
 
   /* Action Buttons */
@@ -629,7 +632,7 @@
       <form id="login-form" onsubmit="handleLogin(event)">
         <div class="form-group">
           <label for="login-id">아이디 (ID / 사번)</label>
-          <input type="text" id="login-id" class="form-control" placeholder="예: admin" autocomplete="username" required autofocus>
+          <input type="text" id="login-id" class="form-control" placeholder="예: admin, PTL1" autocomplete="username" required autofocus>
         </div>
         <div class="form-group">
           <label for="login-pw">비밀번호</label>
@@ -681,7 +684,7 @@
   <main class="workspace" id="workspace"></main>
 
   <footer class="app-footer">
-    DC11 MWMS · <span id="footer-center">DC11-1</span> · Version <span id="footer-ver">1.1.0</span>
+    DC11 MWMS · <span id="footer-center">DC11-1</span> · Version <span id="footer-ver">1.2.0</span>
   </footer>
 </div>
 
@@ -698,11 +701,11 @@
         <input type="hidden" id="mu-id">
         <div class="form-group">
           <label>로그인 아이디 (ID / 사번) *</label>
-          <input type="text" id="mu-login-id" class="form-control" required placeholder="영문/숫자 (예: jpark, worker01)">
+          <input type="text" id="mu-login-id" class="form-control" required placeholder="영문/숫자 (예: jpark, PTL1)">
         </div>
         <div class="form-group">
           <label>사용자 이름 (표시명) *</label>
-          <input type="text" id="mu-name" class="form-control" required placeholder="예: 홍길동 / James Park">
+          <input type="text" id="mu-name" class="form-control" required placeholder="예: 홍길동 / PTL 1동">
         </div>
         <div class="form-group" id="mu-pw-group">
           <label>초기 비밀번호 *</label>
@@ -797,7 +800,7 @@
               <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('bu-file-input').click()">엑셀 파일 불러오기</button>
             </div>
           </div>
-          <textarea id="bu-textarea" class="form-control" style="height:170px;padding:10px;font-family:Consolas,monospace;font-size:12px;line-height:1.5;resize:vertical;" placeholder="worker001&#9;홍길동&#10;worker002&#9;김철수&#10;worker003&#9;이영희&#9;1234" oninput="previewBulkUsers()"></textarea>
+          <textarea id="bu-textarea" class="form-control" style="height:170px;padding:10px;font-family:Consolas,monospace;font-size:12px;line-height:1.5;resize:vertical;" placeholder="PTL1&#9;PTL 1동&#10;PTL2&#9;PTL 2동&#10;worker001&#9;홍길동&#9;1234" oninput="previewBulkUsers()"></textarea>
         </div>
 
         <div id="bu-preview" style="background:#F8FAFC;border:1px solid var(--border);border-radius:4px;padding:9px 11px;font-size:12px;color:var(--text-sub);">
@@ -928,9 +931,6 @@
 
   // =========================================================
   // 확장형 메뉴 레지스트리
-  // 추후 오토핫키 기능을 하나씩 이식할 때 이 배열에 메뉴를 추가합니다.
-  // storers: ['ALL'] 또는 ['HMOMNI'] 또는 ['VFKR'] 로 브랜드별 분기 가능
-  // roles:   ['ADMIN','MANAGER','WORKER']
   // =========================================================
   const MENU_REGISTRY = [
     {
@@ -938,7 +938,7 @@
       label: 'Outbound',
       items: [
         { id: 'OB_OSO_MANUAL', label: 'OSO Manual Picking', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] },
-        { id: 'OB_PLACEHOLDER', label: 'Manual PTL (예정)', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
+        { id: 'OB_MANUAL_PTL', label: 'Manual PTL', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] }
       ]
     },
     {
@@ -1024,7 +1024,7 @@
   async function boot() {
     if (window.SCE_CONFIG) {
       document.getElementById('footer-center').textContent = window.SCE_CONFIG.CENTER_NAME || 'DC11-1';
-      document.getElementById('footer-ver').textContent = window.SCE_CONFIG.APP_VERSION || '1.1.0';
+      document.getElementById('footer-ver').textContent = window.SCE_CONFIG.APP_VERSION || '1.2.0';
     }
     document.getElementById('ms-color').addEventListener('input', e => {
       document.getElementById('ms-color-hex').value = e.target.value.toUpperCase();
@@ -1133,12 +1133,19 @@
     document.getElementById('login-view').style.display = 'none';
     document.getElementById('app-view').style.display = 'flex';
     renderTopbar();
-    navigate(state.currentPage || 'HOME');
+
+    // 고정 PTL 동 계정(PTL1~PTL8)은 로그인 즉시 해당 동 Manual PTL 전광판으로 진입
+    const isFixedPtl = window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(state.user.login_id);
+    const initialPage = (isFixedPtl && (!state.currentPage || state.currentPage === 'HOME'))
+      ? 'OB_MANUAL_PTL'
+      : (state.currentPage || 'HOME');
+    navigate(initialPage);
   }
 
   function logout() {
     if (typeof window.cleanupOsoTimers === 'function') window.cleanupOsoTimers();
     if (typeof window.cleanupLaborTimers === 'function') window.cleanupLaborTimers();
+    if (typeof window.cleanupPtlTimers === 'function') window.cleanupPtlTimers();
     window.clearSceSession();
     state.user = null;
     state.currentPage = 'HOME';
@@ -1244,6 +1251,9 @@
     if (state.currentPage === 'LAB_STAMP_MONITOR' && pageId !== 'LAB_STAMP_MONITOR' && typeof window.cleanupLaborTimers === 'function') {
       window.cleanupLaborTimers();
     }
+    if (state.currentPage === 'OB_MANUAL_PTL' && pageId !== 'OB_MANUAL_PTL' && typeof window.cleanupPtlTimers === 'function') {
+      window.cleanupPtlTimers();
+    }
     state.currentPage = pageId;
     renderTopbar();
 
@@ -1252,6 +1262,13 @@
         window.renderOsoPage();
       } else {
         showToast('oso.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
+        renderHomePage();
+      }
+    } else if (pageId === 'OB_MANUAL_PTL') {
+      if (typeof window.renderPtlPage === 'function') {
+        window.renderPtlPage();
+      } else {
+        showToast('ptl.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
         renderHomePage();
       }
     } else if (pageId === 'LAB_STAMP_MONITOR') {
@@ -1285,9 +1302,11 @@
 
     const hasHm = state.allowedStorers.some(s => s.storerkey === 'HMOMNI') && (state.activeStorer === 'HMOMNI' || state.activeStorer === 'ALL');
     const osoBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_OSO_MANUAL')">OSO Manual Picking</button>` : '';
+    const ptlBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_MANUAL_PTL')">Manual PTL</button>` : '';
     const laborBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('LAB_STAMP_MONITOR')">작업 및 타각 현황</button>` : '';
     const adminBtns = `<div style="display:flex;gap:8px;flex-wrap:wrap;">
       ${osoBtn}
+      ${ptlBtn}
       ${laborBtn}
       ${u.role === 'ADMIN' ? `<button class="btn btn-primary" onclick="navigate('SETTINGS_USERS')">사용자 및 권한 관리</button>
       <button class="btn btn-outline" onclick="navigate('SETTINGS_STORERS')">브랜드(StorerKey) 관리</button>` : ''}
@@ -1663,7 +1682,6 @@
       const displayName = parts[1] || loginId;
       const customPw = parts[2] || '';
 
-      // 첫 줄 헤더 자동 건너뛰기
       if (!skippedHeader && valid.length === 0 && /^(id|login_id|아이디|사번|rdt\s*id)$/i.test(loginId)) {
         skippedHeader = true;
         continue;
@@ -1746,7 +1764,6 @@
     btn.textContent = '등록 중...';
 
     try {
-      // 최신 계정 목록 재조회 후 신규/중복 정확히 분리
       const latestUsers = await window.sceFetch('app_users?order=id.asc&limit=5000');
       const existingMap = new Map();
       (latestUsers || []).forEach(u => existingMap.set(String(u.login_id || '').toLowerCase(), u));
