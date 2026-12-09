@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.3.0 - 진한 회색 완료·최근 스캔 지속 테두리)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.4.0 - 포멀 문구 정리·결품 마감 롤백)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -175,6 +175,15 @@
     const m = Math.max(0, Math.round(mins));
     const h = Math.floor(m / 60), r = m % 60;
     return h > 0 ? `${h}시간 ${r}분` : `${r}분`;
+  }
+
+  function cleanErrorReason(msg) {
+    let s = String(msg || '알 수 없는 오류').trim();
+    s = s.replace(/사내\s*DB\s*\([^)]*\)\s*에서\s*/gi, '');
+    s = s.replace(/사내\s*DB\s*에서\s*/gi, '');
+    s = s.replace(/KRWMS\s*에서\s*/gi, '');
+    s = s.replace(/KRWMS\s*/gi, '');
+    return s.trim() || '알 수 없는 오류';
   }
 
   // ================= 사운드 & 음성(TTS) =================
@@ -849,8 +858,8 @@
       </div>
 
       <div class="ptl-tabs">
-        <button id="ptl-tab-BOARD" class="ptl-tab ${P.currentTab === 'BOARD' ? 'active' : ''}" onclick="window._ptl.switchTab('BOARD')">전광판 / 작업</button>
-        <button id="ptl-tab-STATUS" class="ptl-tab ${P.currentTab === 'STATUS' ? 'active' : ''}" onclick="window._ptl.switchTab('STATUS')">작업 현황 (8개 동)</button>
+        <button id="ptl-tab-BOARD" class="ptl-tab ${P.currentTab === 'BOARD' ? 'active' : ''}" onclick="window._ptl.switchTab('BOARD')">현황</button>
+        <button id="ptl-tab-STATUS" class="ptl-tab ${P.currentTab === 'STATUS' ? 'active' : ''}" onclick="window._ptl.switchTab('STATUS')">전체 현황 (8개 동)</button>
         <button id="ptl-tab-HISTORY" class="ptl-tab ${P.currentTab === 'HISTORY' ? 'active' : ''}" onclick="window._ptl.switchTab('HISTORY')">배치 이력</button>
       </div>
 
@@ -1107,13 +1116,14 @@
           <button id="ptl-btn-load" class="btn btn-primary" onclick="window._ptl.requestLoadQuery()">조회</button>
           <label class="ptl-switch-label ${isPcScan ? 'on' : ''}" title="PC 유선 스캐너로 직접 분류 투입 (PDA와 동시 협업 가능)">
             <input type="checkbox" ${isPcScan ? 'checked' : ''} onchange="window._ptl.togglePcScan(this.checked)">
-            <span>${isPcScan ? 'PC 스캔 허용 (하이브리드)' : '전광판 전용 (스캔 잠금)'}</span>
+            <span>${isPcScan ? 'PC 스캔 허용' : '현황 전용 (스캔 잠금)'}</span>
           </label>
         </div>
         <div class="ptl-ctrl-right">
           ${hasBatch ? `
             <button class="btn btn-navy" onclick="window._ptl.openPrintModal()">라벨 출력</button>
             <button class="btn btn-outline" onclick="window._ptl.openShortageModal()">잔여 미투입 보기</button>
+            ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">결품 롤백</button>` : ''}
             ${isDone ? '<button class="btn btn-primary" style="background:#10B981;" onclick="window._ptl.clearActiveBatch()">다음 작업 준비</button>' : ''}
           ` : ''}
           <button class="btn btn-outline" onclick="window._ptl.reloadBoard()">새로고침</button>
@@ -1693,7 +1703,7 @@
         })
       });
       const job = Array.isArray(created) ? created[0] : created;
-      setJobBanner('running', `<span>[${esc(P.currentZoneId)}] Loadkey <strong>${esc(lk)}</strong> 조회 요청 중...</span>`);
+      setJobBanner('running', `<span>Loadkey <strong>${esc(lk)}</strong> 조회 중...</span>`);
 
       if (P.activeJobTimer) clearInterval(P.activeJobTimer);
       const startedAt = Date.now();
@@ -1705,18 +1715,16 @@
           const j = rows[0];
           const sec = Math.round((Date.now() - startedAt) / 1000);
 
-          if (j.status === 'PENDING') {
-            setJobBanner('running', `<span>Loadkey <strong>${esc(lk)}</strong> 대기 중 (${sec}초)</span>`);
-          } else if (j.status === 'RUNNING') {
-            setJobBanner('running', `<span>Loadkey <strong>${esc(lk)}</strong> KRWMS 조회 및 적재 중 (${sec}초)</span>`);
+          if (j.status === 'PENDING' || j.status === 'RUNNING') {
+            setJobBanner('running', `<span>Loadkey <strong>${esc(lk)}</strong> 조회 중... (${sec}초)</span>`);
           } else if (j.status === 'DONE') {
             clearInterval(P.activeJobTimer);
             P.activeJobTimer = null;
             if (btn) btn.disabled = false;
             if (inp) inp.value = '';
             const r = j.result || {};
-            setJobBanner('done', `<span>Loadkey <strong>${esc(lk)}</strong> 적재 완료 · <strong>${r.total_totes || 0}토트 / ${(r.total_qty || 0).toLocaleString()}개</strong></span><button class="btn btn-outline btn-sm" onclick="document.getElementById('ptl-job-banner').className='ptl-job-banner'">닫기</button>`);
-            toast(`Loadkey ${lk} 적재 완료 (${r.total_totes || 0}토트 / ${r.total_qty || 0}개)`);
+            setJobBanner('done', `<span>Loadkey <strong>${esc(lk)}</strong> 조회 완료 · <strong>${r.total_totes || 0}토트 / ${(r.total_qty || 0).toLocaleString()}개</strong></span><button class="btn btn-outline btn-sm" onclick="document.getElementById('ptl-job-banner').className='ptl-job-banner'">닫기</button>`);
+            toast(`Loadkey ${lk} 조회 완료 (${r.total_totes || 0}토트 / ${r.total_qty || 0}개)`);
 
             P.lastPcResult = null;
             await loadZoneBoardData(true);
@@ -1735,14 +1743,15 @@
             clearInterval(P.activeJobTimer);
             P.activeJobTimer = null;
             if (btn) btn.disabled = false;
-            setJobBanner('error', `<span>조회 실패: ${esc(j.error_message || '오류')}</span><button class="btn btn-outline btn-sm" onclick="document.getElementById('ptl-job-banner').className='ptl-job-banner'">닫기</button>`);
-            toast('조회 실패: ' + (j.error_message || ''), 'err');
+            const reason = cleanErrorReason(j.error_message);
+            setJobBanner('error', `<span>조회 실패 (사유 : ${esc(reason)})</span><button class="btn btn-outline btn-sm" onclick="document.getElementById('ptl-job-banner').className='ptl-job-banner'">닫기</button>`);
+            toast(`조회 실패 (사유 : ${reason})`, 'err');
           }
         } catch (pollErr) {}
       }, 1100);
     } catch (err) {
       if (btn) btn.disabled = false;
-      toast('조회 요청 등록 실패: ' + err.message, 'err');
+      toast(`조회 실패 (사유 : ${cleanErrorReason(err.message)})`, 'err');
     }
   }
 
@@ -1756,7 +1765,7 @@
       });
       if (P.zonesMap[P.currentZoneId]) P.zonesMap[P.currentZoneId].pc_scan_enabled = !!enabled;
       renderBoardTab();
-      toast(enabled ? 'PC 스캔 입력이 활성화되었습니다.' : '전광판 전용 모드로 전환되었습니다.');
+      toast(enabled ? 'PC 스캔 입력이 활성화되었습니다.' : '현황 전용 모드로 전환되었습니다.');
     } catch (err) {
       toast('모드 전환 실패: ' + err.message, 'err');
     }
@@ -2047,6 +2056,7 @@
         <div class="modal-bd" id="ptl-sh-body">로딩 중...</div>
         <div class="modal-ft">
           <button id="ptl-sh-close-btn" class="btn btn-danger-outline" onclick="window._ptl.confirmShortageClose()">결품 확정 및 Loadkey 마감</button>
+          <button id="ptl-sh-rollback-btn" class="btn btn-primary" style="display:none;background:#EA580C;" onclick="window._ptl.confirmShortageRollback()">결품 마감 취소 (롤백)</button>
           <button class="btn btn-outline" onclick="closeModal('modal-ptl-shortage')">닫기</button>
         </div>
       </div>
@@ -2061,8 +2071,11 @@
     document.getElementById('ptl-sh-title').textContent = `잔여 미투입 / 결품 조회 (Loadkey: ${batch.loadkey})`;
     document.getElementById('ptl-sh-body').innerHTML = '<div style="padding:24px;text-align:center;color:var(--text-muted);">조회 중...</div>';
     const closeBtn = document.getElementById('ptl-sh-close-btn');
+    const rollbackBtn = document.getElementById('ptl-sh-rollback-btn');
     closeBtn.style.display = (batch.status === 'ACTIVE') ? '' : 'none';
     closeBtn.dataset.batchId = batch.id;
+    rollbackBtn.style.display = (batch.status === 'SHORTAGE_DONE' || (batch.shortage_qty || 0) > 0) ? '' : 'none';
+    rollbackBtn.dataset.batchId = batch.id;
     window.openModal('modal-ptl-shortage');
 
     try {
@@ -2074,6 +2087,7 @@
       if (totalRem === 0 && batch.status === 'ACTIVE') {
         closeBtn.style.display = 'none';
       }
+      rollbackBtn.style.display = (batch.status === 'SHORTAGE_DONE' || totalShort > 0) ? '' : 'none';
 
       const rowsHtml = targets.map((it) => {
         const loc = window.PTL_CORE.getSlotLocationInfo(it.slot_no);
@@ -2095,7 +2109,7 @@
       document.getElementById('ptl-sh-body').innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding:9px 12px;background:#FFF7ED;border:1px solid #FDBA74;border-radius:5px;font-size:12.5px;">
           <span>미투입 잔여: <strong style="color:#B91C1C;">${totalRem}개</strong> · 기확정 결품: <strong style="color:#EA580C;">${totalShort}개</strong></span>
-          <span style="color:#9A3412;">실물 결품 확인 후 마감하면 미투입 수량이 결품으로 확정됩니다.</span>
+          <span style="color:#9A3412;">${(batch.status === 'SHORTAGE_DONE' || totalShort > 0) ? '잘못 결품 마감한 경우 하단 [결품 마감 취소 (롤백)]으로 복구할 수 있습니다.' : '실물 결품 확인 후 마감하면 미투입 수량이 결품으로 확정됩니다.'}</span>
         </div>
         <div class="table-card">
           <div class="table-scroll" style="max-height:380px;">
@@ -2127,6 +2141,33 @@
       await loadZoneBoardData(false);
     } catch (err) {
       toast('결품 마감 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function confirmShortageRollback(explicitBatchId) {
+    const btn = document.getElementById('ptl-sh-rollback-btn');
+    const batchId = explicitBatchId || (btn ? btn.dataset.batchId : null) || (P.activeBatch ? P.activeBatch.id : null);
+    if (!batchId) return;
+    if (!confirm('결품 마감을 취소하고 미투입 수량을 다시 분류 진행 상태로 되돌리시겠습니까?')) return;
+
+    try {
+      const res = await window.sceFetch('rpc/ptl_rollback_shortage', {
+        method: 'POST',
+        body: JSON.stringify({ p_batch_id: batchId })
+      });
+      if (!res || !res.ok) {
+        toast((res && res.message) ? res.message : '결품 롤백할 수 없는 상태입니다.', 'err');
+        return;
+      }
+      window.closeModal('modal-ptl-shortage');
+      toast(`결품 롤백 완료 (복구 ${res.restored_qty || 0}개 · 분류 재개)`);
+      if (P.currentTab === 'HISTORY') {
+        await loadHistoryTab();
+      } else {
+        await loadZoneBoardData(true);
+      }
+    } catch (err) {
+      toast('결품 롤백 실패: ' + err.message, 'err');
     }
   }
 
@@ -2574,9 +2615,10 @@
         <td style="color:var(--text-sub);">${formatDT(b.started_at)}</td>
         <td style="color:var(--text-sub);">${formatDT(b.completed_at)}</td>
         <td>
-          <div style="display:flex;gap:4px;">
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
             <button class="btn btn-outline btn-sm" onclick="window._ptl.printHistoryBatch('${esc(b.id)}')">라벨</button>
             <button class="btn btn-outline btn-sm" onclick="window._ptl.inspectHistoryShortage('${esc(b.id)}')">미투입/결품</button>
+            ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">롤백</button>` : ''}
           </div>
         </td>
       </tr>`;
@@ -2596,7 +2638,7 @@
             <thead>
               <tr>
                 <th>동</th><th>Loadkey</th><th>상태</th><th>토트</th><th>수량</th>
-                <th>결품</th><th>조회자</th><th>시작 일시</th><th>완료 일시</th><th style="width:140px;">관리</th>
+                <th>결품</th><th>조회자</th><th>시작 일시</th><th>완료 일시</th><th style="width:185px;">관리</th>
               </tr>
             </thead>
             <tbody>${tbodyHtml}</tbody>
@@ -2872,7 +2914,7 @@
     switchZone,
     openZoneFromCard: (zoneId) => {
       if (P.fixedZoneId && P.fixedZoneId !== zoneId) {
-        toast(`고정 동 계정(${P.fixedZoneId})은 본인 동 전광판만 조작할 수 있습니다.`, 'err');
+        toast(`고정 동 계정(${P.fixedZoneId})은 본인 동 현황만 조작할 수 있습니다.`, 'err');
         return;
       }
       switchZone(zoneId);
@@ -2888,6 +2930,7 @@
     openToteInspect,
     openShortageModal: () => openShortageModal(P.activeBatch),
     confirmShortageClose,
+    confirmShortageRollback,
     openPrintModal: () => openPrintModal(P.activeBatch, null),
     confirmPrintModal,
     refreshStatus: () => loadStatusTab(false),
