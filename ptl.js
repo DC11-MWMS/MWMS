@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.4.0 - 포멀 문구 정리·결품 마감 롤백)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.5.0 - 수량·동선 최적화 토트 배치·미매핑 슬롯 숨김)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -20,6 +20,12 @@
     include_header: true,
     show_location: true,
     use_border: true
+  };
+
+  const DEFAULT_ALLOC_CFG = {
+    cart_fill_order: 'FRONT_FIRST',
+    side_balance: 'BALANCED',
+    sku_grouping: true
   };
 
   const DEFAULT_BREAK_TIMES = [
@@ -71,6 +77,7 @@
 
     // Config & master caches
     labelCfg: Object.assign({}, DEFAULT_LABEL_CFG),
+    allocCfg: Object.assign({}, DEFAULT_ALLOC_CFG),
     countryOverrides: {},      // num_code -> alpha2
     countryOverrideRows: [],
     breakTimes: DEFAULT_BREAK_TIMES.slice(),
@@ -587,8 +594,17 @@
         box-sizing: border-box;
       }
       .ptl-cell:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(0, 36, 61, 0.18); z-index: 2; }
+      .ptl-lcart.unused-cart {
+        opacity: 0.36;
+      }
+      .ptl-lcart.unused-cart .ptl-lcart-totes {
+        background: #F1F5F9;
+      }
       .ptl-cell.empty {
         background: #F8FAFC; border: 1px dashed #CBD5E1; color: #CBD5E1; cursor: default;
+      }
+      .ptl-cell.empty.unmapped {
+        background: #F1F5F9; border: 1px dashed #E2E8F0; color: transparent;
       }
       .ptl-cell.empty:hover { transform: none; box-shadow: none; }
       .ptl-cell.in-prog { background: #E0F2FE; border-color: #0284C7; }
@@ -701,6 +717,27 @@
         display: inline-block; padding: 2px 8px; border-radius: 99px;
         background: #DBEAFE; color: #1D4ED8; font-weight: 800; font-size: 12px;
       }
+      .ptl-alloc-group {
+        background: #F8FAFC; border: 1px solid var(--border); border-radius: 6px;
+        padding: 12px 14px; margin-bottom: 12px;
+      }
+      .ptl-alloc-group-title {
+        font-size: 12.5px; font-weight: 900; color: var(--ms-navy); margin-bottom: 8px;
+      }
+      .ptl-alloc-opt {
+        display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px;
+        background: #fff; border: 1.5px solid #CBD5E1; border-radius: 5px;
+        cursor: pointer; margin-bottom: 6px;
+      }
+      .ptl-alloc-opt:last-child { margin-bottom: 0; }
+      .ptl-alloc-opt:hover { border-color: var(--ms-topbar); }
+      .ptl-alloc-opt input { margin-top: 3px; }
+      .ptl-alloc-opt strong { font-size: 12.5px; color: var(--ms-navy); display: block; }
+      .ptl-alloc-opt span { font-size: 11.5px; color: var(--text-sub); line-height: 1.4; }
+      .ptl-alloc-summary {
+        background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 6px;
+        padding: 10px 13px; margin-bottom: 14px; font-size: 11.5px; color: #1E3A8A; line-height: 1.65;
+      }
     `;
     document.head.appendChild(style);
   }
@@ -710,7 +747,7 @@
     const [zones, overrides, uiRows] = await Promise.all([
       window.sceFetch('ptl_zones?order=zone_id.asc').catch(() => []),
       window.sceFetch('ptl_country_overrides?order=num_code.asc').catch(() => []),
-      window.sceFetch('oso_ui_configs?config_key=in.(PTL_LABEL_CONFIG,OSO_BREAK_TIMES)').catch(() => [])
+      window.sceFetch('oso_ui_configs?config_key=in.(PTL_LABEL_CONFIG,PTL_ALLOC_CONFIG,OSO_BREAK_TIMES)').catch(() => [])
     ]);
 
     P.zonesMap = {};
@@ -725,6 +762,9 @@
     (uiRows || []).forEach((u) => {
       if (u.config_key === 'PTL_LABEL_CONFIG' && u.config_value) {
         P.labelCfg = Object.assign({}, DEFAULT_LABEL_CFG, u.config_value);
+      }
+      if (u.config_key === 'PTL_ALLOC_CONFIG' && u.config_value) {
+        P.allocCfg = Object.assign({}, DEFAULT_ALLOC_CFG, u.config_value);
       }
       if (u.config_key === 'OSO_BREAK_TIMES' && Array.isArray(u.config_value)) {
         P.breakTimes = u.config_value;
@@ -1351,12 +1391,21 @@
     const sideCls = opts.side === 'LEFT' ? 'left-cart' : 'right-cart';
 
     let cellsHtml = '';
+    let mappedCount = 0;
     for (let r = opts.rowStart; r < opts.rowStart + 5; r++) {
       opts.tiers.forEach((tier) => {
         const slotNo = opts.baseSlot + (6 - tier) * 10 + r;
+        if (P.totesMap.has(slotNo)) mappedCount++;
         cellsHtml += renderSingleSlotCellHtml(slotNo);
       });
     }
+
+    const hasBatch = !!P.activeBatch;
+    const isUnused = hasBatch && mappedCount === 0;
+    const unusedCls = isUnused ? ' unused-cart' : '';
+    const hbarText = hasBatch
+      ? (isUnused ? `${th.cartLabel} (미사용)` : `${th.cartLabel} · ${mappedCount}토트`)
+      : `${th.cartLabel} (${opts.slotRangeText})`;
 
     const labelHtml = `
       <div class="ptl-lcart-side-lbl" style="background:${th.bg};color:${th.text};">
@@ -1371,9 +1420,9 @@
       : (vbarHtml + totesHtml + labelHtml);
 
     return `
-      <div class="ptl-lcart ${sideCls} c${opts.dockPos}" style="--cart-frame:${frameColor};--cart-bar-text:${barTextColor};">
+      <div class="ptl-lcart ${sideCls} c${opts.dockPos}${unusedCls}" style="--cart-frame:${frameColor};--cart-bar-text:${barTextColor};">
         <div class="ptl-lcart-upper">${upperInner}</div>
-        <div class="ptl-lcart-hbar">${esc(th.cartLabel)} (${opts.slotRangeText})</div>
+        <div class="ptl-lcart-hbar">${esc(hbarText)}</div>
       </div>
     `;
   }
@@ -1457,6 +1506,8 @@
 
   function renderSlotInnerHtml(slotNo, tote) {
     if (!tote) {
+      // Loadkey 조회된 상태에서는 미매핑 슬롯 번호를 숨겨 작업자 시인성 확보
+      if (P.activeBatch) return '';
       return `
         <span class="ptl-slot-num">${slotNo}</span>
         <span class="ptl-slot-qty" style="color:#CBD5E1;">-</span>
@@ -1528,7 +1579,8 @@
     const loc = window.PTL_CORE.getSlotLocationInfo(slotNo);
 
     if (!tote) {
-      return `<div id="ptl-slot-${slotNo}" class="ptl-cell empty c${loc.dockPos}">${renderSlotInnerHtml(slotNo, null)}</div>`;
+      const unmappedCls = P.activeBatch ? ' unmapped' : '';
+      return `<div id="ptl-slot-${slotNo}" class="ptl-cell empty${unmappedCls} c${loc.dockPos}">${renderSlotInnerHtml(slotNo, null)}</div>`;
     }
 
     const cls = getCellStatusClass(tote);
@@ -2212,6 +2264,21 @@
     document.body.appendChild(div);
   }
 
+  function buildCartBreakdownText(totes) {
+    const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 0: 0 };
+    (totes || []).forEach((t) => {
+      const loc = window.PTL_CORE.getSlotLocationInfo(t.slot_no);
+      counts[loc.dockPos] = (counts[loc.dockPos] || 0) + 1;
+    });
+    const parts = [];
+    if (counts[1] > 0) parts.push(`L카트1: ${counts[1]}`);
+    if (counts[3] > 0) parts.push(`L카트3: ${counts[3]}`);
+    if (counts[2] > 0) parts.push(`L카트2: ${counts[2]}`);
+    if (counts[4] > 0) parts.push(`L카트4: ${counts[4]}`);
+    if (counts[0] > 0) parts.push(`보조: ${counts[0]}`);
+    return parts.join(' · ');
+  }
+
   function openPrintModal(batchObj, totesList) {
     const batch = batchObj || P.activeBatch;
     const totes = totesList || Array.from(P.totesMap.values()).sort((a, b) => a.slot_no - b.slot_no);
@@ -2223,9 +2290,11 @@
     ensurePrintModal();
     P.printTargetBatch = batch;
     P.printTargetTotes = totes;
+    const cartSummary = buildCartBreakdownText(totes);
     document.getElementById('ptl-pr-info').innerHTML =
       `대상: <strong>${esc(batch.zone_id)}</strong> · Loadkey <strong>${esc(batch.loadkey)}</strong><br>` +
-      `순번 범위: <strong>1 ~ ${totes[totes.length - 1].slot_no}번</strong> (총 ${totes.length}장) · 용지: ${P.labelCfg.label_w}×${P.labelCfg.label_h}mm`;
+      `출력 매수: <strong>총 ${totes.length}장</strong> (${esc(cartSummary)})<br>` +
+      `<span style="color:var(--text-sub);font-size:11.5px;">용지 크기: ${P.labelCfg.label_w}×${P.labelCfg.label_h}mm</span>`;
     document.getElementById('ptl-pr-mode').value = 'ALL';
     document.getElementById('ptl-pr-range-wrap').style.display = 'none';
     document.getElementById('ptl-pr-range').value = '';
@@ -2294,6 +2363,7 @@
     });
 
     const totalPages = itemsPayload.length + (includeHeader ? 1 : 0);
+    const cartSummary = buildCartBreakdownText(sorted);
     const rangeLabel = `${sorted[0].slot_no}~${sorted[sorted.length - 1].slot_no}번`;
 
     const printWin = window.open('', '_blank', 'width=960,height=780');
@@ -2399,14 +2469,14 @@
 <div class="ctrl">
   <button class="btn-pr" onclick="window.print()">인쇄하기 (Ctrl + P) — 총 ${totalPages}장</button>
   <div style="margin-top:8px;font-size:13px;font-weight:700;color:#0F172A;">
-    [${esc(batch.zone_id)}] Loadkey: ${esc(batch.loadkey)} · 순번 ${esc(rangeLabel)} (${itemsPayload.length}장${includeHeader ? ' + 동 구분 헤더 1장' : ''})
+    [${esc(batch.zone_id)}] Loadkey: ${esc(batch.loadkey)} · 총 ${itemsPayload.length}장 (${esc(cartSummary)})${includeHeader ? ' + 동 구분 헤더 1장' : ''}
   </div>
   <div style="margin-top:4px;font-size:12px;color:#64748B;">용지 크기 <b>${w}×${h}mm</b>, 여백 <b>없음</b>으로 설정하세요.</div>
 </div>
 <div class="grid" id="labels"></div>
 <script>
   var includeHeader = ${includeHeader ? 'true' : 'false'};
-  var batch = ${JSON.stringify({ zone_id: batch.zone_id, loadkey: batch.loadkey, rangeLabel: rangeLabel, count: itemsPayload.length })};
+  var batch = ${JSON.stringify({ zone_id: batch.zone_id, loadkey: batch.loadkey, cartSummary: cartSummary, count: itemsPayload.length })};
   var items = ${JSON.stringify(itemsPayload)};
   window.onload = function() {
     var box = document.getElementById('labels');
@@ -2416,7 +2486,8 @@
       hDiv.innerHTML =
         '<div class="hdr-zone">' + batch.zone_id + '</div>' +
         '<div class="hdr-lk">Loadkey: ' + batch.loadkey + '</div>' +
-        '<div class="hdr-sub">순번 ' + batch.rangeLabel + ' (총 ' + batch.count + '장)</div>';
+        '<div class="hdr-sub">총 ' + batch.count + '장</div>' +
+        '<div style="font-size:10.5px;font-weight:700;margin-top:0.5mm;">' + batch.cartSummary + '</div>';
       box.appendChild(hDiv);
     }
     items.forEach(function(it, idx) {
@@ -2674,6 +2745,7 @@
         <div class="modal-bd" style="max-height:78vh;">
           <div class="ptl-set-tabs">
             <button id="ptl-st-zones" class="ptl-set-tab" onclick="window._ptl.switchSettingsTab('zones')">동별 운영 설정</button>
+            <button id="ptl-st-alloc" class="ptl-set-tab" onclick="window._ptl.switchSettingsTab('alloc')">토트 배치 설정</button>
             <button id="ptl-st-label" class="ptl-set-tab" onclick="window._ptl.switchSettingsTab('label')">라벨 인쇄 설정</button>
             <button id="ptl-st-country" class="ptl-set-tab" onclick="window._ptl.switchSettingsTab('country')">국가코드 매핑</button>
           </div>
@@ -2695,11 +2767,12 @@
   }
 
   function switchSettingsTab(tab) {
-    ['zones', 'label', 'country'].forEach((t) => {
+    ['zones', 'alloc', 'label', 'country'].forEach((t) => {
       const btn = document.getElementById('ptl-st-' + t);
       if (btn) btn.className = 'ptl-set-tab' + (t === tab ? ' active' : '');
     });
     if (tab === 'zones') renderSettingsZones();
+    else if (tab === 'alloc') renderSettingsAlloc();
     else if (tab === 'label') renderSettingsLabel();
     else renderSettingsCountry();
   }
@@ -2758,6 +2831,107 @@
       toast(`${zoneId} 설정이 저장되었습니다.`);
     } catch (err) {
       toast('설정 저장 실패: ' + err.message, 'err');
+    }
+  }
+
+  function renderSettingsAlloc() {
+    const body = document.getElementById('ptl-settings-body');
+    const c = P.allocCfg;
+    body.innerHTML = `
+      <div>
+        <div class="ptl-alloc-summary">
+          <strong>기본 배치 원칙 (고정):</strong> 주문 총 수량이 많은 순서대로 <strong>6단 → 1단</strong> 순으로 배치합니다.<br>
+          • <strong>30건 이하:</strong> L카트1 (1대) 단독 사용 &nbsp;|&nbsp;
+          • <strong>31~60건:</strong> 전방 2대 (L카트1 · L카트3)<br>
+          • <strong>61~90건:</strong> 3대 (L카트1 · L카트3 · L카트2) &nbsp;|&nbsp;
+          • <strong>91~120건:</strong> 4대 전체 (121건 초과분은 소량 주문부터 보조 토트 배정)
+        </div>
+
+        <div class="ptl-alloc-group">
+          <div class="ptl-alloc-group-title">1. 다중 카트 채움 순서 (61건 이상)</div>
+          <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-ac-fill" value="FRONT_FIRST" ${c.cart_fill_order !== 'TIER_FIRST' ? 'checked' : ''}>
+            <div>
+              <strong>전방·상단 우선 (권장 · 기본)</strong>
+              <span>같은 단에서도 PC와 가까운 앞쪽 카트(L카트1·3)를 먼저 채운 뒤 뒤쪽 카트(L카트2·4)로 확장해 이동 동선을 줄입니다.</span>
+            </div>
+          </label>
+          <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-ac-fill" value="TIER_FIRST" ${c.cart_fill_order === 'TIER_FIRST' ? 'checked' : ''}>
+            <div>
+              <strong>단(높이) 일괄 우선</strong>
+              <span>앞/뒤 구분 없이 6단 전체를 모두 채운 뒤 5단으로 내려가 상단 배치를 극대화합니다.</span>
+            </div>
+          </label>
+        </div>
+
+        <div class="ptl-alloc-group">
+          <div class="ptl-alloc-group-title">2. 좌·우 물량 배분</div>
+          <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-ac-side" value="BALANCED" ${c.side_balance !== 'RIGHT_FIRST' ? 'checked' : ''}>
+            <div>
+              <strong>좌·우 균등 교차 (권장 · 기본)</strong>
+              <span>다량 주문을 좌·우 카트에 번갈아 배정해 양쪽 총 수량을 균등하게 맞춥니다. (2인 협업 시 권장)</span>
+            </div>
+          </label>
+          <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-ac-side" value="RIGHT_FIRST" ${c.side_balance === 'RIGHT_FIRST' ? 'checked' : ''}>
+            <div>
+              <strong>우측 우선 순차</strong>
+              <span>우측 카트를 먼저 채운 뒤 좌측 카트로 순차 배정합니다.</span>
+            </div>
+          </label>
+        </div>
+
+        <div class="ptl-alloc-group">
+          <div class="ptl-alloc-group-title">3. 동선 최적화</div>
+          <label class="ptl-alloc-opt">
+            <input type="checkbox" id="ptl-ac-sku" ${c.sku_grouping !== false ? 'checked' : ''}>
+            <div>
+              <strong>공통 SKU 인접 배치 (권장 · 기본 ON)</strong>
+              <span>동일 수량대 주문 중 겹치는 SKU가 많은 주문끼리 같은 쪽 인접 토트에 묶어 연속 스캔 동선을 단축합니다.</span>
+            </div>
+          </label>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:11.5px;color:var(--text-muted);">※ 저장 후 새로 조회하는 Loadkey부터 적용됩니다.</span>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-outline" onclick="window._ptl.resetAllocDefault()">기본값 복원</button>
+            <button class="btn btn-primary" onclick="window._ptl.saveAllocConfig()">배치 설정 저장</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  async function saveAllocConfig(overrideCfg) {
+    const fillEl = document.querySelector('input[name="ptl-ac-fill"]:checked');
+    const sideEl = document.querySelector('input[name="ptl-ac-side"]:checked');
+    const skuEl = document.getElementById('ptl-ac-sku');
+
+    const nextCfg = overrideCfg || {
+      cart_fill_order: (fillEl && fillEl.value === 'TIER_FIRST') ? 'TIER_FIRST' : 'FRONT_FIRST',
+      side_balance: (sideEl && sideEl.value === 'RIGHT_FIRST') ? 'RIGHT_FIRST' : 'BALANCED',
+      sku_grouping: skuEl ? !!skuEl.checked : true
+    };
+    try {
+      const u = getUser();
+      await window.sceFetch('oso_ui_configs', {
+        method: 'POST',
+        headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          config_key: 'PTL_ALLOC_CONFIG',
+          config_value: nextCfg,
+          updated_by: u.login_id || '',
+          updated_at: new Date().toISOString()
+        })
+      });
+      P.allocCfg = Object.assign({}, DEFAULT_ALLOC_CFG, nextCfg);
+      renderSettingsAlloc();
+      toast('토트 배치 설정이 저장되었습니다.');
+    } catch (err) {
+      toast('저장 실패: ' + err.message, 'err');
     }
   }
 
@@ -2945,6 +3119,8 @@
     openSettings,
     switchSettingsTab,
     saveZoneFlag,
+    saveAllocConfig,
+    resetAllocDefault: () => saveAllocConfig(Object.assign({}, DEFAULT_ALLOC_CFG)),
     saveLabelConfig,
     addCountryOverride,
     delCountryOverride,
