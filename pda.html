@@ -175,10 +175,31 @@
       padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1.5px solid #E8EEF3;
     }
     .ptl-nav-link {
-      font-size: 13.5px; font-weight: 800; color: #00243D; cursor: pointer;
+      font-size: 13px; font-weight: 800; color: #00243D; cursor: pointer; white-space: nowrap;
     }
     .ptl-nav-link.blue { color: #0284C7; }
     .ptl-nav-link.green { color: #059669; }
+
+    /* Zebra 등 소형 PDA 1줄 고정 상단 메뉴 바 (구분선 포함, 줄바꿈 방지) */
+    .ptl-toolbar {
+      display: flex; align-items: stretch; width: 100%;
+      background: #F8FAFC; border: 1.5px solid #CBD5E1; border-radius: 8px;
+      overflow: hidden; margin-bottom: 7px;
+    }
+    .ptl-tb-btn {
+      flex: 1 1 auto; width: auto; margin-top: 0; padding: 7px 3px;
+      border: none; border-right: 1px solid #CBD5E1; border-radius: 0;
+      background: transparent; color: #00243D;
+      font-size: 11.5px; font-weight: 900; line-height: 1.15;
+      white-space: nowrap; text-align: center; cursor: pointer;
+    }
+    .ptl-tb-btn:last-child { border-right: none; }
+    .ptl-tb-btn:active { background: #E2E8F0; }
+    .ptl-tb-btn.blue { color: #0284C7; }
+    .ptl-tb-btn.purple { color: #7C3AED; }
+    .ptl-tb-btn.green { color: #059669; }
+    .ptl-tb-btn.tts-on { background: #ECFDF5; color: #047857; }
+    .ptl-tb-btn.tts-off { background: #F1F5F9; color: #64748B; }
 
     /* 8개 동 선택 2x4 그리드 */
     .ptl-zone-grid {
@@ -298,7 +319,7 @@
       background: rgba(255, 255, 255, 0.24);
     }
     .ptl-hero-num {
-      font-size: clamp(92px, 31vw, 138px);
+      font-size: clamp(82px, 28vw, 132px);
       font-weight: 900;
       line-height: 0.94;
       letter-spacing: -2px;
@@ -407,6 +428,7 @@
       .next-preview { padding: 6px 8px; }
       input, select, button { padding: 9px 10px; font-size: 14px; margin-top: 5px; }
       .btn-tts, .ptl-tts-light, .ptl-dir-btn { padding: 4px 8px; font-size: 12px; margin-top: 0; }
+      .ptl-tb-btn { padding: 6px 2px; font-size: 11px; margin-top: 0; }
       .btn-store-list { padding: 5px 8px; font-size: 12px; margin-top: 0; }
       .ptl-hero-box { padding: 9px 8px 8px; margin-bottom: 6px; }
       #status, #sortStatus, #ptlStatus { margin-top: 4px; font-size: 13px; min-height: 18px; }
@@ -645,16 +667,12 @@
     <div id="ptlSortView">
       <div id="ptlMainContent">
         <div class="ptl-card" id="ptlSortCard">
-          <div class="ptl-top-nav">
-            <span class="ptl-nav-link blue" onclick="goBackToPtlZones()">&lt; 동 선택</span>
-            <div style="display:flex;gap:4px;align-items:center;">
-              <button id="ptlTtsBtn" class="ptl-tts-light" onclick="togglePtlTts()">🔊 음성 ON</button>
-              <button class="ptl-tts-cfg-btn" onclick="openPtlTtsModal()" title="음성 속도/간격 설정">설정</button>
-            </div>
-            <div style="display:flex;gap:10px;align-items:center;">
-              <span class="ptl-nav-link" style="color:#7C3AED;" onclick="openPtlToteStatusModal()">토트현황</span>
-              <span class="ptl-nav-link green" onclick="refreshPtlActiveZone()">새로고침</span>
-            </div>
+          <div class="ptl-toolbar">
+            <button class="ptl-tb-btn blue" onclick="goBackToPtlZones()">◀ 동선택</button>
+            <button id="ptlTtsBtn" class="ptl-tb-btn tts-on" onclick="togglePtlTts()">🔊 ON</button>
+            <button class="ptl-tb-btn" onclick="openPtlTtsModal()">설정</button>
+            <button class="ptl-tb-btn purple" onclick="openPtlToteStatusModal()">현황</button>
+            <button class="ptl-tb-btn green" onclick="refreshPtlActiveZone()">새로고침</button>
           </div>
 
           <div class="ptl-meta-row">
@@ -694,8 +712,6 @@
         </div>
 
         <div id="ptlStatus">스캔 대기 중</div>
-
-        <button class="ptl-undo-btn" onclick="doPtlUndoLastScan()">직전 스캔 취소 (-1)</button>
       </div>
 
       <div id="ptlDoneContent" style="display:none;">
@@ -2962,11 +2978,13 @@
       var btn = document.getElementById('ptlTtsBtn');
       if (!btn) return;
       if (ptlState.ttsEnabled) {
-        btn.innerText = '🔊 음성 ON';
-        btn.classList.remove('off');
+        btn.innerText = '🔊 ON';
+        btn.classList.add('tts-on');
+        btn.classList.remove('tts-off');
       } else {
-        btn.innerText = '🔇 음성 OFF';
-        btn.classList.add('off');
+        btn.innerText = '🔇 OFF';
+        btn.classList.remove('tts-on');
+        btn.classList.add('tts-off');
       }
     }
 
@@ -3043,6 +3061,7 @@
       pill.textContent = '스캔 대기';
       num.className = 'ptl-hero-num msg-mode';
       num.textContent = '-';
+      sub.style.display = 'block';
       sub.textContent = '상품 택(IT69 또는 53자리 Pricetag) 스캔';
 
       document.getElementById('ptlToteDetailText').textContent = '- / -';
@@ -3075,11 +3094,8 @@
       num.className = 'ptl-hero-num';
       num.textContent = String(res.slot_no);
 
-      if (res.tote_done) {
-        sub.textContent = '토트 완료 (' + res.tote_scanned + ' / ' + res.tote_total + '개)';
-      } else {
-        sub.textContent = '토트 잔여 ' + res.tote_remaining + '개 (' + res.tote_scanned + ' / ' + res.tote_total + ')';
-      }
+      sub.style.display = 'none';
+      sub.textContent = '';
 
       box.classList.remove('pop');
       void box.offsetWidth;
@@ -3106,6 +3122,7 @@
       pill.textContent = '스캔 오류';
       num.className = 'ptl-hero-num msg-mode';
       num.textContent = title || '오류';
+      sub.style.display = 'block';
       sub.textContent = message || '바코드를 확인해 주세요.';
     }
 
@@ -3318,7 +3335,7 @@
             return;
           }
 
-          document.getElementById('ptlStatus').innerHTML = '<span style="color:#15803D;">[' + res.slot_no + '번] 투입 안내 완료 · 다음 상품 스캔</span>';
+          document.getElementById('ptlStatus').innerHTML = '<span style="color:#15803D;">[' + res.slot_no + '번] 스캔 완료 · 다음 상품 스캔</span>';
         } else {
           stopTTS();
           beep(false);
