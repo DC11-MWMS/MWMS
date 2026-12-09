@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.5.0 - 수량·동선 최적화 토트 배치·미매핑 슬롯 숨김)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.6.0 - 대형 작업자 모드·세로 10줄 로그)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -47,6 +47,7 @@
     fixedZoneId: null,         // PTL1~PTL8 계정이면 해당 동 고정
     currentZoneId: 'PTL1',
     currentTab: 'BOARD',       // 'BOARD' | 'STATUS' | 'HISTORY'
+    workerMode: false,         // 대형 작업자 모드 (PTL1~8 자동 진입, 타 계정 토글)
     pcVoiceEnabled: true,
 
     // Bridge & Realtime state
@@ -672,18 +673,208 @@
         gap: 6px; margin-top: 8px;
       }
 
-      /* Recent Logs Strip */
+      /* Recent Logs (Compact Vertical 10-Line List below layout) */
       .ptl-logs-card {
         background: #fff; border: 1px solid var(--border); border-radius: 5px;
-        padding: 9px 12px;
+        padding: 8px 11px;
       }
-      .ptl-log-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
-      .ptl-log-chip {
-        display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px;
-        border-radius: 4px; background: #F8FAFC; border: 1px solid var(--border-light);
-        font-size: 11.5px; color: var(--text-main);
+      .ptl-log-list {
+        margin-top: 6px; border: 1px solid var(--border-light); border-radius: 4px;
+        overflow: hidden; background: #fff;
       }
-      .ptl-log-chip.undo { background: #FEF2F2; border-color: #FECACA; color: #991B1B; text-decoration: line-through; }
+      .ptl-log-row {
+        display: grid;
+        grid-template-columns: 62px 52px minmax(110px, 1fr) 68px 88px 46px;
+        align-items: center; gap: 6px;
+        padding: 3.5px 8px; font-size: 11px; color: var(--text-main);
+        border-bottom: 1px solid #F1F5F9; line-height: 1.3;
+      }
+      .ptl-log-row:last-child { border-bottom: none; }
+      .ptl-log-row:nth-child(even) { background: #F8FAFC; }
+      .ptl-log-row.hd {
+        background: #EEF2F6; font-weight: 800; color: var(--ms-navy);
+        font-size: 10.5px; border-bottom: 1px solid var(--border);
+      }
+      .ptl-log-row.undo {
+        background: #FEF2F2; color: #991B1B; text-decoration: line-through; opacity: 0.78;
+      }
+
+      /* ================= 작업자 모드 (Worker Full-Screen Large Layout) ================= */
+      body.ptl-worker-mode {
+        background: #EEF2F6;
+      }
+      body.ptl-worker-mode .topbar {
+        display: none !important;
+      }
+      body.ptl-worker-mode .workspace {
+        max-width: none !important;
+        width: 100% !important;
+        padding: 6px 10px 14px !important;
+        margin: 0 !important;
+      }
+
+      /* Worker Mode Top Bar (Line 1: Huge Zone + Quick Tabs + Actions) */
+      .ptl-wm-bar {
+        background: #00243D;
+        color: #FFFFFF;
+        border-radius: 6px;
+        padding: 6px 12px;
+        margin-bottom: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        box-shadow: 0 2px 6px rgba(0, 36, 61, 0.2);
+      }
+      .ptl-wm-left, .ptl-wm-right {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      }
+      .ptl-wm-zone-badge {
+        display: inline-flex; align-items: center; justify-content: center;
+        padding: 4px 16px; border-radius: 6px;
+        background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
+        border: 2px solid #7DD3FC;
+        color: #FFFFFF;
+        font-size: 22px; font-weight: 900; letter-spacing: 0.6px; line-height: 1.1;
+        box-shadow: 0 0 10px rgba(56, 189, 248, 0.3);
+        white-space: nowrap;
+      }
+      .ptl-wm-zone-sel {
+        padding: 4px 12px; border-radius: 6px;
+        background: #0284C7; border: 2px solid #7DD3FC; color: #FFFFFF;
+        font-size: 20px; font-weight: 900; cursor: pointer; line-height: 1.1;
+      }
+      .ptl-wm-zone-sel option { background: #00243D; color: #FFFFFF; font-size: 15px; }
+
+      .ptl-wm-tabs {
+        display: inline-flex; align-items: center; gap: 4px;
+        background: rgba(255, 255, 255, 0.08); padding: 3px; border-radius: 6px;
+      }
+      .ptl-wm-tab {
+        padding: 5px 12px; border-radius: 4px; border: none;
+        background: transparent; color: #CBD5E1;
+        font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+      }
+      .ptl-wm-tab:hover { background: rgba(255, 255, 255, 0.14); color: #FFFFFF; }
+      .ptl-wm-tab.active { background: #FFFFFF; color: #00243D; }
+
+      .ptl-wm-btn {
+        padding: 5px 10px; border-radius: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        background: rgba(255, 255, 255, 0.1);
+        color: #FFFFFF; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+      }
+      .ptl-wm-btn:hover { background: rgba(255, 255, 255, 0.22); }
+      .ptl-wm-btn.danger { border-color: #FCA5A5; color: #FECACA; }
+      .ptl-wm-btn.danger:hover { background: rgba(239, 68, 68, 0.35); color: #FFFFFF; }
+
+      /* Worker Mode Slim Sub-bar (Line 2: Loadkey + Inline Progress + Actions) */
+      .ptl-wm-subbar {
+        background: #FFFFFF; border: 1px solid var(--border); border-radius: 6px;
+        padding: 6px 10px; margin-bottom: 6px;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      }
+      .ptl-wm-sub-left, .ptl-wm-sub-right {
+        display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+      }
+      .ptl-wm-lk-input {
+        height: 30px; width: 148px; padding: 0 8px; border: 1.5px solid #93C5FD;
+        border-radius: 4px; font-size: 12.5px; font-weight: 800; background: #F8FAFC;
+      }
+      .ptl-wm-lk-input:focus { outline: none; border-color: var(--ms-topbar); background: #FFFFFF; }
+      .ptl-wm-inline-meta {
+        display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        padding: 3px 10px; border-radius: 5px;
+        background: #F8FAFC; border: 1px solid #CBD5E1;
+        font-size: 12.5px; font-weight: 800; color: var(--ms-navy);
+      }
+      .ptl-wm-mini-pbar {
+        width: 96px; height: 8px; background: #E2E8F0; border-radius: 99px; overflow: hidden; display: inline-block; vertical-align: middle;
+      }
+
+      /* Maximized 100%-Width 4-Cart Layout in Worker Mode */
+      body.ptl-worker-mode .ptl-job-banner {
+        padding: 6px 12px; margin-bottom: 6px; font-size: 12px;
+      }
+      body.ptl-worker-mode .ptl-scan-panel {
+        padding: 7px 12px; margin-bottom: 6px;
+        grid-template-columns: 280px 1fr; gap: 10px;
+      }
+      body.ptl-worker-mode .ptl-scan-input { height: 36px; font-size: 14px; }
+      body.ptl-worker-mode .ptl-scan-result { min-height: 54px; padding: 5px 12px; }
+      body.ptl-worker-mode .ptl-scan-slot-box { min-width: 84px; padding: 5px 10px; font-size: 30px; }
+
+      body.ptl-worker-mode .ptl-board-card {
+        padding: 7px 10px 9px;
+        margin-bottom: 8px;
+        overflow-x: hidden;
+      }
+      body.ptl-worker-mode .ptl-board-legend {
+        margin-bottom: 5px; padding-bottom: 5px; font-size: 11px;
+      }
+      body.ptl-worker-mode .ptl-floor-wrap {
+        width: 100%;
+        grid-template-columns: minmax(0, 1fr) 122px minmax(0, 1fr);
+        padding: 0;
+      }
+      body.ptl-worker-mode .ptl-wing-hd { height: 42px; padding-bottom: 4px; }
+      body.ptl-worker-mode .ptl-wing-hd.left-hd { grid-template-columns: 44px minmax(0, 1fr) 18px; }
+      body.ptl-worker-mode .ptl-wing-hd.right-hd { grid-template-columns: 18px minmax(0, 1fr) 44px; }
+      body.ptl-worker-mode .ptl-tier-row {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 4px; padding: 0 4px;
+      }
+      body.ptl-worker-mode .ptl-tier-hd { font-size: 12.5px; padding: 4px 2px; }
+      body.ptl-worker-mode .ptl-side-hd { font-size: 12.5px; padding: 4px 2px; }
+
+      body.ptl-worker-mode .ptl-lcart { margin-bottom: 8px; }
+      body.ptl-worker-mode .ptl-lcart:last-child { margin-bottom: 0; }
+      body.ptl-worker-mode .ptl-lcart.left-cart .ptl-lcart-upper { grid-template-columns: 44px minmax(0, 1fr) 18px; }
+      body.ptl-worker-mode .ptl-lcart.right-cart .ptl-lcart-upper { grid-template-columns: 18px minmax(0, 1fr) 44px; }
+      body.ptl-worker-mode .ptl-lcart-totes {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 4px; padding: 4px;
+      }
+      body.ptl-worker-mode .ptl-lcart-hbar { height: 20px; font-size: 11px; }
+      body.ptl-worker-mode .ptl-lcart-side-lbl { font-size: 12px; }
+
+      body.ptl-worker-mode .ptl-center-col { padding: 0 8px; }
+      body.ptl-worker-mode .ptl-pc-station { height: 42px; padding-bottom: 2px; }
+      body.ptl-worker-mode .ptl-pc-station svg { width: 44px; height: 30px; }
+      body.ptl-worker-mode .ptl-pc-zone-tag { font-size: 10px; }
+
+      /* Auto-scale cell height to fit all 10 rows on 1 viewport without vertical scrolling */
+      body.ptl-worker-mode .ptl-cell {
+        height: clamp(54px, calc((100vh - 242px) / 10), 88px);
+        padding: 4px 5px;
+        border-width: 2px;
+      }
+      body.ptl-worker-mode.ptl-pc-scan-active .ptl-cell {
+        height: clamp(48px, calc((100vh - 318px) / 10), 78px);
+      }
+      body.ptl-worker-mode .ptl-slot-num {
+        font-size: clamp(20px, 2.15vw, 30px);
+        letter-spacing: -0.5px;
+      }
+      body.ptl-worker-mode .ptl-slot-qty {
+        font-size: clamp(11.5px, 1.05vw, 14.5px);
+      }
+      body.ptl-worker-mode .ptl-cell-bar { height: 5px; }
+      body.ptl-worker-mode .ptl-cell-worker {
+        font-size: clamp(9.5px, 0.82vw, 11.5px);
+        min-height: 12px;
+      }
+      body.ptl-worker-mode .ptl-cell.last-scanned {
+        border-width: 3px !important;
+        box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 6px var(--last-color, #EF4444), 0 0 16px var(--last-color, #EF4444) !important;
+      }
+      body.ptl-worker-mode .ptl-cell.last-scanned::after {
+        width: 12px; height: 12px; top: -5px; right: -5px;
+      }
+      body.ptl-worker-mode .ptl-overflow-grid {
+        grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)) !important;
+      }
 
       /* Public Status Tab (2x4 Zone Cards) */
       .ptl-dash-grid {
@@ -826,14 +1017,60 @@
     updateRealtimePillUI();
   }
 
+  function syncWorkerModeBodyClass() {
+    const active = !!(P.mounted && P.workerMode);
+    document.body.classList.toggle('ptl-worker-mode', active);
+    const z = P.zonesMap[P.currentZoneId];
+    const pcScanShown = active && P.currentTab === 'BOARD' && !!P.activeBatch && P.activeBatch.status === 'ACTIVE' && !!(z && z.pc_scan_enabled);
+    document.body.classList.toggle('ptl-pc-scan-active', pcScanShown);
+  }
+
+  function updateFullscreenBtnUI() {
+    const btn = document.getElementById('ptl-fs-btn');
+    if (!btn) return;
+    btn.textContent = document.fullscreenElement ? '전체화면 해제' : '전체화면';
+  }
+
+  function toggleBrowserFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        if (document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      } else {
+        if (document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+    } catch (e) {}
+  }
+
+  function setWorkerMode(enabled) {
+    P.workerMode = !!enabled;
+    if (!P.workerMode && document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+    syncWorkerModeBodyClass();
+    renderMainShell();
+    if (P.currentTab === 'BOARD') {
+      renderBoardTab();
+    } else if (P.currentTab === 'STATUS') {
+      renderStatusTabUI();
+    } else if (P.currentTab === 'HISTORY') {
+      renderHistoryTabUI();
+    }
+  }
+
   function cleanupPtlTimers() {
     P.mounted = false;
+    document.body.classList.remove('ptl-worker-mode', 'ptl-pc-scan-active');
     unsubscribeRealtime();
     if (P.hbTimer) { clearInterval(P.hbTimer); P.hbTimer = null; }
     if (P.fallbackPollTimer) { clearInterval(P.fallbackPollTimer); P.fallbackPollTimer = null; }
     if (P.statusPollTimer) { clearInterval(P.statusPollTimer); P.statusPollTimer = null; }
     if (P.activeJobTimer) { clearInterval(P.activeJobTimer); P.activeJobTimer = null; }
     document.removeEventListener('keydown', onGlobalBarcodeKeydown);
+    document.removeEventListener('fullscreenchange', updateFullscreenBtnUI);
   }
   window.cleanupPtlTimers = cleanupPtlTimers;
 
@@ -850,16 +1087,20 @@
 
     if (P.fixedZoneId) {
       P.currentZoneId = P.fixedZoneId;
+      P.workerMode = true; // PTL1~PTL8 고정 동 계정은 로그인 즉시 대형 작업자 모드 진입
     } else {
       const savedZone = localStorage.getItem('DC11_PTL_LAST_ZONE');
       P.currentZoneId = (savedZone && ZONE_IDS.includes(savedZone)) ? savedZone : 'PTL1';
+      P.workerMode = false;
     }
     P.currentTab = 'BOARD';
     P.workerStatsDate = todayYMD();
 
     await loadPtlConfigs();
+    syncWorkerModeBodyClass();
     renderMainShell();
     document.addEventListener('keydown', onGlobalBarcodeKeydown);
+    document.addEventListener('fullscreenchange', updateFullscreenBtnUI);
 
     await Promise.all([checkBridgeStatus(), loadZoneBoardData(true)]);
     P.hbTimer = setInterval(checkBridgeStatus, 15000);
@@ -871,42 +1112,80 @@
   function renderMainShell() {
     const u = getUser();
     const canManage = (u.role === 'ADMIN' || u.role === 'MANAGER' || !!P.fixedZoneId);
+    const zoneDisplayName = P.zonesMap[P.currentZoneId]?.zone_name || P.currentZoneId;
 
-    const zoneCtrlHtml = P.fixedZoneId
-      ? `<span class="ptl-zone-badge">${esc(P.zonesMap[P.fixedZoneId]?.zone_name || P.fixedZoneId)} (고정)</span>`
-      : `<select id="ptl-zone-sel" class="ptl-zone-select" onchange="window._ptl.switchZone(this.value)">
-          ${ZONE_IDS.map((z) => `<option value="${z}" ${z === P.currentZoneId ? 'selected' : ''}>${esc(P.zonesMap[z]?.zone_name || z)}</option>`).join('')}
-        </select>`;
+    if (P.workerMode) {
+      const wmZoneCtrlHtml = P.fixedZoneId
+        ? `<span class="ptl-wm-zone-badge">${esc(zoneDisplayName)}</span>`
+        : `<select id="ptl-zone-sel" class="ptl-wm-zone-sel" onchange="window._ptl.switchZone(this.value)">
+            ${ZONE_IDS.map((z) => `<option value="${z}" ${z === P.currentZoneId ? 'selected' : ''}>${esc(P.zonesMap[z]?.zone_name || z)}</option>`).join('')}
+          </select>`;
 
-    document.getElementById('workspace').innerHTML = `
-      <div class="breadcrumb">
-        <span>Home</span><span class="sep">&gt;</span><span>Outbound</span><span class="sep">&gt;</span><strong>Manual PTL</strong>
-      </div>
-      <div class="page-header">
-        <div class="page-title-row">
-          <h2 class="page-title">Manual PTL</h2>
-          ${zoneCtrlHtml}
-          <span id="ptl-bridge-pill" class="ptl-pill"><span class="ptl-dot"></span><span>확인 중</span></span>
-          <span id="ptl-rt-pill" class="ptl-pill"><span class="ptl-dot"></span><span>연결 중</span></span>
+      document.getElementById('workspace').innerHTML = `
+        <div class="ptl-wm-bar">
+          <div class="ptl-wm-left">
+            ${wmZoneCtrlHtml}
+            <div class="ptl-wm-tabs">
+              <button id="ptl-tab-BOARD" class="ptl-wm-tab ${P.currentTab === 'BOARD' ? 'active' : ''}" onclick="window._ptl.switchTab('BOARD')">현황</button>
+              <button id="ptl-tab-STATUS" class="ptl-wm-tab ${P.currentTab === 'STATUS' ? 'active' : ''}" onclick="window._ptl.switchTab('STATUS')">전체 현황 (8동)</button>
+              <button id="ptl-tab-HISTORY" class="ptl-wm-tab ${P.currentTab === 'HISTORY' ? 'active' : ''}" onclick="window._ptl.switchTab('HISTORY')">배치 이력</button>
+            </div>
+            <span id="ptl-bridge-pill" class="ptl-pill"><span class="ptl-dot"></span><span>확인 중</span></span>
+            <span id="ptl-rt-pill" class="ptl-pill"><span class="ptl-dot"></span><span>연결 중</span></span>
+          </div>
+          <div class="ptl-wm-right">
+            <button id="ptl-voice-btn" class="ptl-wm-btn" onclick="window._ptl.toggleVoice()">
+              ${P.pcVoiceEnabled ? '완료 음성 ON' : '완료 음성 OFF'}
+            </button>
+            ${canManage ? '<button class="ptl-wm-btn" onclick="window._ptl.openSettings(\'zones\')">설정</button>' : ''}
+            <button id="ptl-fs-btn" class="ptl-wm-btn" onclick="window._ptl.toggleFullscreen()">${document.fullscreenElement ? '전체화면 해제' : '전체화면'}</button>
+            <button class="ptl-wm-btn" onclick="window._ptl.setWorkerMode(false)">일반 모드</button>
+            ${P.fixedZoneId ? '<button class="ptl-wm-btn danger" onclick="window.logout && window.logout()">로그아웃</button>' : ''}
+          </div>
         </div>
-        <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
-          <button id="ptl-voice-btn" class="btn btn-outline btn-sm" onclick="window._ptl.toggleVoice()">
-            ${P.pcVoiceEnabled ? '완료 음성 ON' : '완료 음성 OFF'}
-          </button>
-          ${canManage ? '<button class="btn btn-outline" onclick="window._ptl.openSettings(\'zones\')">설정</button>' : ''}
+
+        <div id="ptl-body-BOARD" style="display:${P.currentTab === 'BOARD' ? 'block' : 'none'};"></div>
+        <div id="ptl-body-STATUS" style="display:${P.currentTab === 'STATUS' ? 'block' : 'none'};"></div>
+        <div id="ptl-body-HISTORY" style="display:${P.currentTab === 'HISTORY' ? 'block' : 'none'};"></div>
+      `;
+    } else {
+      const zoneCtrlHtml = P.fixedZoneId
+        ? `<span class="ptl-zone-badge">${esc(P.zonesMap[P.fixedZoneId]?.zone_name || P.fixedZoneId)} (고정)</span>`
+        : `<select id="ptl-zone-sel" class="ptl-zone-select" onchange="window._ptl.switchZone(this.value)">
+            ${ZONE_IDS.map((z) => `<option value="${z}" ${z === P.currentZoneId ? 'selected' : ''}>${esc(P.zonesMap[z]?.zone_name || z)}</option>`).join('')}
+          </select>`;
+
+      document.getElementById('workspace').innerHTML = `
+        <div class="breadcrumb">
+          <span>Home</span><span class="sep">&gt;</span><span>Outbound</span><span class="sep">&gt;</span><strong>Manual PTL</strong>
         </div>
-      </div>
+        <div class="page-header">
+          <div class="page-title-row">
+            <h2 class="page-title">Manual PTL</h2>
+            ${zoneCtrlHtml}
+            <span id="ptl-bridge-pill" class="ptl-pill"><span class="ptl-dot"></span><span>확인 중</span></span>
+            <span id="ptl-rt-pill" class="ptl-pill"><span class="ptl-dot"></span><span>연결 중</span></span>
+          </div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+            <button class="btn btn-navy btn-sm" onclick="window._ptl.setWorkerMode(true)">작업자 모드</button>
+            <button id="ptl-voice-btn" class="btn btn-outline btn-sm" onclick="window._ptl.toggleVoice()">
+              ${P.pcVoiceEnabled ? '완료 음성 ON' : '완료 음성 OFF'}
+            </button>
+            ${canManage ? '<button class="btn btn-outline" onclick="window._ptl.openSettings(\'zones\')">설정</button>' : ''}
+          </div>
+        </div>
 
-      <div class="ptl-tabs">
-        <button id="ptl-tab-BOARD" class="ptl-tab ${P.currentTab === 'BOARD' ? 'active' : ''}" onclick="window._ptl.switchTab('BOARD')">현황</button>
-        <button id="ptl-tab-STATUS" class="ptl-tab ${P.currentTab === 'STATUS' ? 'active' : ''}" onclick="window._ptl.switchTab('STATUS')">전체 현황 (8개 동)</button>
-        <button id="ptl-tab-HISTORY" class="ptl-tab ${P.currentTab === 'HISTORY' ? 'active' : ''}" onclick="window._ptl.switchTab('HISTORY')">배치 이력</button>
-      </div>
+        <div class="ptl-tabs">
+          <button id="ptl-tab-BOARD" class="ptl-tab ${P.currentTab === 'BOARD' ? 'active' : ''}" onclick="window._ptl.switchTab('BOARD')">현황</button>
+          <button id="ptl-tab-STATUS" class="ptl-tab ${P.currentTab === 'STATUS' ? 'active' : ''}" onclick="window._ptl.switchTab('STATUS')">전체 현황 (8개 동)</button>
+          <button id="ptl-tab-HISTORY" class="ptl-tab ${P.currentTab === 'HISTORY' ? 'active' : ''}" onclick="window._ptl.switchTab('HISTORY')">배치 이력</button>
+        </div>
 
-      <div id="ptl-body-BOARD" style="display:${P.currentTab === 'BOARD' ? 'block' : 'none'};"></div>
-      <div id="ptl-body-STATUS" style="display:${P.currentTab === 'STATUS' ? 'block' : 'none'};"></div>
-      <div id="ptl-body-HISTORY" style="display:${P.currentTab === 'HISTORY' ? 'block' : 'none'};"></div>
-    `;
+        <div id="ptl-body-BOARD" style="display:${P.currentTab === 'BOARD' ? 'block' : 'none'};"></div>
+        <div id="ptl-body-STATUS" style="display:${P.currentTab === 'STATUS' ? 'block' : 'none'};"></div>
+        <div id="ptl-body-HISTORY" style="display:${P.currentTab === 'HISTORY' ? 'block' : 'none'};"></div>
+      `;
+    }
 
     updateBridgePillUI();
     updateRealtimePillUI();
@@ -914,12 +1193,14 @@
 
   async function switchTab(tab) {
     P.currentTab = tab;
+    const tabCls = P.workerMode ? 'ptl-wm-tab' : 'ptl-tab';
     ['BOARD', 'STATUS', 'HISTORY'].forEach((t) => {
       const btn = document.getElementById('ptl-tab-' + t);
       const body = document.getElementById('ptl-body-' + t);
-      if (btn) btn.className = 'ptl-tab' + (t === tab ? ' active' : '');
+      if (btn) btn.className = tabCls + (t === tab ? ' active' : '');
       if (body) body.style.display = (t === tab) ? 'block' : 'none';
     });
+    syncWorkerModeBodyClass();
 
     if (P.statusPollTimer) { clearInterval(P.statusPollTimer); P.statusPollTimer = null; }
 
@@ -979,7 +1260,7 @@
       const [batches, totes, logs, workers] = await Promise.all([
         window.sceFetch(`ptl_batches?id=eq.${encodeURIComponent(batchId)}&limit=1`),
         window.sceFetch(`ptl_totes?batch_id=eq.${encodeURIComponent(batchId)}&order=slot_no.asc&limit=500`),
-        window.sceFetch(`ptl_scan_logs?batch_id=eq.${encodeURIComponent(batchId)}&order=id.desc&limit=10`),
+        window.sceFetch(`ptl_scan_logs?batch_id=eq.${encodeURIComponent(batchId)}&order=id.desc&limit=30`),
         window.sceFetch(`ptl_zone_workers?zone_id=eq.${encodeURIComponent(P.currentZoneId)}&order=last_seen_at.desc&limit=20`).catch(() => [])
       ]);
 
@@ -1123,7 +1404,7 @@
     if (!P.activeBatch) return;
     try {
       const [logs, workers] = await Promise.all([
-        window.sceFetch(`ptl_scan_logs?batch_id=eq.${encodeURIComponent(P.activeBatch.id)}&order=id.desc&limit=10`),
+        window.sceFetch(`ptl_scan_logs?batch_id=eq.${encodeURIComponent(P.activeBatch.id)}&order=id.desc&limit=30`),
         window.sceFetch(`ptl_zone_workers?zone_id=eq.${encodeURIComponent(P.currentZoneId)}&order=last_seen_at.desc&limit=20`).catch(() => [])
       ]);
       P.recentLogs = logs || [];
@@ -1133,7 +1414,7 @@
     } catch (e) {}
   }
 
-  // ================= 전광판 / 작업 탭 렌더링 =================
+  // ================= 현황 탭 렌더링 (일반 모드 / 대형 작업자 모드 공통) =================
   function renderBoardTab() {
     const wrap = document.getElementById('ptl-body-BOARD');
     if (!wrap) return;
@@ -1148,65 +1429,110 @@
       ? Math.min(100, Math.round(((b.scanned_qty + b.shortage_qty) / b.total_qty) * 100))
       : 0;
 
-    wrap.innerHTML = `
-      <div class="ptl-control-bar">
-        <div class="ptl-ctrl-left">
-          <label for="ptl-lk-input" style="font-size:12px;font-weight:800;color:var(--ms-navy);">Loadkey</label>
-          <input type="text" id="ptl-lk-input" class="ptl-lk-input" placeholder="Loadkey 입력/스캔" onkeydown="if(event.key==='Enter') window._ptl.requestLoadQuery()">
-          <button id="ptl-btn-load" class="btn btn-primary" onclick="window._ptl.requestLoadQuery()">조회</button>
-          <label class="ptl-switch-label ${isPcScan ? 'on' : ''}" title="PC 유선 스캐너로 직접 분류 투입 (PDA와 동시 협업 가능)">
-            <input type="checkbox" ${isPcScan ? 'checked' : ''} onchange="window._ptl.togglePcScan(this.checked)">
-            <span>${isPcScan ? 'PC 스캔 허용' : '현황 전용 (스캔 잠금)'}</span>
-          </label>
-        </div>
-        <div class="ptl-ctrl-right">
-          ${hasBatch ? `
-            <button class="btn btn-navy" onclick="window._ptl.openPrintModal()">라벨 출력</button>
-            <button class="btn btn-outline" onclick="window._ptl.openShortageModal()">잔여 미투입 보기</button>
-            ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">결품 롤백</button>` : ''}
-            ${isDone ? '<button class="btn btn-primary" style="background:#10B981;" onclick="window._ptl.clearActiveBatch()">다음 작업 준비</button>' : ''}
-          ` : ''}
-          <button class="btn btn-outline" onclick="window._ptl.reloadBoard()">새로고침</button>
-        </div>
-      </div>
+    syncWorkerModeBodyClass();
 
-      <div id="ptl-job-banner" class="ptl-job-banner"></div>
-
-      ${hasBatch ? `
-        <div class="ptl-batch-strip">
-          <div class="ptl-batch-meta">
-            <div class="ptl-metric">
-              <span class="k">진행 Loadkey</span>
-              <span class="v" id="ptl-hdr-lk">${esc(b.loadkey)} ${renderBatchStatusBadge(b.status)}</span>
-            </div>
-            <div class="ptl-metric">
-              <span class="k">분류 수량</span>
-              <span class="v" id="ptl-hdr-qty">${b.scanned_qty.toLocaleString()} / ${b.total_qty.toLocaleString()}개</span>
-            </div>
-            <div class="ptl-metric">
-              <span class="k">완료 토트</span>
-              <span class="v" id="ptl-hdr-totes">${b.completed_totes} / ${b.total_totes}</span>
-            </div>
-            ${b.shortage_qty > 0 ? `
-              <div class="ptl-metric">
-                <span class="k">결품 확정</span>
-                <span class="v" style="color:#EA580C;">${b.shortage_qty}개</span>
+    const topControlsHtml = P.workerMode
+      ? `
+        <div class="ptl-wm-subbar">
+          <div class="ptl-wm-sub-left">
+            <label for="ptl-lk-input" style="font-size:12px;font-weight:800;color:var(--ms-navy);">Loadkey</label>
+            <input type="text" id="ptl-lk-input" class="ptl-wm-lk-input" placeholder="Loadkey 입력/스캔" onkeydown="if(event.key==='Enter') window._ptl.requestLoadQuery()">
+            <button id="ptl-btn-load" class="btn btn-primary btn-sm" onclick="window._ptl.requestLoadQuery()">조회</button>
+            ${hasBatch ? `
+              <div class="ptl-wm-inline-meta">
+                <span id="ptl-hdr-lk" style="font-family:Consolas,monospace;">${esc(b.loadkey)} ${renderBatchStatusBadge(b.status)}</span>
+                <span id="ptl-hdr-qty" style="color:#0369A1;">${b.scanned_qty.toLocaleString()} / ${b.total_qty.toLocaleString()}개</span>
+                <span style="display:inline-flex;align-items:center;gap:5px;">
+                  <span class="ptl-wm-mini-pbar"><span id="ptl-hdr-pfill" class="ptl-pfill" style="display:block;width:${batchPct}%"></span></span>
+                  <span id="ptl-hdr-pct">${batchPct}%</span>
+                </span>
+                <span style="color:var(--text-sub);font-size:11.5px;">토트 <strong id="ptl-hdr-totes" style="color:var(--ms-navy);">${b.completed_totes} / ${b.total_totes}</strong></span>
+                ${b.shortage_qty > 0 ? `<span style="color:#EA580C;font-size:11.5px;">결품 ${b.shortage_qty}</span>` : ''}
               </div>
-            ` : ''}
-            <div class="ptl-progress-wrap">
-              <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:800;color:var(--ms-navy);">
-                <span>진행률</span><span id="ptl-hdr-pct">${batchPct}%</span>
-              </div>
-              <div class="ptl-pbar"><div id="ptl-hdr-pfill" class="ptl-pfill" style="width:${batchPct}%"></div></div>
-            </div>
+              <div id="ptl-active-workers" style="display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center;"></div>
+            ` : `
+              <span style="font-size:12px;color:var(--text-sub);margin-left:4px;">배정된 Loadkey 없음 — Loadkey를 조회해 시작하세요.</span>
+            `}
           </div>
-          <div id="ptl-active-workers" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
+          <div class="ptl-wm-sub-right">
+            <label class="ptl-switch-label ${isPcScan ? 'on' : ''}" style="padding:3px 8px;font-size:11.5px;" title="PC 유선 스캐너로 직접 분류 투입">
+              <input type="checkbox" ${isPcScan ? 'checked' : ''} onchange="window._ptl.togglePcScan(this.checked)">
+              <span>${isPcScan ? 'PC 스캔 허용' : '현황 전용'}</span>
+            </label>
+            ${hasBatch ? `
+              <button class="btn btn-navy btn-sm" onclick="window._ptl.openPrintModal()">라벨 출력</button>
+              <button class="btn btn-outline btn-sm" onclick="window._ptl.openShortageModal()">잔여 미투입</button>
+              ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">결품 롤백</button>` : ''}
+              ${isDone ? '<button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._ptl.clearActiveBatch()">다음 작업</button>' : ''}
+            ` : ''}
+            <button class="btn btn-outline btn-sm" onclick="window._ptl.reloadBoard()">새로고침</button>
+          </div>
         </div>
-      ` : `
-        <div class="ptl-batch-strip" style="justify-content:center;padding:18px;color:var(--text-sub);">
-          현재 <strong>${esc(z.zone_name)}</strong>에 배정된 Loadkey가 없습니다. 상단에서 Loadkey를 조회해 시작하세요.
+        <div id="ptl-job-banner" class="ptl-job-banner"></div>
+      `
+      : `
+        <div class="ptl-control-bar">
+          <div class="ptl-ctrl-left">
+            <label for="ptl-lk-input" style="font-size:12px;font-weight:800;color:var(--ms-navy);">Loadkey</label>
+            <input type="text" id="ptl-lk-input" class="ptl-lk-input" placeholder="Loadkey 입력/스캔" onkeydown="if(event.key==='Enter') window._ptl.requestLoadQuery()">
+            <button id="ptl-btn-load" class="btn btn-primary" onclick="window._ptl.requestLoadQuery()">조회</button>
+            <label class="ptl-switch-label ${isPcScan ? 'on' : ''}" title="PC 유선 스캐너로 직접 분류 투입 (PDA와 동시 협업 가능)">
+              <input type="checkbox" ${isPcScan ? 'checked' : ''} onchange="window._ptl.togglePcScan(this.checked)">
+              <span>${isPcScan ? 'PC 스캔 허용' : '현황 전용 (스캔 잠금)'}</span>
+            </label>
+          </div>
+          <div class="ptl-ctrl-right">
+            ${hasBatch ? `
+              <button class="btn btn-navy" onclick="window._ptl.openPrintModal()">라벨 출력</button>
+              <button class="btn btn-outline" onclick="window._ptl.openShortageModal()">잔여 미투입 보기</button>
+              ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">결품 롤백</button>` : ''}
+              ${isDone ? '<button class="btn btn-primary" style="background:#10B981;" onclick="window._ptl.clearActiveBatch()">다음 작업 준비</button>' : ''}
+            ` : ''}
+            <button class="btn btn-outline" onclick="window._ptl.reloadBoard()">새로고침</button>
+          </div>
         </div>
-      `}
+
+        <div id="ptl-job-banner" class="ptl-job-banner"></div>
+
+        ${hasBatch ? `
+          <div class="ptl-batch-strip">
+            <div class="ptl-batch-meta">
+              <div class="ptl-metric">
+                <span class="k">진행 Loadkey</span>
+                <span class="v" id="ptl-hdr-lk">${esc(b.loadkey)} ${renderBatchStatusBadge(b.status)}</span>
+              </div>
+              <div class="ptl-metric">
+                <span class="k">분류 수량</span>
+                <span class="v" id="ptl-hdr-qty">${b.scanned_qty.toLocaleString()} / ${b.total_qty.toLocaleString()}개</span>
+              </div>
+              <div class="ptl-metric">
+                <span class="k">완료 토트</span>
+                <span class="v" id="ptl-hdr-totes">${b.completed_totes} / ${b.total_totes}</span>
+              </div>
+              ${b.shortage_qty > 0 ? `
+                <div class="ptl-metric">
+                  <span class="k">결품 확정</span>
+                  <span class="v" style="color:#EA580C;">${b.shortage_qty}개</span>
+                </div>
+              ` : ''}
+              <div class="ptl-progress-wrap">
+                <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:800;color:var(--ms-navy);">
+                  <span>진행률</span><span id="ptl-hdr-pct">${batchPct}%</span>
+                </div>
+                <div class="ptl-pbar"><div id="ptl-hdr-pfill" class="ptl-pfill" style="width:${batchPct}%"></div></div>
+              </div>
+            </div>
+            <div id="ptl-active-workers" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
+          </div>
+        ` : `
+          <div class="ptl-batch-strip" style="justify-content:center;padding:18px;color:var(--text-sub);">
+            현재 <strong>${esc(z.zone_name)}</strong>에 배정된 Loadkey가 없습니다. 상단에서 Loadkey를 조회해 시작하세요.
+          </div>
+        `}
+      `;
+
+    wrap.innerHTML = `
+      ${topControlsHtml}
 
       ${hasBatch && isPcScan && b.status === 'ACTIVE' ? renderPcScanPanelHtml() : ''}
 
@@ -1223,7 +1549,7 @@
             <span class="ptl-lg" style="color:#15803D;"><span class="ptl-lg-box" style="background:#16A34A;border-color:#15803D;"></span>우측 L카트2</span>
             <span class="ptl-lg" style="color:#854D0E;"><span class="ptl-lg-box" style="background:#FACC15;border-color:#CA8A04;"></span>좌측 L카트3</span>
             <span class="ptl-lg" style="color:#6D28D9;"><span class="ptl-lg-box" style="background:#7C3AED;border-color:#6D28D9;"></span>좌측 L카트4</span>
-            <span style="color:var(--text-muted);">※ 색상 테두리: 최근 스캔 위치 · 토트 클릭: 검수/취소</span>
+            <span style="color:var(--text-muted);">※ 색상 테두리: 작업자별 최근 스캔 위치 · 토트 클릭: 검수/취소</span>
           </div>
         </div>
         ${renderFourCartGridHtml()}
@@ -1233,10 +1559,10 @@
       ${hasBatch ? `
         <div class="ptl-logs-card">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong style="font-size:12px;color:var(--ms-navy);">최근 스캔 이력</strong>
+            <strong style="font-size:11.5px;color:var(--ms-navy);">최근 작업 로그 (최근 10건)</strong>
             <button class="btn btn-danger-outline btn-sm" onclick="window._ptl.undoMyLastScan()">직전 스캔 취소 (-1)</button>
           </div>
-          <div id="ptl-recent-logs" class="ptl-log-chips"></div>
+          <div id="ptl-recent-logs" class="ptl-log-list"></div>
         </div>
       ` : ''}
     `;
@@ -1679,18 +2005,28 @@
     const el = document.getElementById('ptl-recent-logs');
     if (!el) return;
     if (!P.recentLogs.length) {
-      el.innerHTML = '<span style="font-size:12px;color:var(--text-muted);">아직 스캔 이력이 없습니다.</span>';
+      el.innerHTML = '<div style="padding:8px;font-size:11px;color:var(--text-muted);text-align:center;">아직 스캔 이력이 없습니다.</div>';
       return;
     }
-    el.innerHTML = P.recentLogs.slice(0, 8).map((l) => {
+    const headerRow = `<div class="ptl-log-row hd">
+      <span>시각</span><span>토트</span><span>SKU</span><span>유형</span><span>작업자</span><span style="text-align:right;">구분</span>
+    </div>`;
+    const rowsHtml = P.recentLogs.slice(0, 10).map((l) => {
       const isUndo = l.delta < 0 || l.is_undone;
-      return `<span class="ptl-log-chip ${isUndo ? 'undo' : ''}">
-        <strong>${l.slot_no}번</strong>
-        <span>${esc(l.sku)}</span>
-        <span style="color:var(--text-sub);">${esc(l.worker_name)}</span>
-        <span style="color:var(--text-muted);font-size:10.5px;">${formatHMS(l.created_at)}</span>
-      </span>`;
+      const wColor = window.PTL_CORE.getWorkerColor(l.worker_name);
+      const badge = l.delta < 0
+        ? '<span style="color:#DC2626;font-weight:800;">취소</span>'
+        : (l.is_undone ? '<span style="color:#991B1B;">취소됨</span>' : '<span style="color:#0369A1;font-weight:800;">+1</span>');
+      return `<div class="ptl-log-row ${isUndo ? 'undo' : ''}">
+        <span style="color:var(--text-muted);font-variant-numeric:tabular-nums;">${formatHMS(l.created_at)}</span>
+        <strong style="color:var(--ms-navy);">${l.slot_no}번</strong>
+        <span style="font-family:Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(l.sku)}</span>
+        <span style="color:var(--text-sub);">${esc(l.barcode_type || '-')}</span>
+        <span style="display:inline-flex;align-items:center;gap:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="ptl-worker-dot" style="background:${wColor};flex-shrink:0;"></span>${esc(l.worker_name)}</span>
+        <span style="text-align:right;">${badge}</span>
+      </div>`;
     }).join('');
+    el.innerHTML = headerRow + rowsHtml;
   }
 
   // ================= Loadkey 조회 (bridge_jobs: PTL_LOAD_QUERY) =================
@@ -1824,7 +2160,12 @@
   }
 
   function onGlobalBarcodeKeydown(e) {
-    if (!P.mounted || P.currentTab !== 'BOARD') return;
+    if (!P.mounted) return;
+    if (e.key === 'Escape' && P.workerMode && !P.fixedZoneId && !document.querySelector('.modal-backdrop.open') && !document.fullscreenElement) {
+      setWorkerMode(false);
+      return;
+    }
+    if (P.currentTab !== 'BOARD') return;
     const z = P.zonesMap[P.currentZoneId];
     if (!z || !z.pc_scan_enabled || !P.activeBatch || P.activeBatch.status !== 'ACTIVE') return;
     if (document.querySelector('.modal-backdrop.open')) return;
@@ -3086,6 +3427,8 @@
   window._ptl = {
     switchTab,
     switchZone,
+    setWorkerMode,
+    toggleFullscreen: toggleBrowserFullscreen,
     openZoneFromCard: (zoneId) => {
       if (P.fixedZoneId && P.fixedZoneId !== zoneId) {
         toast(`고정 동 계정(${P.fixedZoneId})은 본인 동 현황만 조작할 수 있습니다.`, 'err');
