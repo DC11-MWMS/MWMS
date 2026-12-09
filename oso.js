@@ -1263,25 +1263,30 @@
     return patch ? Object.assign({}, r, patch) : r;
   }
 
-  function renderEditBar() {
+  function renderEditBar(filteredTotal) {
     const wrap = document.getElementById('oso-edit-bar-wrap');
     if (!wrap) return;
     if (!oso.editMode) { wrap.innerHTML = ''; return; }
 
     const dirtyCount = Object.keys(oso.dirtyMap).length;
     const selCount = oso.selectedIds.size;
+    const fTotal = typeof filteredTotal === 'number' ? filteredTotal : getFilteredDetailRows().length;
     wrap.innerHTML = `
       <div class="oso-edit-bar">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
           <strong>편집 모드</strong>
-          <span>변경된 행: <strong style="color:#B45309;">${dirtyCount}건</strong> · 체크 선택: <strong>${selCount}건</strong></span>
-          <button class="btn btn-primary btn-sm" style="background:#10B981;" ${dirtyCount === 0 ? 'disabled' : ''} onclick="osoSaveEdits()">저장 (${dirtyCount}건)</button>
-          <button class="btn btn-outline btn-sm" onclick="osoCancelEdits()">초기화/취소</button>
+          <span>변경: <strong style="color:#B45309;">${dirtyCount}건</strong> · 선택: <strong>${selCount}건</strong></span>
+          <button id="oso-btn-save-edits" class="btn btn-primary btn-sm" style="background:#10B981;" ${dirtyCount === 0 ? 'disabled' : ''} onclick="osoSaveEdits()">저장 (${dirtyCount}건)</button>
+          <button class="btn btn-outline btn-sm" onclick="osoCancelEdits()">초기화</button>
+          <button class="btn btn-outline btn-sm" ${fTotal === 0 ? 'disabled' : ''} onclick="osoSelectAllFiltered()">필터 전체 선택 (${fTotal.toLocaleString()})</button>
+          ${selCount > 0 ? '<button class="btn btn-outline btn-sm" onclick="osoClearSelection()">선택 해제</button>' : ''}
         </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('RELEASE')">선택 배정 해제</button>
-          <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PICK_Y')">선택 피킹완료(Y)</button>
-          <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PC_Y')">선택 전산완료(Y)</button>
+        <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('RELEASE')">배정 해제</button>
+          <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PICK_Y')">피킹 완료</button>
+          <button class="btn btn-danger-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PICK_RESET')">피킹 미완료</button>
+          <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PC_Y')">전산 완료</button>
+          <button class="btn btn-danger-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PC_RESET')">전산 미완료</button>
         </div>
       </div>
     `;
@@ -1384,8 +1389,8 @@
   }
 
   function renderDetailTable() {
-    renderEditBar();
     const filtered = getFilteredDetailRows();
+    renderEditBar(filtered.length);
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / oso.detailPageSize));
     if (oso.detailPage > totalPages) oso.detailPage = totalPages;
@@ -1740,6 +1745,19 @@
     renderDetailTable();
   };
 
+  window.osoSelectAllFiltered = function() {
+    const filtered = getFilteredDetailRows();
+    if (!filtered.length) return;
+    filtered.forEach((r) => oso.selectedIds.add(r.id));
+    renderDetailTable();
+    toast(`필터 결과 전체 ${filtered.length.toLocaleString()}건 선택됨`);
+  };
+
+  window.osoClearSelection = function() {
+    oso.selectedIds.clear();
+    renderDetailTable();
+  };
+
   window.osoEditField = function(id, field, rawVal) {
     const orig = oso.detailRows.find((x) => x.id === id);
     if (!orig) return;
@@ -1802,6 +1820,7 @@
         patch.pc_picked_at = cur.pc_picked_at || nowIso;
         if (!cur.pc_pick_worker) patch.pc_pick_worker = me;
       } else {
+        patch.pc_pick_worker = '';
         patch.pc_picked_at = null;
       }
     } else if (field === 'pc_pick_worker') {
@@ -1829,35 +1848,66 @@
         patch.short_qty = 0;
         patch.picked_at = orig.picked_at || nowIso;
         if (!orig.pick_worker) patch.pick_worker = me;
+      } else if (action === 'PICK_RESET') {
+        patch.pick_status = '';
+        patch.picked_qty = 0;
+        patch.short_qty = 0;
+        patch.pick_worker = '';
+        patch.picked_at = null;
       } else if (action === 'PC_Y') {
         patch.pc_pick_status = 'Y';
         patch.pc_picked_at = orig.pc_picked_at || nowIso;
         if (!orig.pc_pick_worker) patch.pc_pick_worker = me;
+      } else if (action === 'PC_RESET') {
+        patch.pc_pick_status = '';
+        patch.pc_pick_worker = '';
+        patch.pc_picked_at = null;
       }
       oso.dirtyMap[id] = patch;
     });
     renderDetailTable();
-    toast(`${oso.selectedIds.size}건 반영됨 — [변경사항 저장]을 눌러 DB에 저장하세요.`);
+    toast(`${oso.selectedIds.size}건 반영됨 — [저장]을 눌러 적용하세요.`);
   };
 
   window.osoSaveEdits = async function() {
     const ids = Object.keys(oso.dirtyMap);
     if (!ids.length) return;
+    const saveBtn = document.getElementById('oso-btn-save-edits');
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '저장 중...'; }
+
     try {
+      // 동일 패치 내용끼리 묶어 100건 단위로 일괄 PATCH (대량 되돌리기 고속 처리)
+      const groups = new Map();
       for (const idStr of ids) {
         const patch = oso.dirtyMap[idStr];
-        await window.sceFetch(`oso_tasks?id=eq.${encodeURIComponent(idStr)}`, {
-          method: 'PATCH',
-          headers: { 'Prefer': 'return=minimal' },
-          body: JSON.stringify(patch)
-        });
+        const key = JSON.stringify(patch);
+        let g = groups.get(key);
+        if (!g) { g = { patch, ids: [] }; groups.set(key, g); }
+        g.ids.push(idStr);
       }
-      toast(`${ids.length}건의 수정 사항이 저장되었습니다!`);
+
+      for (const g of groups.values()) {
+        const bodyStr = JSON.stringify(g.patch);
+        for (let i = 0; i < g.ids.length; i += 100) {
+          const chunk = g.ids.slice(i, i + 100);
+          const filter = chunk.length === 1
+            ? `id=eq.${encodeURIComponent(chunk[0])}`
+            : `id=in.(${chunk.join(',')})`;
+          await window.sceFetch(`oso_tasks?${filter}`, {
+            method: 'PATCH',
+            headers: { 'Prefer': 'return=minimal' },
+            body: bodyStr
+          });
+        }
+      }
+
+      toast(`${ids.length}건이 저장되었습니다.`);
       oso.dirtyMap = {};
       oso.selectedIds = new Set();
       await loadDetailRows();
     } catch (err) {
       toast('저장 실패: ' + err.message, 'err');
+      renderEditBar();
     }
   };
 

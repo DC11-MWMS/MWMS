@@ -73,7 +73,7 @@
       height: calc(100vh - 44px);
       gap: 12px;
       padding: 12px;
-      align-items: start;
+      align-items: stretch;
     }
 
     /* Left Column: Snug RDT Terminal + Timing Settings */
@@ -98,14 +98,15 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 12px;
+      padding: 7px 12px;
       background: #F8FAFC;
       border-bottom: 1px solid var(--border-light);
       font-size: 12.5px;
       font-weight: 800;
       color: var(--ms-navy);
+      flex-shrink: 0;
     }
-    .card-bd { padding: 12px; }
+    .card-bd { padding: 10px 12px; }
 
     /* Terminal Frame (PuTTY Appearance Parity) */
     .term-hd {
@@ -147,7 +148,7 @@
     }
     .term-cfg-drawer input:focus, .term-cfg-drawer select:focus { border-color: var(--ms-blue-dark); }
 
-    /* Flush Black Screen with 1px-like tight gap (PuTTY style) */
+    /* Flush Black Screen with tight gap (PuTTY style) */
     #terminal-wrap {
       background: #000000;
       padding: 2px 3px;
@@ -163,39 +164,40 @@
     }
     .xterm-viewport::-webkit-scrollbar { display: none !important; }
 
-    /* Right Column: Control & Monitoring */
+    /* Right Column: Control + Store Status + Compact Log */
     .right-col {
       display: flex;
       flex-direction: column;
       gap: 10px;
       height: 100%;
-      min-width: 360px;
+      min-width: 420px;
       overflow: hidden;
     }
+    .ctrl-card { flex: 0 0 auto; }
 
     .target-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 8px;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
     .stat-tile {
       background: #F8FAFC;
       border: 1px solid var(--border-light);
       border-left: 3px solid var(--ms-blue);
       border-radius: 4px;
-      padding: 8px 10px;
+      padding: 6px 9px;
     }
-    .stat-tile .k { font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 2px; }
-    .stat-tile .v { font-size: 14px; font-weight: 800; color: var(--ms-navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stat-tile .k { font-size: 10.5px; font-weight: 700; color: var(--muted); margin-bottom: 2px; }
+    .stat-tile .v { font-size: 13.5px; font-weight: 800; color: var(--ms-navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     .prog-header {
       display: flex; justify-content: space-between; align-items: center;
-      font-size: 12px; font-weight: 700; color: var(--sub); margin-bottom: 5px;
+      font-size: 11.5px; font-weight: 700; color: var(--sub); margin-bottom: 4px;
     }
     .prog-bar {
-      width: 100%; height: 9px; background: #E2E8F0; border-radius: 99px;
-      overflow: hidden; margin-bottom: 8px;
+      width: 100%; height: 8px; background: #E2E8F0; border-radius: 99px;
+      overflow: hidden; margin-bottom: 7px;
     }
     .prog-fill {
       height: 100%; width: 0%;
@@ -205,12 +207,22 @@
     .status-line {
       font-size: 12px; color: var(--ms-blue-dark); font-weight: 700;
       background: var(--ms-blue-soft); border: 1px solid #CBE7F4;
-      border-radius: 4px; padding: 6px 10px; margin-bottom: 10px;
+      border-radius: 4px; padding: 6px 10px; margin-bottom: 8px;
+    }
+    .status-line.wait {
+      color: var(--warn);
+      background: var(--warn-bg);
+      border-color: #FDE68A;
+    }
+    .status-line.ok {
+      color: var(--ok);
+      background: var(--ok-bg);
+      border-color: #A7F3D0;
     }
 
     /* Buttons */
     .btn {
-      height: 34px; padding: 0 13px; border-radius: 4px; border: 1px solid transparent;
+      height: 33px; padding: 0 13px; border-radius: 4px; border: 1px solid transparent;
       font-size: 12.5px; font-weight: 700; cursor: pointer;
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
       white-space: nowrap; transition: background 0.12s, border-color 0.12s;
@@ -228,18 +240,118 @@
     .btn-outline:hover:not(:disabled) { background: #F1F5F9; border-color: #94A3B8; }
     .btn-top { background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.25); height: 28px; padding: 0 10px; font-size: 11.5px; }
     .btn-top:hover:not(:disabled) { background: rgba(255,255,255,0.22); }
-    .btn-sm { height: 26px; padding: 0 8px; font-size: 11.5px; }
+    .btn-sm { height: 24px; padding: 0 8px; font-size: 11px; }
 
-    /* Log Box */
-    .log-card { flex: 1; display: flex; flex-direction: column; min-height: 180px; }
-    .log-box {
+    /* Store Status Card (Middle Flex Panel) */
+    .store-card {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      min-height: 170px;
+      overflow: hidden;
+    }
+    .store-filter-group {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .filter-chip {
+      height: 23px;
+      padding: 0 8px;
+      border-radius: 3px;
+      border: 1px solid #CBD5E1;
+      background: #fff;
+      color: var(--sub);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .filter-chip.active {
+      background: var(--ms-navy);
+      color: #fff;
+      border-color: var(--ms-navy);
+    }
+    .store-table-scroll {
       flex: 1;
       overflow-y: auto;
+      background: #fff;
+    }
+    .store-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .store-tbl thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: #F4F7FA;
+      color: var(--sub);
+      font-weight: 700;
+      text-align: left;
+      padding: 6px 9px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      font-size: 11.5px;
+    }
+    .store-tbl tbody td {
+      padding: 6px 9px;
+      border-bottom: 1px solid var(--border-light);
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+    .store-tbl tbody tr:hover td { background: #F8FBFD; }
+    .store-tbl tbody tr.row-active td { background: #EBF6FB; }
+    .store-tbl tbody tr.row-done td { background: #F7FCF9; color: #64748B; }
+    .sheet-tag {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .st-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+    .st-done { background: #DCFCE7; color: #166534; }
+    .st-run { background: #DBEAFE; color: #1D4ED8; }
+    .st-wait { background: #F1F5F9; color: #475569; }
+    .st-pda { background: #FEF3C7; color: #92400E; margin-left: 3px; }
+    .mini-bar-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .mini-bar {
+      width: 54px;
+      height: 6px;
+      background: #E2E8F0;
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .mini-fill {
+      height: 100%;
+      background: #0284C7;
+      border-radius: 99px;
+    }
+    .mini-fill.done { background: #10B981; }
+
+    /* Compact Log Box (~10 lines) */
+    .log-card { flex: 0 0 auto; display: flex; flex-direction: column; }
+    .log-box {
+      height: 174px;
+      max-height: 174px;
+      overflow-y: auto;
       background: #FAFCFE;
-      padding: 9px 11px;
+      padding: 7px 10px;
       font-family: Consolas, 'Courier New', monospace;
       font-size: 11.5px;
-      line-height: 1.5;
+      line-height: 1.45;
       color: #334155;
     }
     .log-ok { color: #047857; font-weight: 700; }
@@ -279,7 +391,7 @@
     }
     .modal-bg.show { display: flex; }
     .modal-box {
-      width: 100%; max-width: 410px;
+      width: 100%; max-width: 420px;
       background: #fff;
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -294,6 +406,7 @@
       display: flex; align-items: center; justify-content: space-between;
     }
     .modal-box.warn .modal-hd { background: #92400E; border-bottom-color: #F59E0B; }
+    .modal-box.success .modal-hd { background: #065F46; border-bottom-color: #10B981; }
     .modal-title { font-size: 14.5px; font-weight: 800; }
     .modal-step-badge {
       font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 3px;
@@ -322,7 +435,7 @@
       <span class="top-chip">Wavekey <strong id="ui-wk">-</strong></span>
       <span class="top-chip">작업자 <strong id="ui-worker">-</strong></span>
       <span class="top-chip">미완료 <strong id="ui-total-rem">-</strong></span>
-      <button class="btn btn-top" onclick="reloadWaveData()">DB 새로고침</button>
+      <button class="btn btn-top" onclick="reloadWaveData()">새로고침</button>
     </div>
   </header>
 
@@ -378,9 +491,9 @@
       </details>
     </section>
 
-    <!-- Right: Progress Control & Log -->
+    <!-- Right: Progress Control + Store Progress Table + Compact Log -->
     <section class="right-col">
-      <div class="card">
+      <div class="card ctrl-card">
         <div class="card-hd">
           <span>작업 현황 및 제어</span>
           <span id="ui-prog-txt" style="color:var(--ms-blue-dark);">0 / 0 (0%)</span>
@@ -407,7 +520,7 @@
           </div>
           <div class="prog-bar"><div id="ui-prog-fill" class="prog-fill"></div></div>
 
-          <div id="ui-step-txt" class="status-line">좌측 RDT에서 WAVEKEY 입력 화면으로 이동한 뒤 [전산 피킹 시작]을 클릭하세요.</div>
+          <div id="ui-step-txt" class="status-line">RDT 연결 후 [전산 피킹 시작]을 클릭하세요.</div>
 
           <div style="display:flex;gap:8px;">
             <button id="btn-start" class="btn btn-primary" style="flex:1.6;" onclick="openStorePopup()">전산 피킹 시작 (매장 스캔)</button>
@@ -417,10 +530,43 @@
         </div>
       </div>
 
+      <!-- Store-level PC Picking Progress -->
+      <div class="card store-card">
+        <div class="card-hd">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span>매장별 전산 피킹 현황</span>
+            <span id="ui-store-summary" style="font-size:11.5px;color:var(--ms-blue-dark);font-weight:700;">0 / 0 매장</span>
+          </div>
+          <div class="store-filter-group">
+            <button id="sf-ALL" class="filter-chip active" onclick="setStoreFilter('ALL')">전체</button>
+            <button id="sf-REMAIN" class="filter-chip" onclick="setStoreFilter('REMAIN')">미완료</button>
+            <button id="sf-DONE" class="filter-chip" onclick="setStoreFilter('DONE')">완료</button>
+          </div>
+        </div>
+        <div class="store-table-scroll" id="store-table-scroll">
+          <table class="store-tbl">
+            <thead>
+              <tr>
+                <th style="width:52px;">순번</th>
+                <th style="width:86px;">브랜드</th>
+                <th>매장 / 컨셉</th>
+                <th style="width:100px;">Loadkey</th>
+                <th style="width:128px;">진행</th>
+                <th style="width:118px;">상태</th>
+              </tr>
+            </thead>
+            <tbody id="store-status-tbody">
+              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted);">데이터 조회 중...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Compact Log (~10 lines) -->
       <div class="card log-card">
         <div class="card-hd">
           <span>처리 로그</span>
-          <button class="btn btn-outline btn-sm" onclick="document.getElementById('log-box').innerHTML=''">로그 지우기</button>
+          <button class="btn btn-outline btn-sm" onclick="document.getElementById('log-box').innerHTML=''">지우기</button>
         </div>
         <div id="log-box" class="log-box"></div>
       </div>
@@ -459,6 +605,14 @@
     const TUNE_STORAGE_KEY = 'DC11_OSO_RDT_TUNE_V1';
     const TOTE_REGEX = /^[A-Z0-9_-]{2,30}$/;
 
+    const SHEET_COLORS = {
+      'HM Flagship': '#7C3AED',
+      'HM 일반': '#00243D',
+      'COS': '#0F766E',
+      'ARK': '#B45309',
+      'AOS': '#475569'
+    };
+
     const params = new URLSearchParams(location.search);
     const WAVEKEY = (params.get('wavekey') || '').trim();
     const IS_ARCHIVED = params.get('archived') === 'true';
@@ -476,6 +630,7 @@
     let workerName = 'UNKNOWN';
     let allWaveRows = [];
     let flagshipSet = new Set();
+    let storeFilter = 'ALL'; // 'ALL' | 'REMAIN' | 'DONE'
 
     let curStore = '';
     let curConcept = '';
@@ -497,6 +652,14 @@
     let sameScreenRetry = 0;
     let loopTimer = null;
 
+    // RDT 지연 / 중복 입력 방지 / 완료 복귀 상태
+    let waitingMsgSent = false;
+    let completingTarget = false;
+    let lastMenuAction = { step: '', at: 0, retries: 0 };
+    let lastPickSent = { loc: '', sku: '', at: 0 };
+    let unmatchedLogKey = '';
+    let unmatchedLogAt = 0;
+
     let tune = {
       skuKeyGap: 20, skuToQtyWait: 150,
       qtyKeyGap: 20, qtyAfterWait: 200,
@@ -505,6 +668,25 @@
     };
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const escHtml = window.escHtml || function(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    };
+
+    function compareSortSeq(a, b) {
+      const sa = String(a || '').trim();
+      const sb = String(b || '').trim();
+      if (!sa && !sb) return 0;
+      if (!sa) return 1;
+      if (!sb) return -1;
+      const pa = sa.split('-'), pb = sb.split('-');
+      const a1 = parseInt(pa[0], 10) || 0, b1 = parseInt(pb[0], 10) || 0;
+      if (a1 !== b1) return a1 - b1;
+      const a2 = pa.length > 1 ? (parseInt(pa[1], 10) || 0) : 0;
+      const b2 = pb.length > 1 ? (parseInt(pb[1], 10) || 0) : 0;
+      return a2 - b2;
+    }
 
     function log(msg, cls) {
       const box = document.getElementById('log-box');
@@ -515,11 +697,16 @@
       if (cls) line.className = cls;
       line.textContent = `[${ts}] ${msg}`;
       box.appendChild(line);
+      while (box.childElementCount > 250) {
+        box.removeChild(box.firstElementChild);
+      }
       box.scrollTop = box.scrollHeight;
     }
 
-    function setStepText(txt) {
-      document.getElementById('ui-step-txt').textContent = txt;
+    function setStepText(txt, tone) {
+      const el = document.getElementById('ui-step-txt');
+      el.textContent = txt;
+      el.className = 'status-line' + (tone ? ' ' + tone : '');
     }
 
     function updateProgressUI() {
@@ -544,6 +731,131 @@
       storeEl.textContent = curConcept ? `${curStore} / ${curConcept}` : curStore;
       loadEl.textContent = curLoadkey || '-';
       toteEl.textContent = curToteId ? `${curToteId} (${toteCurrentIndex}/${toteTotalCount})` : '-';
+    }
+
+    // ================= 매장별 전산 피킹 현황 =================
+    function buildStoreGroups() {
+      const map = new Map();
+      for (let i = 0; i < allWaveRows.length; i++) {
+        const r = allWaveRows[i];
+        const store = String(r.mark_for_key || '').trim().toUpperCase();
+        if (!store) continue;
+        const isFs = flagshipSet.has(store);
+        const concept = isFs ? (String(r.concept || '').trim() || '(미지정)') : '';
+        const key = isFs ? `${store}||${concept}` : store;
+
+        let g = map.get(key);
+        if (!g) {
+          g = {
+            key,
+            store,
+            concept,
+            label: concept ? `${store} / ${concept}` : store,
+            sheetName: String(r.sheet_name || '').trim(),
+            sortSeq: String(r.sort_seq || '').trim(),
+            loadkey: String(r.loadkey || '').trim(),
+            totalRows: 0,
+            doneRows: 0,
+            totalQty: 0,
+            pdaUnpicked: 0,
+            shortCnt: 0
+          };
+          map.set(key, g);
+        }
+        if (!g.sortSeq && r.sort_seq) g.sortSeq = String(r.sort_seq).trim();
+        if (!g.loadkey && r.loadkey) g.loadkey = String(r.loadkey).trim();
+        g.totalRows++;
+        g.totalQty += Number(r.qty) || 0;
+        const pcDone = String(r.pc_pick_status || '').toUpperCase() === 'Y';
+        if (pcDone) g.doneRows++;
+        const pickSt = String(r.pick_status || '').trim().toUpperCase();
+        if (!pickSt) g.pdaUnpicked++;
+        if (pickSt === 'S') g.shortCnt++;
+      }
+
+      const list = Array.from(map.values());
+      list.sort((a, b) => {
+        const sc = compareSortSeq(a.sortSeq, b.sortSeq);
+        if (sc !== 0) return sc;
+        if (a.store !== b.store) return a.store.localeCompare(b.store);
+        return a.concept.localeCompare(b.concept);
+      });
+      return list;
+    }
+
+    function setStoreFilter(mode) {
+      storeFilter = mode;
+      ['ALL', 'REMAIN', 'DONE'].forEach((m) => {
+        const btn = document.getElementById('sf-' + m);
+        if (btn) btn.className = 'filter-chip' + (m === mode ? ' active' : '');
+      });
+      renderStoreStatusTable(false);
+    }
+
+    function renderStoreStatusTable(scrollToActive) {
+      const tbody = document.getElementById('store-status-tbody');
+      const sumEl = document.getElementById('ui-store-summary');
+      if (!tbody) return;
+
+      const groups = buildStoreGroups();
+      const doneGroups = groups.filter((g) => g.doneRows >= g.totalRows && g.totalRows > 0).length;
+      if (sumEl) sumEl.textContent = `완료 ${doneGroups} / ${groups.length} 매장`;
+
+      const activeKey = curStore
+        ? (flagshipSet.has(curStore) && curConcept ? `${curStore}||${curConcept}` : curStore)
+        : '';
+
+      const filtered = groups.filter((g) => {
+        const isDone = g.doneRows >= g.totalRows && g.totalRows > 0;
+        if (storeFilter === 'REMAIN') return !isDone;
+        if (storeFilter === 'DONE') return isDone;
+        return true;
+      });
+
+      if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:22px;color:var(--muted);">표시할 매장이 없습니다.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map((g) => {
+        const isDone = g.doneRows >= g.totalRows && g.totalRows > 0;
+        const isActive = !!activeKey && g.key === activeKey && running;
+        const pct = g.totalRows > 0 ? Math.min(100, Math.round((g.doneRows / g.totalRows) * 100)) : 0;
+        const rowCls = isActive ? 'row-active' : (isDone ? 'row-done' : '');
+        const sheetCol = SHEET_COLORS[g.sheetName] || '#475569';
+
+        let stHtml = '';
+        if (isActive) {
+          stHtml = '<span class="st-badge st-run">진행중</span>';
+        } else if (isDone) {
+          stHtml = '<span class="st-badge st-done">완료</span>';
+        } else {
+          stHtml = '<span class="st-badge st-wait">대기</span>';
+          if (g.pdaUnpicked > 0) {
+            stHtml += `<span class="st-badge st-pda" title="PDA 미피킹 ${g.pdaUnpicked}건">PDA ${g.pdaUnpicked}</span>`;
+          }
+        }
+
+        return `<tr class="${rowCls}" data-store-key="${escHtml(g.key)}">
+          <td><strong>${escHtml(g.sortSeq || '-')}</strong></td>
+          <td><span class="sheet-tag" style="background:${sheetCol};">${escHtml(g.sheetName || '-')}</span></td>
+          <td><strong>${escHtml(g.label)}</strong></td>
+          <td style="font-family:Consolas,monospace;font-size:11.5px;">${escHtml(g.loadkey || '-')}</td>
+          <td>
+            <div class="mini-bar-wrap">
+              <div class="mini-bar"><div class="mini-fill ${isDone ? 'done' : ''}" style="width:${pct}%"></div></div>
+              <span style="font-size:11px;font-weight:700;">${g.doneRows}/${g.totalRows}</span>
+            </div>
+          </td>
+          <td>${stHtml}</td>
+        </tr>`;
+      }).join('');
+
+      if (scrollToActive && activeKey) {
+        const activeTr = Array.from(tbody.querySelectorAll('tr[data-store-key]'))
+          .find((tr) => tr.getAttribute('data-store-key') === activeKey);
+        if (activeTr) activeTr.scrollIntoView({ block: 'nearest' });
+      }
     }
 
     // ================= 설정 관리 =================
@@ -614,7 +926,7 @@
             updated_at: new Date().toISOString()
           })
         });
-        log('RDT 연결 설정 공용 저장 완료', 'log-ok');
+        log('RDT 연결 설정 저장 완료', 'log-ok');
       } catch (err) {
         log('로컬 저장 완료 (공용 저장 오류: ' + err.message + ')', 'log-warn');
       }
@@ -623,7 +935,7 @@
       connectRdt();
     }
 
-    // ================= xterm.js (PuTTY Courier New 20pt / Underline / No-Blink) =================
+    // ================= xterm.js =================
     function getSizePreset() {
       const val = document.getElementById('sel-rdt-size').value || '22x16';
       if (val === '20x16') return { cols: 20, rows: 16, fontSize: 26 };
@@ -664,16 +976,14 @@
       el.innerHTML = `<span class="pill-dot"></span><span>${text}</span>`;
     }
 
-    // ================= Supabase Realtime 중앙 중계 클라이언트 =================
+    // ================= Realtime 중계 클라이언트 =================
     function resolveSupabaseConn() {
       const url = (window.SUPABASE_URL || window.SCE_SUPABASE_URL || DEFAULT_SUPABASE_URL || '').trim().replace(/\/+$/, '');
       const key = (window.SUPABASE_ANON_KEY || window.SUPABASE_KEY || window.SCE_SUPABASE_KEY || DEFAULT_SUPABASE_KEY || '').trim();
       return { url, key };
     }
 
-    function nextRtRef() {
-      return String(rtRefSeq++);
-    }
+    function nextRtRef() { return String(rtRefSeq++); }
 
     function generateSessionId() {
       const t = Date.now().toString(36);
@@ -697,12 +1007,7 @@
 
     function rtSend(obj) {
       if (!rtWs || rtWs.readyState !== WebSocket.OPEN) return false;
-      try {
-        rtWs.send(JSON.stringify(obj));
-        return true;
-      } catch (e) {
-        return false;
-      }
+      try { rtWs.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
     }
 
     function rtBroadcast(topic, event, payload) {
@@ -719,12 +1024,7 @@
       rtSend({
         topic,
         event: 'phx_join',
-        payload: {
-          config: {
-            broadcast: { self: false, ack: false },
-            presence: { key: '' }
-          }
-        },
+        payload: { config: { broadcast: { self: false, ack: false }, presence: { key: '' } } },
         ref
       });
       return ref;
@@ -761,7 +1061,7 @@
       if (!host || !port) {
         setRdtPill('off', '설정 필요');
         document.getElementById('term-cfg-drawer').classList.add('show');
-        log('설정에서 RDT Host/Port를 입력 후 [공용 저장]을 클릭하세요.', 'log-warn');
+        log('설정에서 Host/Port 입력 후 [공용 저장]을 클릭하세요.', 'log-warn');
         return;
       }
 
@@ -777,7 +1077,7 @@
 
       rtSid = generateSessionId();
       rtSessTopic = RT_SESS_PREFIX + rtSid;
-      log(`중앙 중계 연결 요청 (${host}:${port})`, 'log-info');
+      log(`RDT 연결 요청 (${host}:${port})`, 'log-info');
 
       let ctrlJoinRef = null;
       let sessJoinRef = null;
@@ -790,8 +1090,8 @@
 
       rtConnectTimer = setTimeout(() => {
         if (myGen !== rtConnGen || wsConnected) return;
-        setRdtPill('off', '중계 미응답');
-        log('중앙 중계 서버 응답 없음 — 서버 PC의 rdt_relay.js 실행 상태를 확인하세요.', 'log-err');
+        setRdtPill('off', '비동기화');
+        log('RDT 응답 없음 — 동기화 상태를 확인하세요.', 'log-err');
       }, RT_CONNECT_TIMEOUT_MS);
 
       sock.onopen = () => {
@@ -816,16 +1116,16 @@
           if (msg.ref === ctrlJoinRef) {
             if (!ok) {
               clearRtTimers();
-              setRdtPill('off', '채널 오류');
-              log('제어 채널 입장 실패', 'log-err');
+              setRdtPill('off', '연결 오류');
+              log('채널 연결 실패', 'log-err');
               return;
             }
             ctrlJoined = true;
           } else if (msg.ref === sessJoinRef) {
             if (!ok) {
               clearRtTimers();
-              setRdtPill('off', '채널 오류');
-              log('세션 채널 입장 실패', 'log-err');
+              setRdtPill('off', '연결 오류');
+              log('세션 연결 실패', 'log-err');
               return;
             }
             sessJoined = true;
@@ -833,12 +1133,7 @@
 
           if (ctrlJoined && sessJoined && !openSent) {
             openSent = true;
-            rtBroadcast(RT_CTRL_TOPIC, 'open', {
-              sid: rtSid,
-              host,
-              port,
-              worker: workerName
-            });
+            rtBroadcast(RT_CTRL_TOPIC, 'open', { sid: rtSid, host, port, worker: workerName });
           }
           return;
         }
@@ -848,15 +1143,13 @@
           const body = msg.payload.payload || {};
 
           if (evName === 'out' && typeof body.b64 === 'string') {
-            try {
-              term.write(base64ToUint8Array(body.b64));
-            } catch (e) {}
+            try { term.write(base64ToUint8Array(body.b64)); } catch (e) {}
           } else if (evName === 'status') {
             if (body.state === 'connected') {
               if (rtConnectTimer) { clearTimeout(rtConnectTimer); rtConnectTimer = null; }
               wsConnected = true;
               setRdtPill('on', '연결됨');
-              log('RDT 연결 완료 (중앙 서버 중계) — WAVEKEY 입력 화면으로 이동하세요.', 'log-ok');
+              log('RDT 연결 완료', 'log-ok');
               term.focus();
 
               if (rtKeepaliveTimer) clearInterval(rtKeepaliveTimer);
@@ -868,7 +1161,7 @@
               if (rtConnectTimer) { clearTimeout(rtConnectTimer); rtConnectTimer = null; }
               wsConnected = false;
               setRdtPill('off', '연결 오류');
-              log(`RDT 연결 오류: ${body.reason || '알 수 없는 오류'}`, 'log-err');
+              log(`RDT 연결 오류: ${body.reason || '오류'}`, 'log-err');
             } else if (body.state === 'closed') {
               if (rtConnectTimer) { clearTimeout(rtConnectTimer); rtConnectTimer = null; }
               wsConnected = false;
@@ -884,7 +1177,7 @@
         if (myGen !== rtConnGen) return;
         wsConnected = false;
         setRdtPill('off', '연결 오류');
-        log('Supabase Realtime 연결 오류 발생', 'log-err');
+        log('연결 오류 발생', 'log-err');
       };
 
       sock.onclose = () => {
@@ -894,9 +1187,7 @@
         wsConnected = false;
         if (running) stopAutoPilot();
         setRdtPill('off', '연결 끊김');
-        if (wasConnected) {
-          log('Realtime 연결이 종료되었습니다. [재연결]을 클릭하세요.', 'log-warn');
-        }
+        if (wasConnected) log('RDT 연결이 종료되었습니다. [재연결]을 클릭하세요.', 'log-warn');
       };
     }
 
@@ -919,13 +1210,6 @@
       disconnectRdt(true);
     });
 
-    async function sendEscTwice() {
-      sendRaw('\x1b');
-      await sleep(140);
-      sendRaw('\x1b');
-      log('ESC × 2 전송', 'log-info');
-    }
-
     function readActiveScreenLines() {
       if (!term || !term.buffer || !term.buffer.active) return [];
       const buf = term.buffer.active;
@@ -937,7 +1221,7 @@
       return lines;
     }
 
-    // ================= Supabase 데이터 로드 =================
+    // ================= 데이터 로드 =================
     async function sceFetchAll(restPath) {
       const pageSize = 1000;
       let all = [];
@@ -962,9 +1246,10 @@
         allWaveRows = rows || [];
         flagshipSet = new Set((fsRows || []).map((x) => String(x.store_code || '').trim().toUpperCase()));
         updateTotalRemainUI();
-        log(`Wavekey [${WAVEKEY}] 데이터 로드 완료 (${allWaveRows.length}건)`, 'log-ok');
+        renderStoreStatusTable(false);
+        log(`Wavekey [${WAVEKEY}] 조회 완료 (${allWaveRows.length}건)`, 'log-ok');
       } catch (err) {
-        log('DB 조회 오류: ' + err.message, 'log-err');
+        log('데이터 조회 오류: ' + err.message, 'log-err');
       }
     }
 
@@ -979,6 +1264,7 @@
       rowObj.pc_pick_worker = workerName;
       rowObj.pc_picked_at = nowIso;
       updateTotalRemainUI();
+      renderStoreStatusTable(false);
       try {
         await window.sceFetch(`oso_tasks?id=eq.${rowObj.id}`, {
           method: 'PATCH',
@@ -986,7 +1272,7 @@
           body: JSON.stringify({ pc_pick_status: 'Y', pc_pick_worker: workerName, pc_picked_at: nowIso })
         });
       } catch (err) {
-        log(`DB 업데이트 오류 (ID:${rowObj.id}): ${err.message}`, 'log-err');
+        log(`저장 오류 (ID:${rowObj.id}): ${err.message}`, 'log-err');
       }
     }
 
@@ -1000,19 +1286,28 @@
         const okBtn = document.getElementById('m-ok');
         const cancelBtn = document.getElementById('m-cancel');
 
-        box.className = 'modal-box' + (opts.warn ? ' warn' : '');
+        box.className = 'modal-box' + (opts.warn ? ' warn' : (opts.success ? ' success' : ''));
         document.getElementById('m-badge').textContent = opts.badge || 'STEP';
         document.getElementById('m-title').textContent = opts.title || '';
         document.getElementById('m-desc').innerHTML = opts.desc || '';
         okBtn.textContent = opts.okText || '확인';
         cancelBtn.textContent = opts.cancelText || '취소';
+        cancelBtn.style.display = (opts.mode === 'alert') ? 'none' : '';
 
         inp.style.display = 'none';
         sel.style.display = 'none';
         inp.onkeydown = null;
         sel.onkeydown = null;
 
+        const onGlobalKey = (e) => {
+          if (opts.mode === 'alert' && (e.key === 'Enter' || e.key === 'Escape')) {
+            e.preventDefault();
+            closeWith(true);
+          }
+        };
+
         const closeWith = (val) => {
+          document.removeEventListener('keydown', onGlobalKey);
           bg.classList.remove('show');
           resolve(val);
         };
@@ -1031,7 +1326,7 @@
           setTimeout(() => { inp.focus(); inp.select(); }, 40);
         } else if (opts.mode === 'select') {
           sel.style.display = 'block';
-          sel.innerHTML = (opts.options || []).map((o) => `<option value="${o.value}">${o.label}</option>`).join('');
+          sel.innerHTML = (opts.options || []).map((o) => `<option value="${escHtml(o.value)}">${escHtml(o.label)}</option>`).join('');
           sel.onkeydown = (e) => {
             if (e.key === 'Enter') { e.preventDefault(); closeWith(sel.value); }
             if (e.key === 'Escape') { e.preventDefault(); closeWith(null); }
@@ -1040,10 +1335,31 @@
           setTimeout(() => sel.focus(), 40);
         } else {
           okBtn.onclick = () => closeWith(true);
+          if (opts.mode === 'alert') {
+            document.addEventListener('keydown', onGlobalKey);
+            setTimeout(() => okBtn.focus(), 40);
+          }
         }
 
         cancelBtn.onclick = () => closeWith(null);
         bg.classList.add('show');
+      });
+    }
+
+    async function showWaveAllDoneModal() {
+      const groups = buildStoreGroups();
+      const totalQty = allWaveRows.reduce((acc, r) => acc + (Number(r.qty) || 0), 0);
+      setStepText(`Wavekey [${WAVEKEY}] 전체 전산 피킹 완료 (${groups.length}개 매장 / ${allWaveRows.length.toLocaleString()}건)`, 'ok');
+      log(`[전체 완료] Wavekey ${WAVEKEY} (${groups.length}개 매장 / ${allWaveRows.length}건)`, 'log-ok');
+
+      await showStepModal({
+        badge: 'ALL COMPLETE',
+        success: true,
+        title: 'Wavekey 전산 피킹 전체 완료',
+        desc: `Wavekey: <strong>${escHtml(WAVEKEY)}</strong><br>` +
+          `총 <strong>${groups.length}개 매장 · ${allWaveRows.length.toLocaleString()}건 (${totalQty.toLocaleString()}개)</strong>의 전산 피킹이 모두 완료되었습니다.`,
+        mode: 'alert',
+        okText: '확인'
       });
     }
 
@@ -1054,10 +1370,16 @@
         return;
       }
 
+      const totalRemAll = allWaveRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
+      if (allWaveRows.length > 0 && totalRemAll === 0) {
+        await showWaveAllDoneModal();
+        return;
+      }
+
       const rawStore = await showStepModal({
         badge: 'STEP 1 / 4',
         title: '매장 바코드 스캔',
-        desc: `Wavekey: <strong>${WAVEKEY}</strong><br>전산 피킹 대상 매장 라벨을 스캔하세요.`,
+        desc: `Wavekey: <strong>${escHtml(WAVEKEY)}</strong><br>전산 피킹 대상 매장 라벨을 스캔하세요.`,
         mode: 'input',
         upper: true,
         placeholder: '예: KR0008'
@@ -1072,7 +1394,7 @@
       }
       const remRows = storeRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
       if (!remRows.length) {
-        alert(`매장 [${code}]는 전산 피킹이 완료되었습니다.`);
+        alert(`매장 [${code}]는 이미 전산 피킹이 완료되었습니다.`);
         return openStorePopup();
       }
 
@@ -1124,7 +1446,7 @@
       const rawCnt = await showStepModal({
         badge: 'STEP 3 / 4',
         title: '토트 수량 입력',
-        desc: `대상: <strong>${lbl}</strong> (잔여 ${curRows.length}건 / ${sumQty}개)` +
+        desc: `대상: <strong>${escHtml(lbl)}</strong> (잔여 ${curRows.length}건 / ${sumQty}개)` +
           (shortCnt > 0 ? `<br><span style="color:#B45309;font-weight:700;">쇼트픽(S) ${shortCnt}건 포함</span>` : '') +
           '<br>단일 토트 진행 시 Enter를 누르세요.',
         mode: 'input',
@@ -1137,10 +1459,10 @@
       const rawTote = await showStepModal({
         badge: 'STEP 4 / 4',
         title: `토트 ID 스캔 (1 / ${toteTotalCount})`,
-        desc: `대상: <strong>${lbl}</strong><br>토트 ID를 스캔하면 전산 피킹을 시작합니다.`,
+        desc: `대상: <strong>${escHtml(lbl)}</strong><br>토트 ID를 스캔하면 전산 피킹을 시작합니다.`,
         mode: 'input',
         upper: true,
-        placeholder: '영문/숫자/_/- (예: TOTE001)'
+        placeholder: '영문/숫자/_/- (예: RGT00001)'
       });
       if (!rawTote) return;
 
@@ -1160,6 +1482,75 @@
       startAutoPilot();
     }
 
+    // ================= RDT 화면 단서 판별 (Fn1628 + 키워드 기반, St 번호 미사용) =================
+    function isMessageSentPending(upper) {
+      return upper.includes('MESSAGE SENT');
+    }
+
+    function isPickingCompleteScreen(upper) {
+      return upper.includes('PICKING COMPLETE');
+    }
+
+    function isWavekeyScreen(upper) {
+      return upper.includes('WAVEKEY:') &&
+        !upper.includes('PICKING COMPLETE') &&
+        !upper.includes('LOADKEY:') &&
+        !upper.includes('LOC:') &&
+        !upper.includes('QTY:') &&
+        !upper.includes('SCAN CARTON ID') &&
+        !upper.includes('DROP ID:') &&
+        !upper.includes('CLOSE CASE') &&
+        !upper.includes('START PICKING') &&
+        !upper.includes('SELECT PUTAWAY ZONE') &&
+        !upper.includes('LAST ORDERKEY') &&
+        !upper.includes('NO MORE TASK');
+    }
+
+    function isLoadkeyScreen(upper) {
+      return upper.includes('LOADKEY:') &&
+        !upper.includes('PICKING COMPLETE') &&
+        !upper.includes('LOC:') &&
+        !upper.includes('QTY:') &&
+        !upper.includes('SCAN CARTON ID') &&
+        !upper.includes('DROP ID:') &&
+        !upper.includes('CLOSE CASE') &&
+        !upper.includes('START PICKING') &&
+        !upper.includes('SELECT PUTAWAY ZONE') &&
+        !upper.includes('LAST ORDERKEY') &&
+        !upper.includes('NO MORE TASK');
+    }
+
+    function parseRdtSku(screenText) {
+      const inlineMatch = screenText.match(/SKU(?:\/UPC)?:\s*([A-Za-z0-9\-_]{5,})/i);
+      if (inlineMatch) return inlineMatch[1].trim().toUpperCase();
+      const nextLineMatch = screenText.match(/SKU(?:\/UPC)?:[^\n]*\n\s*([A-Za-z0-9\-_]{5,})/i);
+      if (nextLineMatch) {
+        const cand = nextLineMatch[1].trim().toUpperCase();
+        if (!/^(LOC|QTY|LOADKEY|WAVEKEY|DROP|SCAN|CASE|CLOSE|ORDER|PICK)/.test(cand)) {
+          return cand;
+        }
+      }
+      return '';
+    }
+
+    function checkMenuStepGuard(stepKey) {
+      const now = Date.now();
+      const minCooldown = Math.max(1800, tune.menuEnterWait * 6);
+      if (lastMenuAction.step === stepKey) {
+        if (now - lastMenuAction.at < minCooldown) {
+          return 'WAIT';
+        }
+        if (lastMenuAction.retries >= 3) {
+          return 'STUCK';
+        }
+        lastMenuAction.retries++;
+        lastMenuAction.at = now;
+        return 'SEND';
+      }
+      lastMenuAction = { step: stepKey, at: now, retries: 0 };
+      return 'SEND';
+    }
+
     // ================= RDT 자동 처리 엔진 =================
     function setControlButtons(isRun) {
       document.getElementById('btn-start').disabled = isRun;
@@ -1174,10 +1565,17 @@
       pendingShortRow = null;
       lastScreenSig = '';
       sameScreenRetry = 0;
+      waitingMsgSent = false;
+      completingTarget = false;
+      lastMenuAction = { step: '', at: 0, retries: 0 };
+      lastPickSent = { loc: '', sku: '', at: 0 };
+      unmatchedLogKey = '';
+      unmatchedLogAt = 0;
 
       setControlButtons(true);
       updateTargetBox();
       updateProgressUI();
+      renderStoreStatusTable(true);
 
       const snap = readActiveScreenLines().map((l) => l.trim()).filter(Boolean).slice(0, 3).join(' | ');
       log(`처리 시작: ${curStore}${curConcept ? ' / ' + curConcept : ''} | Tote=${curToteId} (${curRows.length}건)`, 'log-ok');
@@ -1192,9 +1590,13 @@
       paused = !paused;
       pauseReason = paused ? 'MANUAL' : '';
       document.getElementById('btn-pause').textContent = paused ? '재개' : '일시정지';
-      setStepText(paused ? '일시정지 상태' : '전산 피킹 재개');
+      setStepText(paused ? '일시정지 상태' : '전산 피킹 재개', paused ? 'wait' : '');
       log(paused ? '일시정지됨' : '처리 재개됨', 'log-warn');
-      if (!paused) scheduleNextTick(150);
+      if (!paused) {
+        lastMenuAction = { step: '', at: 0, retries: 0 };
+        sameScreenRetry = 0;
+        scheduleNextTick(150);
+      }
     }
 
     function stopAutoPilot(silent) {
@@ -1202,11 +1604,15 @@
       paused = false;
       pauseReason = '';
       pendingShortRow = null;
+      waitingMsgSent = false;
+      completingTarget = false;
+      lastMenuAction = { step: '', at: 0, retries: 0 };
       if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
       document.getElementById('btn-pause').textContent = '일시정지';
       setControlButtons(false);
+      renderStoreStatusTable(false);
       if (!silent) {
-        setStepText('처리 중지됨');
+        setStepText('처리 중지됨', 'wait');
         log('처리 중지됨', 'log-warn');
       }
     }
@@ -1217,6 +1623,14 @@
       loopTimer = setTimeout(autoPilotTick, delayMs);
     }
 
+    function pauseOnStuck(stepLabel) {
+      paused = true;
+      pauseReason = 'MANUAL';
+      document.getElementById('btn-pause').textContent = '재개';
+      setStepText(`화면 전환 지연 (${stepLabel}) — RDT 확인 후 [재개] 클릭`, 'wait');
+      log(`화면 전환 지연으로 일시정지: ${stepLabel}`, 'log-err');
+    }
+
     async function autoPilotTick() {
       if (!running || paused) return;
 
@@ -1224,46 +1638,91 @@
       const screenText = lines.join('\n');
       const upper = screenText.toUpperCase();
 
+      // 0. 최우선 가드: RDT 응답 대기 중 (Message Sent...) — 절대 입력하지 않음
+      if (isMessageSentPending(upper)) {
+        if (!waitingMsgSent) {
+          waitingMsgSent = true;
+          setStepText('RDT 응답 대기 중 (Message Sent...)', 'wait');
+          log('RDT 응답 대기 (Message Sent...)', 'log-warn');
+        }
+        scheduleNextTick(150);
+        return;
+      }
+      if (waitingMsgSent) {
+        waitingMsgSent = false;
+        // 응답 직후 동일 화면 재전송 방지를 위한 짧은 여유 부여
+        if (lastMenuAction.step) {
+          lastMenuAction.at = Math.max(lastMenuAction.at, Date.now() - 1000);
+        }
+      }
+
+      const remCount = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
+
       // 11. No More Task
       if (upper.includes('NO MORE TASK')) {
         const leftovers = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
         for (const r of leftovers) { await markRowPcDone(r); doneCount++; }
         updateProgressUI();
-        log(`[11단계] No More Task 감지 — 잔여 ${leftovers.length}건 완료 처리`, 'log-ok');
-        await sendEscTwice();
-        await finishCurrentTarget();
+        completingTarget = true;
+
+        const g = checkMenuStepGuard('NO_MORE_TASK');
+        if (g === 'WAIT') { scheduleNextTick(150); return; }
+        if (g === 'STUCK') { pauseOnStuck('NO MORE TASK'); return; }
+
+        log(`[11단계] No More Task 감지 — 잔여 ${leftovers.length}건 완료 처리 · ESC 복귀`, 'log-ok');
+        setStepText('[11단계] No More Task -> ESC (WAVEKEY 복귀)');
+        sendRaw('\x1b');
+        scheduleNextTick(tune.menuEnterWait + 120);
         return;
       }
 
-      // 10. PICKING COMPLETED
-      if (upper.includes('PICKING COMPLETED')) {
-        setStepText('[10단계] PICKING COMPLETED -> Enter');
-        log('[10단계] PICKING COMPLETED -> Enter', 'log-ok');
-        sendRaw('\r');
+      // 10. PICKING COMPLETE(D) — Fn1628 완료 화면에서 ESC로 WAVEKEY 입력 화면 복귀
+      if (isPickingCompleteScreen(upper)) {
+        const g = checkMenuStepGuard('PICKING_COMPLETE');
+        if (g === 'WAIT') {
+          setStepText('WAVEKEY 화면 복귀 대기 중...', 'wait');
+          scheduleNextTick(150);
+          return;
+        }
+        if (g === 'STUCK') { pauseOnStuck('PICKING COMPLETED'); return; }
+
+        if (remCount === 0) completingTarget = true;
+        setStepText('[10단계] PICKING COMPLETED -> ESC (WAVEKEY 복귀)');
+        log('[10단계] PICKING COMPLETED -> ESC (WAVEKEY 복귀)', 'log-ok');
+        sendRaw('\x1b');
         scheduleNextTick(tune.menuEnterWait + 120);
         return;
       }
 
       // 9. CLOSE CASE?
       if (upper.includes('CLOSE CASE')) {
+        const g = checkMenuStepGuard('CLOSE_CASE');
+        if (g === 'WAIT') {
+          setStepText('CLOSE CASE 응답 대기 중...', 'wait');
+          scheduleNextTick(150);
+          return;
+        }
+        if (g === 'STUCK') { pauseOnStuck('CLOSE CASE'); return; }
+
+        if (remCount === 0) completingTarget = true;
         setStepText('[9단계] CLOSE CASE -> 1');
         log('[9단계] CLOSE CASE -> 1', 'log-info');
         await sendCharsWithEnter('1', tune.menuKeyGap, tune.menuEnterWait);
-        const rem = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
-        if (rem === 0) { await finishCurrentTarget(); return; }
         scheduleNextTick(tune.loopWait);
         return;
       }
 
-      // 8. LOC: & QTY:
+      // 8. LOC: & QTY: (피킹 입력 화면)
       if (upper.includes('LOC:') && upper.includes('QTY:')) {
+        lastMenuAction = { step: '', at: 0, retries: 0 };
+
         if (toteCurrentIndex < toteTotalCount && toteDoneInCurrent >= toteLimitPerBox) {
           paused = true;
           pauseReason = 'TOTE';
           const nextRaw = await showStepModal({
             badge: `토트 전환 (${toteCurrentIndex + 1} / ${toteTotalCount})`,
             title: '다음 토트 ID 스캔',
-            desc: `현재 토트(${curToteId}) ${toteDoneInCurrent}건 완료.<br>다음 토트 ID를 스캔하면 ESC 전송 후 이어서 진행합니다.`,
+            desc: `현재 토트(${escHtml(curToteId)}) ${toteDoneInCurrent}건 완료.<br>다음 토트 ID를 스캔하면 ESC 전송 후 이어서 진행합니다.`,
             mode: 'input',
             upper: true,
             placeholder: '다음 토트 ID 스캔',
@@ -1291,23 +1750,8 @@
         }
 
         const locMatch = screenText.match(/LOC:\s*([A-Za-z0-9\-_]+)/i);
-        const skuMatch = screenText.match(/SKU:\s*([A-Za-z0-9\-_]+)/i);
         const rdtLoc = locMatch ? locMatch[1].trim().toUpperCase() : '';
-        const rdtSku = skuMatch ? skuMatch[1].trim().toUpperCase() : '';
-
-        const sig = `${rdtLoc}|${rdtSku}|${lines.slice(-4).join('|')}`;
-        if (sig === lastScreenSig) {
-          sameScreenRetry++;
-          if (sameScreenRetry > 5) {
-            paused = true; pauseReason = 'MANUAL';
-            document.getElementById('btn-pause').textContent = '재개';
-            setStepText(`동일 화면 5회 반복 (${rdtLoc} / ${rdtSku}) — 수동 확인 필요`);
-            log(`동일 화면 5회 반복 정지: LOC=${rdtLoc}, SKU=${rdtSku}`, 'log-err');
-            return;
-          }
-        } else {
-          lastScreenSig = sig; sameScreenRetry = 0;
-        }
+        const rdtSku = parseRdtSku(screenText);
 
         const remRows = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
         let matched = remRows.find((r) =>
@@ -1318,10 +1762,39 @@
           matched = remRows.find((r) => String(r.loc || '').trim().toUpperCase() === rdtLoc);
         }
 
+        // 방금 전송한 항목의 화면이 아직 전환 전이면 경고 로그 없이 대기
         if (!matched) {
-          log(`매칭 데이터 없음 (LOC:${rdtLoc}, SKU:${rdtSku}) — 대기`, 'log-warn');
+          const isJustSent = rdtLoc && rdtLoc === lastPickSent.loc &&
+            (!rdtSku || !lastPickSent.sku || rdtSku === lastPickSent.sku) &&
+            (Date.now() - lastPickSent.at < 2500);
+          if (isJustSent || remRows.length === 0) {
+            setStepText('다음 화면 전환 대기 중...', 'wait');
+            scheduleNextTick(150);
+            return;
+          }
+
+          const uKey = `${rdtLoc}|${rdtSku}`;
+          if (uKey !== unmatchedLogKey || Date.now() - unmatchedLogAt > 3000) {
+            unmatchedLogKey = uKey;
+            unmatchedLogAt = Date.now();
+            log(`매칭 데이터 없음 (LOC:${rdtLoc}, SKU:${rdtSku || '-'}) — 대기`, 'log-warn');
+          }
           scheduleNextTick(tune.loopWait + 150);
           return;
+        }
+
+        const sig = `${rdtLoc}|${rdtSku}|${lines.slice(-4).join('|')}`;
+        if (sig === lastScreenSig) {
+          sameScreenRetry++;
+          if (sameScreenRetry > 5) {
+            paused = true; pauseReason = 'MANUAL';
+            document.getElementById('btn-pause').textContent = '재개';
+            setStepText(`동일 화면 5회 반복 (${rdtLoc} / ${rdtSku || '-'}) — 수동 확인 필요`, 'wait');
+            log(`동일 화면 5회 반복 정지: LOC=${rdtLoc}, SKU=${rdtSku || '-'}`, 'log-err');
+            return;
+          }
+        } else {
+          lastScreenSig = sig; sameScreenRetry = 0;
         }
 
         if (String(matched.pick_status || '').toUpperCase() === 'S') {
@@ -1331,7 +1804,7 @@
             badge: 'SHORT PICK',
             warn: true,
             title: '쇼트픽(S) 수동 처리 필요',
-            desc: `LOC: <strong>${matched.loc}</strong> / SKU: <strong>${matched.sku}</strong><br>지시: ${matched.qty} / 피킹: <strong>${matched.picked_qty}</strong> / 결품: <strong style="color:#B91C1C;">${matched.short_qty}</strong><br><br>좌측 RDT 터미널에서 수동 처리한 뒤 [조치 완료]를 클릭하세요.`,
+            desc: `LOC: <strong>${escHtml(matched.loc)}</strong> / SKU: <strong>${escHtml(matched.sku)}</strong><br>지시: ${matched.qty} / 피킹: <strong>${matched.picked_qty}</strong> / 결품: <strong style="color:#B91C1C;">${matched.short_qty}</strong><br><br>좌측 RDT 터미널에서 수동 처리한 뒤 [조치 완료]를 클릭하세요.`,
             mode: 'confirm',
             okText: '조치 완료 · 계속 진행',
             cancelText: '작업 중지'
@@ -1347,10 +1820,17 @@
 
         const sendSku = String(matched.sku || '').trim();
         const sendQty = String(Number(matched.qty) || 1);
+        lastPickSent = { loc: rdtLoc, sku: sendSku.toUpperCase(), at: Date.now() };
         setStepText(`[8단계] ${matched.loc} | ${sendSku} | ${sendQty}개`);
         log(`[8단계] ${matched.loc} / ${sendSku} / QTY:${sendQty}`, 'log-ok');
 
         await sendCharsWithEnter(sendSku, tune.skuKeyGap, tune.skuToQtyWait);
+        // SKU 전송 후 RDT가 지연 중이면 QTY 전송 전 잠시 대기
+        for (let w = 0; w < 20; w++) {
+          const midUpper = readActiveScreenLines().join('\n').toUpperCase();
+          if (!isMessageSentPending(midUpper)) break;
+          await sleep(100);
+        }
         await sendCharsWithEnter(sendQty, tune.qtyKeyGap, tune.qtyAfterWait);
 
         await markRowPcDone(matched);
@@ -1361,6 +1841,14 @@
 
       // 7. SCAN CARTON ID / DROP ID:
       if (upper.includes('SCAN CARTON ID') || upper.includes('DROP ID:')) {
+        const g = checkMenuStepGuard('ST7_TOTE');
+        if (g === 'WAIT') {
+          setStepText(`토트 ID 응답 대기 중 (${curToteId})...`, 'wait');
+          scheduleNextTick(150);
+          return;
+        }
+        if (g === 'STUCK') { pauseOnStuck(`토트 ID (${curToteId})`); return; }
+
         setStepText(`[7단계] 토트 ID -> ${curToteId}`);
         log(`[7단계] 토트 ID -> ${curToteId}`, 'log-info');
         await sendCharsWithEnter(curToteId, tune.menuKeyGap, tune.menuEnterWait);
@@ -1370,6 +1858,10 @@
 
       // 6. START PICKING?
       if (upper.includes('START PICKING')) {
+        const g = checkMenuStepGuard('ST6_START');
+        if (g === 'WAIT') { scheduleNextTick(150); return; }
+        if (g === 'STUCK') { pauseOnStuck('START PICKING'); return; }
+
         setStepText('[6단계] START PICKING -> 1');
         await sendCharsWithEnter('1', tune.menuKeyGap, tune.menuEnterWait);
         scheduleNextTick(tune.loopWait);
@@ -1378,6 +1870,10 @@
 
       // 5. BLANK = System Assign
       if (upper.includes('BLANK = SYSTEM ASSIGN') || upper.includes('SYSTEM ASSIGN')) {
+        const g = checkMenuStepGuard('ST5_ASSIGN');
+        if (g === 'WAIT') { scheduleNextTick(150); return; }
+        if (g === 'STUCK') { pauseOnStuck('SYSTEM ASSIGN'); return; }
+
         setStepText('[5단계] System Assign -> Enter');
         sendRaw('\r');
         await sleep(tune.menuEnterWait);
@@ -1387,6 +1883,10 @@
 
       // 4. SELECT PUTAWAY ZONE
       if (upper.includes('SELECT PUTAWAY ZONE')) {
+        const g = checkMenuStepGuard('ST4_ZONE');
+        if (g === 'WAIT') { scheduleNextTick(150); return; }
+        if (g === 'STUCK') { pauseOnStuck('SELECT PUTAWAY ZONE'); return; }
+
         setStepText('[4단계] SELECT PUTAWAY ZONE -> 1');
         await sendCharsWithEnter('1', tune.menuKeyGap, tune.menuEnterWait);
         scheduleNextTick(tune.loopWait);
@@ -1395,6 +1895,10 @@
 
       // 3. LAST ORDERKEY:
       if (upper.includes('LAST ORDERKEY')) {
+        const g = checkMenuStepGuard('ST3_LAST_ORDER');
+        if (g === 'WAIT') { scheduleNextTick(150); return; }
+        if (g === 'STUCK') { pauseOnStuck('LAST ORDERKEY'); return; }
+
         setStepText('[3단계] LAST ORDERKEY -> Enter');
         sendRaw('\r');
         await sleep(tune.menuEnterWait);
@@ -1403,7 +1907,15 @@
       }
 
       // 2. LOADKEY:
-      if (upper.includes('LOADKEY:')) {
+      if (isLoadkeyScreen(upper)) {
+        const g = checkMenuStepGuard('ST2_LOADKEY');
+        if (g === 'WAIT') {
+          setStepText(`LOADKEY 응답 대기 중 (${curLoadkey})...`, 'wait');
+          scheduleNextTick(150);
+          return;
+        }
+        if (g === 'STUCK') { pauseOnStuck(`LOADKEY (${curLoadkey})`); return; }
+
         setStepText(`[2단계] LOADKEY -> ${curLoadkey}`);
         log(`[2단계] LOADKEY -> ${curLoadkey}`, 'log-info');
         await sendCharsWithEnter(curLoadkey, tune.menuKeyGap, tune.menuEnterWait);
@@ -1412,7 +1924,21 @@
       }
 
       // 1. WAVEKEY:
-      if (upper.includes('WAVEKEY:')) {
+      if (isWavekeyScreen(upper)) {
+        // 완료 복귀 직후 WAVEKEY 화면에 도착했으면 즉시 현재 매장 마무리
+        if (completingTarget || remCount === 0) {
+          await finishCurrentTarget();
+          return;
+        }
+
+        const g = checkMenuStepGuard('ST1_WAVEKEY');
+        if (g === 'WAIT') {
+          setStepText(`WAVEKEY 응답 대기 중 (${WAVEKEY})...`, 'wait');
+          scheduleNextTick(150);
+          return;
+        }
+        if (g === 'STUCK') { pauseOnStuck(`WAVEKEY (${WAVEKEY})`); return; }
+
         setStepText(`[1단계] WAVEKEY -> ${WAVEKEY}`);
         log(`[1단계] WAVEKEY -> ${WAVEKEY}`, 'log-info');
         await sendCharsWithEnter(WAVEKEY, tune.menuKeyGap, tune.menuEnterWait);
@@ -1420,12 +1946,29 @@
         return;
       }
 
+      // 안전장치: 현재 매장 처리 완료 후 알 수 없는 Fn1628 하위 화면에 머물러 있으면 ESC 1회 시도
+      if (completingTarget && upper.includes('FN1628')) {
+        const g = checkMenuStepGuard('ESC_FALLBACK');
+        if (g === 'SEND') {
+          sendRaw('\x1b');
+          scheduleNextTick(tune.menuEnterWait + 120);
+          return;
+        }
+        if (g === 'STUCK') {
+          await finishCurrentTarget();
+          return;
+        }
+      }
+
       scheduleNextTick(tune.loopWait);
     }
 
     async function finishCurrentTarget() {
+      const finishedStore = curStore;
+      const finishedConcept = curConcept;
+      const finishedLabel = finishedConcept ? `${finishedStore} / ${finishedConcept}` : finishedStore;
+
       stopAutoPilot(true);
-      const finishedLabel = curConcept ? `${curStore} / ${curConcept}` : curStore;
       log(`[${finishedLabel}] 전산 피킹 완료`, 'log-ok');
 
       try {
@@ -1434,9 +1977,25 @@
         }
       } catch (e) {}
 
-      if (flagshipSet.has(curStore)) {
+      renderStoreStatusTable(false);
+
+      // Wavekey 전체 완료 여부 먼저 확인
+      const totalRemAll = allWaveRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
+      if (totalRemAll === 0) {
+        curStore = '';
+        curConcept = '';
+        curToteId = '';
+        curRows = [];
+        updateTargetBox();
+        renderStoreStatusTable(false);
+        await sleep(150);
+        await showWaveAllDoneModal();
+        return;
+      }
+
+      if (flagshipSet.has(finishedStore)) {
         const remStoreRows = allWaveRows.filter((r) =>
-          String(r.mark_for_key || '').trim().toUpperCase() === curStore &&
+          String(r.mark_for_key || '').trim().toUpperCase() === finishedStore &&
           String(r.pc_pick_status || '').toUpperCase() !== 'Y'
         );
         if (remStoreRows.length > 0) {
@@ -1454,7 +2013,15 @@
           if (pickedConcept) {
             curConcept = pickedConcept;
             await openTotePopupsAndRun();
+            return;
           }
+          curStore = '';
+          curConcept = '';
+          curToteId = '';
+          curRows = [];
+          updateTargetBox();
+          renderStoreStatusTable(false);
+          setStepText(`[${finishedLabel}] 처리 완료 — 다음 매장 스캔 대기`, 'ok');
           return;
         }
       }
@@ -1464,7 +2031,8 @@
       curToteId = '';
       curRows = [];
       updateTargetBox();
-      setStepText(`[${finishedLabel}] 처리 완료 — 다음 매장 스캔 대기`);
+      renderStoreStatusTable(false);
+      setStepText(`[${finishedLabel}] 처리 완료 — 다음 매장 스캔 대기`, 'ok');
 
       await sleep(200);
       openStorePopup();
