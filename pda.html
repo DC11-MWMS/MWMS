@@ -184,7 +184,7 @@
     .ptl-toolbar {
       display: flex; align-items: stretch; width: 100%;
       background: #F8FAFC; border: 1.5px solid #CBD5E1; border-radius: 8px;
-      overflow: hidden; margin-bottom: 7px;
+      overflow: hidden; margin-bottom: 5px;
     }
     .ptl-tb-btn {
       flex: 1 1 auto; width: auto; margin-top: 0; padding: 7px 3px;
@@ -224,20 +224,20 @@
     .ptl-zb-prog { font-size: 11.5px; font-weight: 700; color: #0369A1; }
     .ptl-zb-workers { font-size: 10.5px; font-weight: 700; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    /* PTL 분류 화면 상단 정보 & 방향 전환 */
+    /* PTL 분류 화면 상단 정보 & 방향 전환 (컴팩트) */
     .ptl-meta-row {
-      display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
-      margin-bottom: 7px;
+      display: flex; justify-content: space-between; align-items: center; gap: 5px; flex-wrap: nowrap;
+      margin-bottom: 4px;
     }
     .ptl-zone-pill {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 4px 9px; border-radius: 6px; background: #00243D; color: #FFFFFF;
-      font-size: 12.5px; font-weight: 900;
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 7px; border-radius: 5px; background: #00243D; color: #FFFFFF;
+      font-size: 11px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .ptl-dir-btn {
-      width: auto; margin-top: 0; padding: 5px 10px; border-radius: 6px;
-      font-size: 12px; font-weight: 900; border: 1.5px solid #0284C7;
-      background: #E0F2FE; color: #0369A1;
+      width: auto; margin-top: 0; padding: 3px 8px; border-radius: 5px;
+      font-size: 11px; font-weight: 900; border: 1.5px solid #0284C7;
+      background: #E0F2FE; color: #0369A1; white-space: nowrap; flex-shrink: 0;
     }
     .ptl-dir-btn.desc {
       border-color: #7C3AED; background: #EDE9FE; color: #5B21B6;
@@ -281,85 +281,92 @@
     }
 
     .ptl-coworker-strip {
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 7px;
-      padding: 5px 9px; margin-bottom: 7px; font-size: 11.5px; color: #475569; font-weight: 700;
+      display: flex; align-items: center; justify-content: space-between; gap: 5px;
+      background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px;
+      padding: 3px 7px; margin-bottom: 4px; font-size: 10.5px; color: #475569; font-weight: 700;
     }
     .ptl-summary-bar {
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      font-size: 12px; font-weight: 800; color: #00243D; margin-bottom: 4px;
+      display: flex; align-items: center; justify-content: space-between; gap: 5px;
+      font-size: 10.5px; font-weight: 800; color: #00243D; margin-bottom: 3px;
     }
     .ptl-prog-track {
-      width: 100%; height: 9px; background: #E2E8F0; border-radius: 99px; overflow: hidden; margin-bottom: 8px;
+      width: 100%; height: 6px; background: #E2E8F0; border-radius: 99px; overflow: hidden; margin-bottom: 6px;
     }
     .ptl-prog-fill {
       height: 100%; width: 0%; background: linear-gradient(90deg, #0284C7, #16A34A); transition: width 0.2s;
     }
 
-    /* 카트별 컬러 번호 바탕 (화이트 배경 위 선명한 대비) */
+    /* 초대형 카트별 컬러 번호판 (작업자 최우선 시인성) */
     .ptl-hero-box {
       border-radius: 14px;
-      padding: 12px 10px 11px;
+      padding: 14px 10px 16px;
+      min-height: clamp(190px, 41vh, 265px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
       text-align: center;
-      border: 3px solid #CBD5E1;
+      border: 3.5px solid #CBD5E1;
       background: #F1F5F9;
       color: #475569;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
       transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
     }
     .ptl-hero-box.pop { transform: scale(1.015); }
     .ptl-hero-loc-pill {
       display: inline-block;
-      padding: 4px 12px;
+      padding: 5px 18px;
       border-radius: 99px;
-      font-size: clamp(14px, 4.3vw, 17px);
+      font-size: clamp(20px, 6.2vw, 26px);
       font-weight: 900;
-      letter-spacing: 0.2px;
-      margin-bottom: 4px;
+      letter-spacing: 0.3px;
+      margin-bottom: 6px;
       background: rgba(255, 255, 255, 0.24);
     }
     .ptl-hero-num {
-      font-size: clamp(82px, 28vw, 132px);
+      font-size: clamp(122px, 41vw, 182px);
       font-weight: 900;
-      line-height: 0.94;
-      letter-spacing: -2px;
+      line-height: 0.9;
+      letter-spacing: -3px;
       font-variant-numeric: tabular-nums;
       margin: 2px 0;
+      white-space: nowrap;
+    }
+    .ptl-hero-num.is-3digit {
+      font-size: clamp(98px, 33vw, 148px);
+      letter-spacing: -4px;
     }
     .ptl-hero-num.msg-mode {
-      font-size: clamp(26px, 8vw, 38px);
+      font-size: clamp(28px, 8.5vw, 40px);
       letter-spacing: -0.5px;
-      padding: 26px 0;
+      padding: 14px 0;
+      white-space: normal;
     }
     .ptl-hero-sub {
       font-size: clamp(13px, 3.8vw, 15px);
       font-weight: 800;
-      margin-top: 4px;
+      margin-top: 6px;
       opacity: 0.95;
     }
 
-    /* 상세 정보 칩 (화이트톤) */
-    .ptl-detail-grid {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px;
+    .ptl-tote-remain-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 6px;
+      padding: 4px 8px; margin-bottom: 4px; font-size: 11.5px; font-weight: 800; color: #334155;
     }
-    .ptl-detail-tile {
-      background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px;
-      padding: 6px 8px; text-align: center;
-    }
-    .ptl-detail-tile .k { font-size: 10.5px; font-weight: 700; color: #64748B; }
-    .ptl-detail-tile .v { font-size: 14px; font-weight: 900; color: #0F172A; margin-top: 1px; }
-
     .ptl-sku-strip {
-      background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 7px;
-      padding: 6px 9px; font-size: 12px; font-weight: 700; color: #334155;
-      text-align: center; font-family: Consolas, monospace; word-break: break-all;
+      background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px;
+      padding: 3px 7px; font-size: 10.5px; font-weight: 700; color: #475569;
+      text-align: center; font-family: Consolas, monospace;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
 
     .ptl-scan-input {
-      border: 3px solid #0284C7 !important;
+      border: 2.5px solid #0284C7 !important;
       background: #FFFFFF !important;
       color: #0F172A !important;
-      font-size: 15px !important;
+      font-size: 13.5px !important;
+      padding: 8px 10px !important;
     }
     .ptl-scan-input:focus {
       outline: none;
@@ -367,8 +374,8 @@
       box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.18);
     }
     #ptlStatus {
-      margin-top: 6px; font-size: 13.5px; font-weight: 800; text-align: center;
-      min-height: 20px; color: #475569; word-break: keep-all;
+      margin-top: 4px; font-size: 12px; font-weight: 800; text-align: center;
+      min-height: 17px; color: #475569; word-break: keep-all;
     }
     .ptl-undo-btn {
       background: #FFFFFF; color: #DC2626; border: 2px solid #FCA5A5;
@@ -427,11 +434,14 @@
       .progress-container { height: 9px; margin: 4px 0 2px 0; }
       .next-preview { padding: 6px 8px; }
       input, select, button { padding: 9px 10px; font-size: 14px; margin-top: 5px; }
-      .btn-tts, .ptl-tts-light, .ptl-dir-btn { padding: 4px 8px; font-size: 12px; margin-top: 0; }
-      .ptl-tb-btn { padding: 6px 2px; font-size: 11px; margin-top: 0; }
+      .btn-tts, .ptl-tts-light { padding: 4px 8px; font-size: 12px; margin-top: 0; }
+      .ptl-dir-btn { padding: 3px 7px; font-size: 10.5px; margin-top: 0; }
+      .ptl-tb-btn { padding: 5px 2px; font-size: 10.5px; margin-top: 0; }
       .btn-store-list { padding: 5px 8px; font-size: 12px; margin-top: 0; }
-      .ptl-hero-box { padding: 9px 8px 8px; margin-bottom: 6px; }
-      #status, #sortStatus, #ptlStatus { margin-top: 4px; font-size: 13px; min-height: 18px; }
+      .ptl-hero-box { padding: 12px 8px 14px; margin-bottom: 5px; min-height: clamp(182px, 39vh, 245px); }
+      .ptl-scan-input { padding: 7px 8px !important; font-size: 13px !important; }
+      #status, #sortStatus { margin-top: 4px; font-size: 13px; min-height: 18px; }
+      #ptlStatus { margin-top: 3px; font-size: 11.5px; min-height: 16px; }
     }
   </style>
 </head>
@@ -698,17 +708,17 @@
             <div id="ptlHeroSub" class="ptl-hero-sub">상품 택(IT69 또는 Pricetag)을 스캔하세요</div>
           </div>
 
-          <div class="ptl-detail-tile" style="margin-bottom:6px;padding:7px 10px;">
-            <div class="k">이 토트 잔여</div>
-            <div class="v" id="ptlToteDetailText" style="font-size:15px;">- / -</div>
+          <div class="ptl-tote-remain-bar">
+            <span style="color:#64748B;font-size:11px;">이 토트 잔여</span>
+            <span id="ptlToteDetailText" style="color:#0369A1;">- / -</span>
           </div>
 
           <div id="ptlSkuStrip" class="ptl-sku-strip">SKU: -</div>
         </div>
 
-        <div style="display:flex; gap:6px; margin-top:6px;">
+        <div style="display:flex; gap:5px; margin-top:4px;">
           <input type="text" id="ptlBarcode" class="ptl-scan-input" placeholder="상품 바코드 스캔 (IT69 / Pricetag)" inputmode="none" autofocus style="flex:1; margin-top:0;">
-          <button id="kbPtlBtn" onclick="toggleKeyboard('ptlBarcode', this)" style="width:52px; margin-top:0; background-color:#475569; padding:0; font-size:20px;">⌨</button>
+          <button id="kbPtlBtn" onclick="toggleKeyboard('ptlBarcode', this)" style="width:44px; margin-top:0; background-color:#475569; padding:0; font-size:18px;">⌨</button>
         </div>
 
         <div id="ptlStatus">스캔 대기 중</div>
@@ -3091,8 +3101,9 @@
       pill.style.color = fgColor;
       pill.textContent = loc.compactLabel || (th.arrow + ' ' + loc.side + ' ' + loc.tierLabel);
 
-      num.className = 'ptl-hero-num';
-      num.textContent = String(res.slot_no);
+      var slotStr = String(res.slot_no);
+      num.className = 'ptl-hero-num' + (slotStr.length >= 3 ? ' is-3digit' : '');
+      num.textContent = slotStr;
 
       sub.style.display = 'none';
       sub.textContent = '';
@@ -3103,8 +3114,8 @@
       setTimeout(function() { box.classList.remove('pop'); }, 150);
 
       document.getElementById('ptlToteDetailText').innerHTML = res.tote_done
-        ? '<span style="color:#475569;">남은 수량 0개 (' + res.tote_scanned + ' / ' + res.tote_total + ' · 완료)</span>'
-        : '<span style="color:#0369A1;">남은 수량 ' + res.tote_remaining + '개 (' + res.tote_scanned + ' / ' + res.tote_total + ')</span>';
+        ? '<span style="color:#475569;">남음 0개 (' + res.tote_scanned + '/' + res.tote_total + ' · 완료)</span>'
+        : '<span style="color:#0369A1;">남음 ' + res.tote_remaining + '개 (' + res.tote_scanned + '/' + res.tote_total + ')</span>';
       document.getElementById('ptlSkuStrip').textContent = 'SKU: ' + (res.sku || '-');
     }
 
