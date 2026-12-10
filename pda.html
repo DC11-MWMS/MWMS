@@ -1,7 +1,11 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" translate="no" class="notranslate">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Language" content="ko">
+  <meta name="google" content="notranslate">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>DC11 MWMS - PDA</title>
   <script src="./config.js"></script>
@@ -13,6 +17,7 @@
       background-color: #0f172a; color: #f1f5f9;
       font-family: 'Malgun Gothic', 'Noto Sans KR', -apple-system, sans-serif;
       -webkit-user-select: none; -webkit-text-size-adjust: 100%; overflow-x: hidden;
+      overscroll-behavior-y: none; touch-action: manipulation;
     }
     body { padding: 8px; box-sizing: border-box; transition: background-color 0.15s ease; }
     .pda-panel { width: 100%; max-width: 480px; margin: 0 auto; box-sizing: border-box; text-align: left; overflow-x: hidden; }
@@ -622,7 +627,7 @@
           <div class="progress-container"><div class="progress-bar" id="sortProgressBar" style="background-color:#f59e0b;"></div></div>
         </div>
         <div style="display:flex; gap:6px; margin-top:6px;">
-          <input type="text" id="sortBarcode" placeholder="상품 바코드 스캔" inputmode="none" autofocus style="flex:1; margin-top:0; border-color:#f59e0b;">
+          <input type="text" id="sortBarcode" placeholder="상품 바코드 스캔" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" translate="no" autofocus style="flex:1; margin-top:0; border-color:#f59e0b;">
           <button id="kbSortBtn" onclick="toggleKeyboard('sortBarcode', this)" style="width:52px; margin-top:0; background-color:#475569; padding:0; font-size:20px;">⌨</button>
         </div>
         <div id="sortStatus">대기 중</div>
@@ -671,7 +676,7 @@
         </div>
         <div class="next-preview"><span style="color:#94a3b8;">다음: </span><span id="nextLocDisplay">-</span></div>
         <div style="display:flex; gap:6px; margin-top:6px;">
-          <input type="text" id="barcode" placeholder="바코드 스캔" inputmode="none" autofocus style="flex:1; margin-top:0;">
+          <input type="text" id="barcode" placeholder="바코드 스캔" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" translate="no" autofocus style="flex:1; margin-top:0;">
           <button id="kbPickBtn" onclick="toggleKeyboard('barcode', this)" style="width:52px; margin-top:0; background-color:#475569; padding:0; font-size:20px;">⌨</button>
         </div>
         <div id="status">대기 중</div>
@@ -758,7 +763,7 @@
         </div>
 
         <div style="display:flex; gap:5px; margin-top:4px;">
-          <input type="text" id="ptlBarcode" class="ptl-scan-input" placeholder="상품 바코드 스캔 (IT69 / Pricetag)" inputmode="none" autofocus style="flex:1; margin-top:0;">
+          <input type="text" id="ptlBarcode" class="ptl-scan-input" placeholder="상품 바코드 스캔 (IT69 / Pricetag)" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" translate="no" autofocus style="flex:1; margin-top:0;">
           <button id="kbPtlBtn" onclick="toggleKeyboard('ptlBarcode', this)" style="width:44px; margin-top:0; background-color:#475569; padding:0; font-size:18px;">⌨</button>
         </div>
 
@@ -954,6 +959,140 @@
     }
 
     var PTL_TTS_STORAGE_KEY = 'DC11_PTL_TTS_CFG_V1';
+    var PDA_WORK_STATE_KEY = 'DC11_PDA_WORK_STATE_V1';
+    var PDA_WORK_STATE_TTL_MS = 12 * 60 * 60 * 1000;
+
+    function savePdaWorkState(stateObj) {
+      if (!authUser || !authUser.login_id) return;
+      try {
+        var payload = Object.assign({
+          loginId: String(authUser.login_id).trim(),
+          savedAt: Date.now()
+        }, stateObj || {});
+        localStorage.setItem(PDA_WORK_STATE_KEY, JSON.stringify(payload));
+      } catch (e) {}
+    }
+
+    function loadPdaWorkState() {
+      if (!authUser || !authUser.login_id) return null;
+      try {
+        var raw = localStorage.getItem(PDA_WORK_STATE_KEY);
+        if (!raw) return null;
+        var obj = JSON.parse(raw);
+        if (!obj || !obj.mode) return null;
+        if (String(obj.loginId || '').trim().toUpperCase() !== String(authUser.login_id).trim().toUpperCase()) return null;
+        if (!obj.savedAt || (Date.now() - Number(obj.savedAt)) > PDA_WORK_STATE_TTL_MS) {
+          localStorage.removeItem(PDA_WORK_STATE_KEY);
+          return null;
+        }
+        return obj;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function clearPdaWorkState() {
+      try { localStorage.removeItem(PDA_WORK_STATE_KEY); } catch (e) {}
+    }
+
+    function saveOsoPickingState() {
+      if (!selectedWavekey || !selectedSheet || !selectedZones || !selectedZones.length) return;
+      savePdaWorkState({
+        mode: 'OSO_PICKING',
+        wavekey: selectedWavekey,
+        sheetName: selectedSheet,
+        selectedZones: selectedZones.slice(),
+        qtyType: qtyType || 'ALL',
+        routeDir: routeDir || 'SMART',
+        activeRouteDir: activeRouteDir || routeDir || 'SMART',
+        activeRouteAnchor: activeRouteAnchor || '',
+        skippedRows: Array.isArray(skippedRows) ? skippedRows.slice() : []
+      });
+    }
+
+    function saveOsoSortingState() {
+      if (!selectedWavekey || !selectedSheet) return;
+      savePdaWorkState({
+        mode: 'OSO_SORTING',
+        wavekey: selectedWavekey,
+        sheetName: selectedSheet,
+        sortTtsEnabled: !!sortTtsEnabled
+      });
+    }
+
+    function savePtlSortState() {
+      if (!ptlState.zoneId) return;
+      savePdaWorkState({
+        mode: 'PTL_SORT',
+        zoneId: ptlState.zoneId,
+        direction: ptlState.direction || 'ASC',
+        ttsEnabled: !!ptlState.ttsEnabled
+      });
+    }
+
+    async function tryRestorePdaWorkState() {
+      var st = loadPdaWorkState();
+      if (!st) return false;
+      var hasHm = allowedStorers.some(function(s) { return s.storerkey === 'HMOMNI'; });
+      if (!hasHm) {
+        clearPdaWorkState();
+        return false;
+      }
+
+      if (st.mode === 'OSO_PICKING' && st.wavekey && st.sheetName && Array.isArray(st.selectedZones) && st.selectedZones.length > 0) {
+        selectedWavekey = st.wavekey;
+        selectedSheet = st.sheetName;
+        selectedZones = st.selectedZones.slice();
+        qtyType = st.qtyType || 'ALL';
+        routeDir = st.routeDir || 'SMART';
+        activeRouteDir = st.activeRouteDir || routeDir;
+        activeRouteAnchor = st.activeRouteAnchor || '';
+        skippedRows = Array.isArray(st.skippedRows) ? st.skippedRows.slice() : [];
+
+        var targetStr = selectedWavekey + ' · ' + selectedSheet;
+        document.getElementById('autoWorkerLabel').textContent = worker;
+        document.getElementById('currentTargetLabel').innerText = targetStr;
+        document.getElementById('pickWorkerLabel').innerText = worker;
+        document.getElementById('nameLabel').innerText = worker;
+        var qtyEl = document.getElementById('qtySelect');
+        if (qtyEl) qtyEl.value = qtyType;
+        var dirEl = document.getElementById('directionSelect');
+        if (dirEl) dirEl.value = routeDir;
+
+        showOnlyView('pdaView');
+        fetchTaskFromServer(false);
+        return true;
+      }
+
+      if (st.mode === 'OSO_SORTING' && st.wavekey && st.sheetName) {
+        if (typeof st.sortTtsEnabled === 'boolean') sortTtsEnabled = st.sortTtsEnabled;
+        document.getElementById('autoWorkerLabel').textContent = worker;
+        await enterOsoSorting(st.wavekey, st.sheetName);
+        return true;
+      }
+
+      if (st.mode === 'PTL_SORT' && st.zoneId && window.PTL_CORE) {
+        if (typeof st.ttsEnabled === 'boolean') ptlState.ttsEnabled = st.ttsEnabled;
+        document.getElementById('ptlSelectWorkerLabel').textContent = worker + ' (' + authUser.login_id + ')';
+        await loadPtlCountryOverrides();
+        try {
+          var data = await rpcCall('ptl_get_zone_dashboard', { p_storerkey: ptlState.storerkey });
+          ptlState.zonesDash = Array.isArray(data) ? data : [];
+          var z = ptlState.zonesDash.find(function(item) { return item.zone_id === st.zoneId; });
+          if (z && z.batch) {
+            await enterPtlZone(st.zoneId, st.direction);
+            return true;
+          }
+        } catch (e) {}
+        clearPdaWorkState();
+        showOnlyView('ptlZoneSelectView');
+        renderPtlZoneGrid();
+        return true;
+      }
+
+      clearPdaWorkState();
+      return false;
+    }
 
     function loadPtlTtsConfig() {
       try {
@@ -1051,7 +1190,8 @@
       allowedStorers = activeMasters.filter(function(s) { return allowedKeys.includes(s.storerkey); });
       if (!allowedStorers.length && authUser.role === 'ADMIN') allowedStorers = activeMasters;
 
-      renderPdaHome();
+      var restored = await tryRestorePdaWorkState();
+      if (!restored) renderPdaHome();
     }
 
     function renderPdaHome() {
@@ -1081,6 +1221,7 @@
     }
 
     function pdaLogout() {
+      clearPdaWorkState();
       leavePtlZonePresence();
       window.clearSceSession();
       authUser = null;
@@ -1095,6 +1236,7 @@
     }
 
     function goBackToHome() {
+      clearPdaWorkState();
       clearSortDelayTimer();
       stopTTS();
       renderPdaHome();
@@ -1217,6 +1359,7 @@
     function toggleSortTts() {
       sortTtsEnabled = !sortTtsEnabled;
       updateTtsButtonUI();
+      if (document.getElementById('sortingView').style.display === 'block') saveOsoSortingState();
       if (sortTtsEnabled) unlockTTS();
       else stopTTS();
       setTimeout(function() {
@@ -1519,6 +1662,7 @@
             p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker
           }).catch(function(){});
         }
+        clearPdaWorkState();
         prefetchQueue = [];
         completedRowSet = {};
         skippedRows = [];
@@ -1536,6 +1680,7 @@
             });
           } catch (e) {}
         }
+        clearPdaWorkState();
         prefetchQueue = [];
         completedRowSet = {};
         skippedRows = [];
@@ -1547,6 +1692,7 @@
     function goBackToZoneSelectPrompt() {
       showModal('confirm', '구역 변경 확인', '현재 구역의 피킹이 완료되었습니다.\n다른 구역을 이어서 피킹하시겠습니까?').then(function(c) {
         if (!c) return;
+        clearPdaWorkState();
         skippedRows = [];
         showOnlyView('loginView');
         loadZonesFromServer();
@@ -1571,64 +1717,73 @@
         showOnlyView('loginView');
         loadZonesFromServer();
       } else if (mode === 'SORTING') {
-        clearSortDelayTimer();
-        stopTTS();
-        if (sortTtsEnabled) unlockTTS();
+        await enterOsoSorting(selectedWavekey, selectedSheet);
+      }
+    }
 
-        lastActiveSortCode = null;
-        lastActiveSortSeq = "";
-        sortDataCache = [];
-        sortVerifyQueue = [];
-        isVerifyingSort = false;
-        isSortLiveChecking = false;
+    async function enterOsoSorting(wavekey, sheetName) {
+      selectedWavekey = wavekey;
+      selectedSheet = sheetName;
+      var targetStr = selectedWavekey + ' · ' + selectedSheet;
 
-        updateTtsButtonUI();
-        document.getElementById('sortTargetLabel').innerText = targetStr;
-        document.getElementById('sortWorkerLabel').innerText = worker;
-        document.getElementById('sortSlotBadge').innerText = "순번 배정중";
-        showOnlyView('sortingView');
-        document.getElementById('sortMainContent').style.display = 'block';
-        document.getElementById('sortDoneContent').style.display = 'none';
+      clearSortDelayTimer();
+      stopTTS();
+      if (sortTtsEnabled) unlockTTS();
 
-        setSortCardState('neutral');
-        document.getElementById('sortTotalRemainBadge').innerText = "데이터 조회 중...";
-        renderSortCodeMessage("조회 중", "#94a3b8");
-        document.getElementById('sortStoreRemainDisplay').innerText = "";
-        document.getElementById('sortItemName').innerText = "분류 데이터를 불러오는 중입니다...";
-        document.getElementById('sortQtyDisplay').innerText = "- / -";
-        document.getElementById('sortProgressBar').style.width = "0%";
-        document.getElementById('sortStatus').innerText = "대기 중";
-        sortInput.disabled = true;
+      lastActiveSortCode = null;
+      lastActiveSortSeq = "";
+      sortDataCache = [];
+      sortVerifyQueue = [];
+      isVerifyingSort = false;
+      isSortLiveChecking = false;
 
-        try {
-          var res = await rpcCall('oso_pda_load_sorting_state', {
-            p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker, p_register: true
-          });
-          sortDataCache = (res && res.rows) ? res.rows : [];
-          updateSortSlotBadge(res ? res.workerSlot : 0);
-          var summary = updateSortSummaryUI(null);
+      updateTtsButtonUI();
+      document.getElementById('sortTargetLabel').innerText = targetStr;
+      document.getElementById('sortWorkerLabel').innerText = worker;
+      document.getElementById('sortSlotBadge').innerText = "순번 배정중";
+      showOnlyView('sortingView');
+      document.getElementById('sortMainContent').style.display = 'block';
+      document.getElementById('sortDoneContent').style.display = 'none';
+      saveOsoSortingState();
 
-          if (summary.totalTarget === 0 || (summary.totalRemain === 0 && summary.totalPendingPick === 0)) {
-            showSortDoneView();
-            return;
-          }
+      setSortCardState('neutral');
+      document.getElementById('sortTotalRemainBadge').innerText = "데이터 조회 중...";
+      renderSortCodeMessage("조회 중", "#94a3b8");
+      document.getElementById('sortStoreRemainDisplay').innerText = "";
+      document.getElementById('sortItemName').innerText = "분류 데이터를 불러오는 중입니다...";
+      document.getElementById('sortQtyDisplay').innerText = "- / -";
+      document.getElementById('sortProgressBar').style.width = "0%";
+      document.getElementById('sortStatus').innerText = "대기 중";
+      sortInput.disabled = true;
 
-          if (summary.readyToSortRemain === 0 && summary.totalPendingPick > 0) {
-            renderSortCodeMessage("피킹 대기", "#fb923c");
-            document.getElementById('sortItemName').innerText = "피킹 완료된 물량이 내려오면 스캔해 주세요.";
-            document.getElementById('sortStatus').innerHTML = "<span style='color:#38bdf8;'>피킹 대기 " + summary.totalPendingPick + "개</span>";
-          } else {
-            renderSortCodeMessage("대기", "#94a3b8");
-            document.getElementById('sortItemName').innerText = "상품 바코드를 스캔해 주세요.";
-          }
-          document.getElementById('sortQtyDisplay').innerText = "0 / 0 개 [0%]";
-          sortInput.disabled = false;
-          sortInput.focus();
-        } catch (err) {
-          vibratePattern('err');
-          setSortCardState('err');
-          document.getElementById('sortStatus').innerHTML = "<span style='color:#ef4444;'>데이터 로드 오류: " + esc(err.message) + "</span>";
+      try {
+        var res = await rpcCall('oso_pda_load_sorting_state', {
+          p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker, p_register: true
+        });
+        sortDataCache = (res && res.rows) ? res.rows : [];
+        updateSortSlotBadge(res ? res.workerSlot : 0);
+        var summary = updateSortSummaryUI(null);
+
+        if (summary.totalTarget === 0 || (summary.totalRemain === 0 && summary.totalPendingPick === 0)) {
+          showSortDoneView();
+          return;
         }
+
+        if (summary.readyToSortRemain === 0 && summary.totalPendingPick > 0) {
+          renderSortCodeMessage("피킹 대기", "#fb923c");
+          document.getElementById('sortItemName').innerText = "피킹 완료된 물량이 내려오면 스캔해 주세요.";
+          document.getElementById('sortStatus').innerHTML = "<span style='color:#38bdf8;'>피킹 대기 " + summary.totalPendingPick + "개</span>";
+        } else {
+          renderSortCodeMessage("대기", "#94a3b8");
+          document.getElementById('sortItemName').innerText = "상품 바코드를 스캔해 주세요.";
+        }
+        document.getElementById('sortQtyDisplay').innerText = "0 / 0 개 [0%]";
+        sortInput.disabled = false;
+        sortInput.focus();
+      } catch (err) {
+        vibratePattern('err');
+        setSortCardState('err');
+        document.getElementById('sortStatus').innerHTML = "<span style='color:#ef4444;'>데이터 로드 오류: " + esc(err.message) + "</span>";
       }
     }
 
@@ -1833,6 +1988,7 @@
 
       skippedRows = [];
       document.getElementById('nameLabel').innerText = worker;
+      saveOsoPickingState();
       showOnlyView('pdaView');
       fetchTaskFromServer(true);
     }
@@ -1876,6 +2032,7 @@
           setSyncPill("동기화 완료", "#34d399");
           if (r && r.resolvedDir) activeRouteDir = r.resolvedDir;
           if (r && r.resolvedAnchor !== undefined) activeRouteAnchor = r.resolvedAnchor || "";
+          saveOsoPickingState();
           updateRouteDirBadge();
 
           var assigned = (r && r.assigned) ? r.assigned : [];
@@ -2073,11 +2230,13 @@
       var doneIds = getTaskRowIds(doneTask);
       var isID = doneTask.location && String(doneTask.location).toUpperCase().indexOf("VV") === 0;
 
+      var skipChanged = false;
       for (var i = 0; i < doneIds.length; i++) {
         completedRowSet[String(doneIds[i])] = true;
         var sIdx = skippedRows.indexOf(doneIds[i]);
-        if (sIdx !== -1) skippedRows.splice(sIdx, 1);
+        if (sIdx !== -1) { skippedRows.splice(sIdx, 1); skipChanged = true; }
       }
+      if (skipChanged) saveOsoPickingState();
 
       if (shortQty === 0 && prefetchQueue.length > 0) {
         var nextT = prefetchQueue.shift();
@@ -2105,6 +2264,7 @@
           if (prevIdx !== -1) skippedRows.splice(prevIdx, 1);
           skippedRows.push(targetIds[i]);
         }
+        saveOsoPickingState();
 
         waitPendingSavesThen(async function() {
           prefetchQueue = [];
@@ -2950,7 +3110,7 @@
       }).join('');
     }
 
-    async function enterPtlZone(zoneId) {
+    async function enterPtlZone(zoneId, restoredDir) {
       var z = ptlState.zonesDash.find(function(item) { return item.zone_id === zoneId; });
       if (!z || !z.batch) {
         showModal('alert', '대기 중인 동', '[' + zoneId + ']에 현재 진행 중인 Loadkey가 없습니다.\n해당 동 PC에서 Loadkey를 먼저 조회해 주세요.');
@@ -2962,24 +3122,30 @@
       ptlState.batch = z.batch;
       ptlState.isScanning = false;
 
-      // 2번째 작업자 합류 시 역방향 자동 추천
-      var others = (z.active_workers || []).filter(function(w) {
-        return String(w.worker_id || '').toUpperCase() !== String(authUser.login_id || '').toUpperCase();
-      });
-      var ascCount = others.filter(function(w) { return w.direction !== 'DESC'; }).length;
-      var descCount = others.filter(function(w) { return w.direction === 'DESC'; }).length;
       var autoNote = '';
-
-      if (ascCount > 0 && descCount === 0) {
-        ptlState.direction = 'DESC';
-        autoNote = '기존 작업자 정방향 작업 중 → 역방향 자동 설정';
-      } else if (descCount > 0 && ascCount === 0) {
-        ptlState.direction = 'ASC';
-        autoNote = '기존 작업자 역방향 작업 중 → 정방향 자동 설정';
+      if (restoredDir === 'ASC' || restoredDir === 'DESC') {
+        ptlState.direction = restoredDir;
+        autoNote = '이전 작업 화면이 자동 복원되었습니다.';
       } else {
-        ptlState.direction = 'ASC';
+        // 2번째 작업자 합류 시 역방향 자동 추천
+        var others = (z.active_workers || []).filter(function(w) {
+          return String(w.worker_id || '').toUpperCase() !== String(authUser.login_id || '').toUpperCase();
+        });
+        var ascCount = others.filter(function(w) { return w.direction !== 'DESC'; }).length;
+        var descCount = others.filter(function(w) { return w.direction === 'DESC'; }).length;
+
+        if (ascCount > 0 && descCount === 0) {
+          ptlState.direction = 'DESC';
+          autoNote = '기존 작업자 정방향 작업 중 → 역방향 자동 설정';
+        } else if (descCount > 0 && ascCount === 0) {
+          ptlState.direction = 'ASC';
+          autoNote = '기존 작업자 역방향 작업 중 → 정방향 자동 설정';
+        } else {
+          ptlState.direction = 'ASC';
+        }
       }
 
+      savePtlSortState();
       if (ptlState.ttsEnabled) unlockTTS();
       showOnlyView('ptlSortView');
       updatePtlTtsButtonUI();
@@ -3032,12 +3198,14 @@
     }
 
     function goBackToHomeFromPtl() {
+      clearPdaWorkState();
       stopTTS();
       leavePtlZonePresence();
       renderPdaHome();
     }
 
     function goBackToPtlZones() {
+      clearPdaWorkState();
       stopTTS();
       leavePtlZonePresence();
       showOnlyView('ptlZoneSelectView');
@@ -3061,6 +3229,7 @@
     function togglePtlTts() {
       ptlState.ttsEnabled = !ptlState.ttsEnabled;
       updatePtlTtsButtonUI();
+      if (ptlState.zoneId) savePtlSortState();
       if (ptlState.ttsEnabled) unlockTTS();
       else stopTTS();
       setTimeout(function() {
@@ -3083,6 +3252,7 @@
     function togglePtlDirection() {
       ptlState.direction = (ptlState.direction === 'ASC') ? 'DESC' : 'ASC';
       updatePtlDirectionBtnUI();
+      savePtlSortState();
       upsertPtlWorkerPresence();
       document.getElementById('ptlStatus').innerHTML = '<span style="color:#0284C7;">분류 방향이 [' + (ptlState.direction === 'DESC' ? '역방향 120→1' : '정방향 1→120') + '](으)로 변경되었습니다.</span>';
       setTimeout(function() { ptlInput.focus(); }, 60);

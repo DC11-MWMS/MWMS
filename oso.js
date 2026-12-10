@@ -212,8 +212,9 @@
       .oso-bridge-pill {
         display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
         border-radius: 99px; font-size: 11.5px; font-weight: 700; border: 1px solid var(--border);
-        background: #fff; color: var(--text-sub);
+        background: #fff; color: var(--text-sub); cursor: pointer;
       }
+      .oso-bridge-pill:hover { filter: brightness(0.96); }
       .oso-bridge-pill.online { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }
       .oso-bridge-pill.offline { background: #FEF2F2; border-color: #FECACA; color: #991B1B; }
       .oso-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; }
@@ -578,7 +579,7 @@
       if (rows && rows.length) {
         const hb = rows[0];
         const ageSec = (Date.now() - new Date(hb.last_seen_at).getTime()) / 1000;
-        oso.bridgeOnline = ageSec >= -30 && ageSec <= 70;
+        oso.bridgeOnline = ageSec >= -30 && ageSec <= 150;
         oso.bridgeInfo = { host: hb.host_name, ageSec: Math.max(0, Math.round(ageSec)), lastSeen: hb.last_seen_at };
       } else {
         oso.bridgeOnline = false;
@@ -596,11 +597,11 @@
     if (oso.bridgeOnline) {
       const host = oso.bridgeInfo && oso.bridgeInfo.host ? oso.bridgeInfo.host : '';
       el.className = 'oso-bridge-pill online';
-      el.title = host ? `동기화 (${host})` : '동기화';
+      el.title = (host ? `동기화 (${host})` : '동기화') + ' — 클릭하여 상태 재확인';
       el.innerHTML = `<span class="oso-dot"></span><span>동기화</span>`;
     } else {
       el.className = 'oso-bridge-pill offline';
-      el.title = '비동기화';
+      el.title = '비동기화 — 클릭하여 상태 재확인';
       el.innerHTML = `<span class="oso-dot"></span><span>비동기화</span>`;
     }
   }
@@ -622,7 +623,6 @@
     await loadOsoMasters();
     renderMasterShell();
     await Promise.all([checkBridgeStatus(), loadWaveSummaries()]);
-    oso.heartbeatTimer = setInterval(checkBridgeStatus, 15000);
   }
   window.renderOsoPage = renderOsoPage;
 
@@ -638,7 +638,7 @@
       <div class="page-header">
         <div class="page-title-row">
           <h2 class="page-title">OSO Manual Picking</h2>
-          <span id="oso-bridge-pill" class="oso-bridge-pill"><span class="oso-dot"></span><span>확인 중</span></span>
+          <span id="oso-bridge-pill" class="oso-bridge-pill" onclick="osoCheckBridgeClick()" title="클릭하여 동기화 상태 확인"><span class="oso-dot"></span><span>확인 중</span></span>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${canManage ? '<button class="btn btn-outline" onclick="osoOpenSettings(\'flagship\')">설정</button>' : ''}
@@ -739,6 +739,11 @@
   window.osoOnFilterChange = function() {
     oso.filterStatus = document.getElementById('oso-f-status').value;
     loadWaveSummaries();
+  };
+
+  window.osoCheckBridgeClick = async function() {
+    await checkBridgeStatus();
+    toast(oso.bridgeOnline ? '동기화 연결 정상' : '현재 비동기화 상태입니다.', oso.bridgeOnline ? 'ok' : 'err');
   };
 
   window.osoRefreshMaster = function() {

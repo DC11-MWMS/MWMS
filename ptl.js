@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.9.0 - 배치 전체 생산성·마감 품목 편집·ADMIN 기본값 저장)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.9.1 - 배치 전체 생산성·마감 편집·ADMIN 기본값 + 로그/트래픽 최적화)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -60,6 +60,8 @@
     fallbackPollTimer: null,
     statusPollTimer: null,
     activeJobTimer: null,
+    recentLogsTimer: null,
+    lastWorkersFetchAt: 0,
 
     // Active zone data
     zonesMap: {},              // zone_id -> ptl_zones row
@@ -546,6 +548,8 @@
         border-radius: 99px; font-size: 11.5px; font-weight: 700; border: 1px solid var(--border);
         background: #fff; color: var(--text-sub);
       }
+      #ptl-bridge-pill { cursor: pointer; }
+      #ptl-bridge-pill:hover { filter: brightness(0.96); }
       .ptl-pill.online { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }
       .ptl-pill.offline { background: #FEF2F2; border-color: #FECACA; color: #991B1B; }
       .ptl-pill.rt-on { background: #EFF6FF; border-color: #BFDBFE; color: #1D4ED8; }
@@ -1330,7 +1334,7 @@
       if (rows && rows.length) {
         const hb = rows[0];
         const ageSec = (Date.now() - new Date(hb.last_seen_at).getTime()) / 1000;
-        P.bridgeOnline = ageSec >= -30 && ageSec <= 70;
+        P.bridgeOnline = ageSec >= -30 && ageSec <= 150;
         P.bridgeHost = hb.host_name || '';
       } else {
         P.bridgeOnline = false;
@@ -1346,11 +1350,11 @@
     if (!el) return;
     if (P.bridgeOnline) {
       el.className = 'ptl-pill online';
-      el.title = P.bridgeHost ? `동기화 (${P.bridgeHost})` : '동기화';
+      el.title = (P.bridgeHost ? `동기화 (${P.bridgeHost})` : '동기화') + ' — 클릭하여 상태 재확인';
       el.innerHTML = '<span class="ptl-dot"></span><span>동기화</span>';
     } else {
       el.className = 'ptl-pill offline';
-      el.title = '비동기화';
+      el.title = '비동기화 — 클릭하여 상태 재확인';
       el.innerHTML = '<span class="ptl-dot"></span><span>비동기화</span>';
     }
   }
@@ -1429,6 +1433,7 @@
     if (P.fallbackPollTimer) { clearInterval(P.fallbackPollTimer); P.fallbackPollTimer = null; }
     if (P.statusPollTimer) { clearInterval(P.statusPollTimer); P.statusPollTimer = null; }
     if (P.activeJobTimer) { clearInterval(P.activeJobTimer); P.activeJobTimer = null; }
+    if (P.recentLogsTimer) { clearTimeout(P.recentLogsTimer); P.recentLogsTimer = null; }
     document.removeEventListener('keydown', onGlobalBarcodeKeydown);
     document.removeEventListener('fullscreenchange', updateFullscreenBtnUI);
   }
@@ -1463,7 +1468,6 @@
     document.addEventListener('fullscreenchange', updateFullscreenBtnUI);
 
     await Promise.all([checkBridgeStatus(), loadZoneBoardData(true)]);
-    P.hbTimer = setInterval(checkBridgeStatus, 15000);
     P.fallbackPollTimer = setInterval(fallbackIncrementalSync, 5000);
   }
   window.renderPtlPage = renderPtlPage;
@@ -1490,7 +1494,7 @@
               <button id="ptl-tab-STATUS" class="ptl-wm-tab ${P.currentTab === 'STATUS' ? 'active' : ''}" onclick="window._ptl.switchTab('STATUS')">전체 현황 (8동)</button>
               <button id="ptl-tab-HISTORY" class="ptl-wm-tab ${P.currentTab === 'HISTORY' ? 'active' : ''}" onclick="window._ptl.switchTab('HISTORY')">배치 이력</button>
             </div>
-            <span id="ptl-bridge-pill" class="ptl-pill"><span class="ptl-dot"></span><span>확인 중</span></span>
+            <span id="ptl-bridge-pill" class="ptl-pill" onclick="window._ptl.checkBridge()" title="클릭하여 동기화 상태 확인"><span class="ptl-dot"></span><span>확인 중</span></span>
             <span id="ptl-rt-pill" class="ptl-pill"><span class="ptl-dot"></span><span>연결 중</span></span>
           </div>
           <div class="ptl-wm-right">
@@ -1523,7 +1527,7 @@
           <div class="page-title-row">
             <h2 class="page-title">Manual PTL</h2>
             ${zoneCtrlHtml}
-            <span id="ptl-bridge-pill" class="ptl-pill"><span class="ptl-dot"></span><span>확인 중</span></span>
+            <span id="ptl-bridge-pill" class="ptl-pill" onclick="window._ptl.checkBridge()" title="클릭하여 동기화 상태 확인"><span class="ptl-dot"></span><span>확인 중</span></span>
             <span id="ptl-rt-pill" class="ptl-pill"><span class="ptl-dot"></span><span>연결 중</span></span>
           </div>
           <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
@@ -1570,8 +1574,8 @@
       unsubscribeRealtime();
       await loadStatusTab();
       P.statusPollTimer = setInterval(() => {
-        if (P.mounted && P.currentTab === 'STATUS') loadStatusTab(true);
-      }, 20000);
+        if (P.mounted && P.currentTab === 'STATUS' && !document.hidden) loadStatusTab(true);
+      }, 30000);
     } else if (tab === 'HISTORY') {
       unsubscribeRealtime();
       await loadHistoryTab();
@@ -1620,8 +1624,8 @@
       const [batches, totes, logs, workers] = await Promise.all([
         window.sceFetch(`ptl_batches?id=eq.${encodeURIComponent(batchId)}&limit=1`),
         window.sceFetch(`ptl_totes?batch_id=eq.${encodeURIComponent(batchId)}&order=slot_no.asc&limit=500`),
-        window.sceFetch(`ptl_scan_logs?batch_id=eq.${encodeURIComponent(batchId)}&order=id.desc&limit=30`),
-        window.sceFetch(`ptl_zone_workers?zone_id=eq.${encodeURIComponent(P.currentZoneId)}&order=last_seen_at.desc&limit=20`).catch(() => [])
+        window.sceFetch(`ptl_scan_logs?batch_id=eq.${encodeURIComponent(batchId)}&select=id,slot_no,sku,barcode_type,worker_name,delta,is_undone,created_at&order=id.desc&limit=15`),
+        window.sceFetch(`ptl_zone_workers?zone_id=eq.${encodeURIComponent(P.currentZoneId)}&select=worker_id,worker_name,direction,last_seen_at&order=last_seen_at.desc&limit=20`).catch(() => [])
       ]);
 
       P.activeBatch = (batches && batches.length) ? batches[0] : null;
@@ -1630,6 +1634,7 @@
       (totes || []).forEach((t) => P.totesMap.set(Number(t.slot_no), t));
       P.recentLogs = logs || [];
       P.activeWorkers = filterRecentWorkers(workers);
+      P.lastWorkersFetchAt = Date.now();
       rebuildLastScannedFromLogs();
 
       renderBoardTab();
@@ -1696,6 +1701,9 @@
           if (!nt) return;
           P.totesMap.set(Number(nt.slot_no), nt);
           patchSingleCellDOM(nt, true);
+          if (nt.last_worker_name && !P.activeWorkers.some((w) => w.worker_name === nt.last_worker_name)) {
+            scheduleRecentLogsLight(true);
+          }
         });
 
         // 3) 해당 배치 헤더 집계 및 완료 감지
@@ -1712,7 +1720,7 @@
           P.activeBatch = nb;
           P.lastKnownBatchStatus = nb.status;
           updateBatchHeaderDOM();
-          refreshRecentLogsLight();
+          scheduleRecentLogsLight(false);
           if (wasActive && nb.status === 'DONE') {
             announceBatchComplete(nb.zone_id, nb.loadkey);
           }
@@ -1760,17 +1768,44 @@
     } catch (e) {}
   }
 
-  async function refreshRecentLogsLight() {
+  let pendingForceWorkers = false;
+  function scheduleRecentLogsLight(forceWorkers) {
     if (!P.activeBatch) return;
+    if (forceWorkers) pendingForceWorkers = true;
+    if (P.recentLogsTimer) clearTimeout(P.recentLogsTimer);
+    P.recentLogsTimer = setTimeout(() => {
+      P.recentLogsTimer = null;
+      const fw = pendingForceWorkers;
+      pendingForceWorkers = false;
+      refreshRecentLogsLight(fw);
+    }, 3000);
+  }
+
+  async function refreshRecentLogsLight(forceWorkers) {
+    if (!P.mounted || P.currentTab !== 'BOARD' || !P.activeBatch) return;
+    const needWorkers = !!forceWorkers || (Date.now() - P.lastWorkersFetchAt >= 60000);
     try {
-      const [logs, workers] = await Promise.all([
-        window.sceFetch(`ptl_scan_logs?batch_id=eq.${encodeURIComponent(P.activeBatch.id)}&order=id.desc&limit=30`),
-        window.sceFetch(`ptl_zone_workers?zone_id=eq.${encodeURIComponent(P.currentZoneId)}&order=last_seen_at.desc&limit=20`).catch(() => [])
-      ]);
-      P.recentLogs = logs || [];
-      P.activeWorkers = filterRecentWorkers(workers);
+      const logReq = window.sceFetch(
+        `ptl_scan_logs?batch_id=eq.${encodeURIComponent(P.activeBatch.id)}&select=id,slot_no,sku,barcode_type,worker_name,delta,is_undone,created_at&order=id.desc&limit=10`
+      );
+      if (needWorkers) {
+        const [logs, workers] = await Promise.all([
+          logReq,
+          window.sceFetch(
+            `ptl_zone_workers?zone_id=eq.${encodeURIComponent(P.currentZoneId)}&select=worker_id,worker_name,direction,last_seen_at&order=last_seen_at.desc&limit=20`
+          ).catch(() => null)
+        ]);
+        P.recentLogs = logs || [];
+        if (workers) {
+          P.activeWorkers = filterRecentWorkers(workers);
+          P.lastWorkersFetchAt = Date.now();
+          renderActiveWorkersDOM();
+        }
+      } else {
+        const logs = await logReq;
+        P.recentLogs = logs || [];
+      }
       renderRecentLogsDOM();
-      renderActiveWorkersDOM();
     } catch (e) {}
   }
 
@@ -2603,7 +2638,7 @@
           }
         }
         updateBatchHeaderDOM();
-        refreshRecentLogsLight();
+        scheduleRecentLogsLight(false);
       } else {
         playBeep(false);
       }
@@ -3393,7 +3428,7 @@
 
     wrap.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-        <strong style="font-size:13.5px;color:var(--ms-navy);">PTL 1~8동 실시간 현황 (20초 자동 갱신)</strong>
+        <strong style="font-size:13.5px;color:var(--ms-navy);">PTL 1~8동 실시간 현황 (30초 자동 갱신)</strong>
         <button class="btn btn-outline btn-sm" onclick="window._ptl.refreshStatus()">새로고침</button>
       </div>
       <div class="ptl-dash-grid">${cardsHtml}</div>
@@ -4433,6 +4468,10 @@
         return;
       }
       switchZone(zoneId);
+    },
+    checkBridge: async () => {
+      await checkBridgeStatus();
+      toast(P.bridgeOnline ? '동기화 연결 정상' : '현재 비동기화 상태입니다.', P.bridgeOnline ? 'ok' : 'err');
     },
     reloadBoard: () => loadZoneBoardData(true),
     requestLoadQuery,

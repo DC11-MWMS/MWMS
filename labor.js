@@ -1,6 +1,6 @@
 // =========================================================
-// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.1.2)
-// - v1.1.2: oso.js 스타일·용어(동기화/비동기화 배지, 너비 초기화, 정렬 초기화, 리사이저) 통일
+// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.1.3)
+// - v1.1.3: 로그 최적화 — 15초 반복 상태 확인 제거 (진입·버튼·배지 클릭 시 온디맨드 확인)
 // - v1.1.0: 엑셀 스타일 컬럼 너비 조절(드래그 리사이즈 · 더블클릭 기본 복원 · 브라우저 자동 저장)
 // =========================================================
 (function () {
@@ -194,11 +194,11 @@
 
   // ================= 스타일 주입 =================
   function ensureStyles() {
-    if (document.getElementById('labor-styles-v112')) return;
+    if (document.getElementById('labor-styles-v113')) return;
     const old = document.getElementById('labor-styles');
     if (old) old.remove();
     const st = document.createElement('style');
-    st.id = 'labor-styles-v112';
+    st.id = 'labor-styles-v113';
     st.textContent = `
       body.lb-resizing-col, body.lb-resizing-col * {
         cursor: col-resize !important;
@@ -217,8 +217,9 @@
       .lb-bridge-pill {
         display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
         border-radius: 99px; font-size: 11.5px; font-weight: 700; border: 1px solid var(--border);
-        background: #fff; color: var(--text-sub);
+        background: #fff; color: var(--text-sub); cursor: pointer;
       }
+      .lb-bridge-pill:hover { filter: brightness(0.96); }
       .lb-bridge-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; }
       .lb-bridge-pill.online { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }
       .lb-bridge-pill.offline { background: #FEF2F2; border-color: #FECACA; color: #991B1B; }
@@ -390,7 +391,7 @@
       <div class="page-header">
         <div class="page-title-row">
           <h2 class="page-title">작업 및 타각 현황 (${esc(L.storerkey)})</h2>
-          <span id="lb-bridge-badge" class="lb-bridge-pill">
+          <span id="lb-bridge-badge" class="lb-bridge-pill" onclick="window._lb.checkBridge()" title="클릭하여 동기화 상태 확인">
             <span class="lb-bridge-dot"></span><span>확인 중</span>
           </span>
         </div>
@@ -540,7 +541,6 @@
     bindGlobalEvents();
     applyAutoTimer();
     checkBridgeHeartbeat();
-    L.hbTimer = setInterval(checkBridgeHeartbeat, 15000);
     await loadFromSupabase(false);
   };
 
@@ -672,15 +672,15 @@
       if (rows && rows.length) {
         const hb = rows[0];
         const ageSec = (Date.now() - new Date(hb.last_seen_at).getTime()) / 1000;
-        L.bridgeOnline = ageSec >= -30 && ageSec <= 70;
+        L.bridgeOnline = ageSec >= -30 && ageSec <= 150;
         L.bridgeHost = hb.host_name || hb.bridge_id || '';
         el.className = 'lb-bridge-pill ' + (L.bridgeOnline ? 'online' : 'offline');
-        el.title = L.bridgeOnline ? (L.bridgeHost ? `동기화 (${L.bridgeHost})` : '동기화') : '비동기화';
+        el.title = (L.bridgeOnline ? (L.bridgeHost ? `동기화 (${L.bridgeHost})` : '동기화') : '비동기화') + ' — 클릭하여 상태 재확인';
         el.innerHTML = `<span class="lb-bridge-dot"></span><span>${L.bridgeOnline ? '동기화' : '비동기화'}</span>`;
       } else {
         L.bridgeOnline = false;
         el.className = 'lb-bridge-pill offline';
-        el.title = '비동기화';
+        el.title = '비동기화 — 클릭하여 상태 재확인';
         el.innerHTML = '<span class="lb-bridge-dot"></span><span>비동기화</span>';
       }
     } catch (e) {}
@@ -1799,6 +1799,10 @@
       L.sortCol = 0;
       L.sortDir = '';
       await loadFromSupabase(false);
+    },
+    checkBridge: async () => {
+      await checkBridgeHeartbeat();
+      window.showToast(L.bridgeOnline ? '동기화 연결 정상' : '현재 비동기화 상태입니다.', L.bridgeOnline ? 'ok' : 'err');
     },
     syncRosterRemote,
     syncStampsRemote: () => syncStampsRemote(false),
