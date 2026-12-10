@@ -7,13 +7,15 @@
   <script src="./config.js"></script>
   <script src="./ptl_core.js"></script>
   <style>
+    *, *::before, *::after { box-sizing: border-box; }
     html, body {
-      margin: 0; padding: 0; background-color: #0f172a; color: #f1f5f9;
+      margin: 0; padding: 0; width: 100%; max-width: 100vw;
+      background-color: #0f172a; color: #f1f5f9;
       font-family: 'Malgun Gothic', 'Noto Sans KR', -apple-system, sans-serif;
-      -webkit-user-select: none; overflow-x: hidden;
+      -webkit-user-select: none; -webkit-text-size-adjust: 100%; overflow-x: hidden;
     }
-    body { padding: 10px; box-sizing: border-box; transition: background-color 0.15s ease; }
-    .pda-panel { width: 480px; max-width: 100%; margin: 0 auto; box-sizing: border-box; text-align: left; }
+    body { padding: 8px; box-sizing: border-box; transition: background-color 0.15s ease; }
+    .pda-panel { width: 100%; max-width: 480px; margin: 0 auto; box-sizing: border-box; text-align: left; overflow-x: hidden; }
     .card {
       background: #1e293b; padding: 12px 14px; border-radius: 12px;
       box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3); margin-bottom: 8px;
@@ -152,10 +154,11 @@
       color: #0F172A;
     }
     .ptl-card {
+      width: 100%; max-width: 100%; overflow: hidden;
       background: #FFFFFF;
       border: 1.5px solid #D9E1E8;
       border-radius: 12px;
-      padding: 12px 13px;
+      padding: 10px 10px;
       box-shadow: 0 2px 8px rgba(0, 36, 61, 0.07);
       margin-bottom: 8px;
       transition: background-color 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
@@ -187,11 +190,12 @@
       overflow: hidden; margin-bottom: 5px;
     }
     .ptl-tb-btn {
-      flex: 1 1 auto; width: auto; margin-top: 0; padding: 7px 3px;
+      flex: 1 1 0; min-width: 0; width: auto; margin-top: 0; padding: 6px 2px;
       border: none; border-right: 1px solid #CBD5E1; border-radius: 0;
       background: transparent; color: #00243D;
-      font-size: 11.5px; font-weight: 900; line-height: 1.15;
-      white-space: nowrap; text-align: center; cursor: pointer;
+      font-size: 11px; font-weight: 900; line-height: 1.15;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      text-align: center; cursor: pointer;
     }
     .ptl-tb-btn:last-child { border-right: none; }
     .ptl-tb-btn:active { background: #E2E8F0; }
@@ -296,11 +300,12 @@
       height: 100%; width: 0%; background: linear-gradient(90deg, #0284C7, #16A34A); transition: width 0.2s;
     }
 
-    /* 초대형 카트별 컬러 번호판 (작업자 최우선 시인성) */
+    /* 초대형 카트별 컬러 번호판 (구버전 안드로이드 크롬 호환 fallback 포함) */
     .ptl-hero-box {
       border-radius: 14px;
-      padding: 14px 10px 16px;
-      min-height: clamp(190px, 41vh, 265px);
+      padding: 12px 8px 14px;
+      min-height: 195px;
+      min-height: clamp(185px, 40vh, 260px);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -310,40 +315,71 @@
       background: #F1F5F9;
       color: #475569;
       margin-bottom: 6px;
+      overflow: hidden;
       transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
     }
-    .ptl-hero-box.pop { transform: scale(1.015); }
+    .ptl-hero-box.pop { transform: scale(1.02); }
+    .ptl-hero-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
     .ptl-hero-loc-pill {
       display: inline-block;
-      padding: 5px 18px;
+      padding: 4px 14px;
       border-radius: 99px;
-      font-size: clamp(20px, 6.2vw, 26px);
+      font-size: 20px;
+      font-size: clamp(18px, 5.6vw, 25px);
       font-weight: 900;
-      letter-spacing: 0.3px;
-      margin-bottom: 6px;
-      background: rgba(255, 255, 255, 0.24);
+      letter-spacing: 0.2px;
+      background: rgba(255, 255, 255, 0.72);
+    }
+    .ptl-hero-repeat-badge {
+      display: none;
+      margin-left: 7px;
+      padding: 3px 10px;
+      border-radius: 99px;
+      background: #111827;
+      color: #FDE047;
+      border: 2px solid #FFFFFF;
+      font-size: 16px;
+      font-size: clamp(15px, 4.6vw, 20px);
+      font-weight: 900;
+      line-height: 1.1;
+      letter-spacing: 0;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+      vertical-align: middle;
+    }
+    .ptl-hero-repeat-badge.show {
+      display: inline-block;
     }
     .ptl-hero-num {
-      font-size: clamp(122px, 41vw, 182px);
+      font-size: 118px;
+      font-size: clamp(112px, 38vw, 176px);
       font-weight: 900;
-      line-height: 0.9;
-      letter-spacing: -3px;
+      line-height: 0.92;
+      letter-spacing: -1px;
       font-variant-numeric: tabular-nums;
       margin: 2px 0;
       white-space: nowrap;
     }
     .ptl-hero-num.is-3digit {
-      font-size: clamp(98px, 33vw, 148px);
-      letter-spacing: -4px;
+      font-size: 92px;
+      font-size: clamp(88px, 30vw, 142px);
+      letter-spacing: -1.5px;
     }
     .ptl-hero-num.msg-mode {
-      font-size: clamp(28px, 8.5vw, 40px);
+      font-size: 28px;
+      font-size: clamp(24px, 7.5vw, 38px);
       letter-spacing: -0.5px;
       padding: 14px 0;
       white-space: normal;
     }
     .ptl-hero-sub {
-      font-size: clamp(13px, 3.8vw, 15px);
+      font-size: 13px;
+      font-size: clamp(12.5px, 3.6vw, 15px);
       font-weight: 800;
       margin-top: 6px;
       opacity: 0.95;
@@ -438,7 +474,9 @@
       .ptl-dir-btn { padding: 3px 7px; font-size: 10.5px; margin-top: 0; }
       .ptl-tb-btn { padding: 5px 2px; font-size: 10.5px; margin-top: 0; }
       .btn-store-list { padding: 5px 8px; font-size: 12px; margin-top: 0; }
-      .ptl-hero-box { padding: 12px 8px 14px; margin-bottom: 5px; min-height: clamp(182px, 39vh, 245px); }
+      .ptl-hero-box { padding: 10px 6px 12px; margin-bottom: 5px; min-height: 175px; min-height: clamp(175px, 38vh, 240px); }
+      .ptl-hero-num { font-size: 104px; font-size: clamp(98px, 35vw, 160px); }
+      .ptl-hero-num.is-3digit { font-size: 80px; font-size: clamp(76px, 27vw, 130px); }
       .ptl-scan-input { padding: 7px 8px !important; font-size: 13px !important; }
       #status, #sortStatus { margin-top: 4px; font-size: 13px; min-height: 18px; }
       #ptlStatus { margin-top: 3px; font-size: 11.5px; min-height: 16px; }
@@ -703,7 +741,10 @@
 
           <!-- 카트별 컬러 번호판 (파랑/초록/노랑/보라/오렌지) -->
           <div id="ptlHeroBox" class="ptl-hero-box">
-            <div id="ptlHeroLocPill" class="ptl-hero-loc-pill">대기 중</div>
+            <div class="ptl-hero-top-row">
+              <span id="ptlHeroLocPill" class="ptl-hero-loc-pill">대기 중</span>
+              <span id="ptlHeroRepeatBadge" class="ptl-hero-repeat-badge">×2</span>
+            </div>
             <div id="ptlHeroNum" class="ptl-hero-num msg-mode">스캔 대기</div>
             <div id="ptlHeroSub" class="ptl-hero-sub">상품 택(IT69 또는 Pricetag)을 스캔하세요</div>
           </div>
@@ -876,7 +917,9 @@
       flashTimer: null,
       scanTimer: null,
       toteListCache: [],
-      toteFilter: 'REMAIN'
+      toteFilter: 'REMAIN',
+      lastSlotNo: null,
+      repeatCount: 0
     };
 
     function esc(s) {
@@ -1070,6 +1113,7 @@
       try {
         if (!navigator.vibrate) return;
         if (type === 'ok') navigator.vibrate(45);
+        else if (type === 'repeat') navigator.vibrate([45, 50, 45]);
         else navigator.vibrate([220, 80, 220, 80, 220]);
       } catch (e) {}
     }
@@ -1081,6 +1125,22 @@
         o.connect(g); g.connect(c.destination);
         if (s) { o.type = 'triangle'; o.frequency.value = 1000; g.gain.value = 0.35; o.start(); o.stop(c.currentTime + 0.10); }
         else { o.type = 'sawtooth'; o.frequency.value = 140; g.gain.value = 1.5; o.start(); o.stop(c.currentTime + 0.45); }
+      } catch (e) {}
+    }
+
+    function beepRepeat() {
+      try {
+        var c = new (window.AudioContext || window.webkitAudioContext)();
+        [1000, 1320].forEach(function(freq, idx) {
+          var o = c.createOscillator(), g = c.createGain();
+          o.connect(g); g.connect(c.destination);
+          o.type = 'triangle';
+          o.frequency.value = freq;
+          g.gain.value = 0.35;
+          var t = c.currentTime + idx * 0.095;
+          o.start(t);
+          o.stop(t + 0.075);
+        });
       } catch (e) {}
     }
 
@@ -3058,8 +3118,12 @@
     }
 
     function resetPtlHeroUI(statusMsg) {
+      ptlState.lastSlotNo = null;
+      ptlState.repeatCount = 0;
+
       var box = document.getElementById('ptlHeroBox');
       var pill = document.getElementById('ptlHeroLocPill');
+      var rep = document.getElementById('ptlHeroRepeatBadge');
       var num = document.getElementById('ptlHeroNum');
       var sub = document.getElementById('ptlHeroSub');
 
@@ -3069,18 +3133,19 @@
       pill.style.background = '#E2E8F0';
       pill.style.color = '#334155';
       pill.textContent = '스캔 대기';
+      if (rep) { rep.classList.remove('show'); rep.textContent = ''; }
       num.className = 'ptl-hero-num msg-mode';
       num.textContent = '-';
       sub.style.display = 'block';
-      sub.textContent = '상품 택(IT69 또는 53자리 Pricetag) 스캔';
+      sub.textContent = '상품 택(IT69 또는 Pricetag) 스캔';
 
       document.getElementById('ptlToteDetailText').textContent = '- / -';
       document.getElementById('ptlSkuStrip').textContent = 'SKU: -';
       document.getElementById('ptlStatus').innerHTML = '<span style="color:#475569;">' + esc(statusMsg || '스캔 대기 중') + '</span>';
     }
 
-    // 카트 4색 선명 번호판 렌더링 (밝고 쨍한 카트 바탕 + 까만 글씨 + 간결한 '우측 3단' 표기)
-    function renderPtlScanSuccessHero(res) {
+    // 카트 4색 선명 번호판 렌더링 (밝고 쨍한 카트 바탕 + 까만 글씨 + '우측 3단' + 연속 배지 ×2/×3)
+    function renderPtlScanSuccessHero(res, repeatCount) {
       var loc = window.PTL_CORE.getSlotLocationInfo(res.slot_no);
       var th = loc.theme;
 
@@ -3091,6 +3156,7 @@
 
       var box = document.getElementById('ptlHeroBox');
       var pill = document.getElementById('ptlHeroLocPill');
+      var rep = document.getElementById('ptlHeroRepeatBadge');
       var num = document.getElementById('ptlHeroNum');
       var sub = document.getElementById('ptlHeroSub');
 
@@ -3100,6 +3166,16 @@
       pill.style.background = pillBg;
       pill.style.color = fgColor;
       pill.textContent = loc.compactLabel || (th.arrow + ' ' + loc.side + ' ' + loc.tierLabel);
+
+      if (rep) {
+        if ((repeatCount || 1) >= 2) {
+          rep.textContent = '×' + repeatCount;
+          rep.classList.add('show');
+        } else {
+          rep.classList.remove('show');
+          rep.textContent = '';
+        }
+      }
 
       var slotStr = String(res.slot_no);
       num.className = 'ptl-hero-num' + (slotStr.length >= 3 ? ' is-3digit' : '');
@@ -3120,8 +3196,12 @@
     }
 
     function renderPtlScanErrorHero(title, message) {
+      ptlState.lastSlotNo = null;
+      ptlState.repeatCount = 0;
+
       var box = document.getElementById('ptlHeroBox');
       var pill = document.getElementById('ptlHeroLocPill');
+      var rep = document.getElementById('ptlHeroRepeatBadge');
       var num = document.getElementById('ptlHeroNum');
       var sub = document.getElementById('ptlHeroSub');
 
@@ -3131,6 +3211,7 @@
       pill.style.background = '#DC2626';
       pill.style.color = '#FFFFFF';
       pill.textContent = '스캔 오류';
+      if (rep) { rep.classList.remove('show'); rep.textContent = ''; }
       num.className = 'ptl-hero-num msg-mode';
       num.textContent = title || '오류';
       sub.style.display = 'block';
@@ -3323,18 +3404,28 @@
         ptlInput.disabled = false;
 
         if (res && res.ok) {
+          var scannedSlot = Number(res.slot_no);
+          if (ptlState.lastSlotNo === scannedSlot) {
+            ptlState.repeatCount = (ptlState.repeatCount || 1) + 1;
+          } else {
+            ptlState.lastSlotNo = scannedSlot;
+            ptlState.repeatCount = 1;
+          }
+          var isRepeat = ptlState.repeatCount >= 2;
           var scannedLoc = window.PTL_CORE.getSlotLocationInfo(res.slot_no);
           triggerPtlCardFlash(true, scannedLoc.theme);
-          beep(true);
-          vibratePattern('ok');
+          if (isRepeat) {
+            beepRepeat();
+            vibratePattern('repeat');
+          } else {
+            beep(true);
+            vibratePattern('ok');
+          }
           speakPtlSlotNumber(res.slot_no);
 
           ptlState.batch.scanned_qty = res.batch_scanned;
           ptlState.batch.total_qty = res.batch_total;
-          if (res.tote_done && res.tote_remaining === 0) {
-            // 서버 완료 토트 수는 현황 새로고침 시 동기화
-          }
-          renderPtlScanSuccessHero(res);
+          renderPtlScanSuccessHero(res, ptlState.repeatCount);
           renderPtlHeaderAndProgress();
 
           if (res.batch_done) {

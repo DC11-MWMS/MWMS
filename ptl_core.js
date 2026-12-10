@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Manual PTL 공용 코어 모듈 (ptl_core.js v1.3.0)
+// DC11 MWMS - Manual PTL 공용 코어 모듈 (ptl_core.js v1.4.0 - GS1 DataMatrix 제어문자 제거·IT69 대소문자 통합)
 // - PC(ptl.js) 및 PDA(pda.html) 공통 사용
 // - ISO 3166-1 숫자 3자리 -> 영문 2자리 국가코드 표준 매핑
 // - 53자리 Pricetag / IT69 바코드 파서
@@ -188,18 +188,62 @@
   }
 
   function parsePtlBarcode(rawInput, overridesMap) {
-    const raw = String(rawInput || '').trim().replace(/[\r\n\t\s]+/g, '');
-    if (!raw) {
+    let rawOrig = String(rawInput || '').trim();
+    if (!rawOrig) {
       return { ok: false, code: 'EMPTY', message: '바코드 값이 비어 있습니다.' };
     }
 
-    if (raw.length === 53) {
-      const mfgSku = raw.slice(2, 16);
-      const lottable12 = raw.slice(18, 24);
-      const season = raw.slice(27, 33);
-      const numCountry = raw.slice(36, 39);
-      const alpha2 = resolveCountryCode(numCountry, overridesMap);
+    // GS1 Symbology Identifier 제거 (예: ]d2, ]C1, ]Q3 등 DataWedge 접두어 대응)
+    rawOrig = rawOrig.replace(/^\][A-Za-z][0-9]/, '');
 
+    // 1) 제어문자(\x1D GS Group Separator 등) 기준 GS1 AI 분리 파싱 우선 시도
+    //    예: 0107300239219079<GS>10665370<GS>240202604<GS>422156<GS>21111010000883 (57자)
+    const gsParts = rawOrig.split(/[\x1d\x1e\x1f]+/).map((p) => p.replace(/[^a-zA-Z0-9]/g, '')).filter(Boolean);
+    const clean = rawOrig.replace(/[^a-zA-Z0-9]/g, '');
+
+    if (!clean) {
+      return { ok: false, code: 'EMPTY', message: '바코드 값이 비어 있습니다.' };
+    }
+
+    let mfgSku = '';
+    let lottable12 = '';
+    let season = '';
+    let numCountry = '';
+    let isPricetag = false;
+
+    if (gsParts.length >= 4 && clean.length >= 45 && gsParts[0].startsWith('01')) {
+      for (let i = 0; i < gsParts.length; i++) {
+        const seg = gsParts[i];
+        if (!mfgSku && seg.startsWith('01') && seg.length >= 16) {
+          mfgSku = seg.slice(2, 16);
+          // AI 01 뒤에 구분자 없이 AI 10이 바로 이어붙은 경우도 대응
+          if (seg.length > 16 && seg.slice(16, 18) === '10') {
+            lottable12 = seg.slice(18);
+          }
+        } else if (!lottable12 && seg.startsWith('10') && seg.length >= 6) {
+          lottable12 = seg.slice(2);
+        } else if (!season && seg.startsWith('240') && seg.length >= 9) {
+          season = seg.slice(3, 9);
+        } else if (!numCountry && seg.startsWith('422') && seg.length >= 6) {
+          numCountry = seg.slice(3, 6);
+        }
+      }
+      if (mfgSku && lottable12 && season && numCountry) {
+        isPricetag = true;
+      }
+    }
+
+    // 2) 구분자 제거 후 53자리(또는 50자리 이상 '01' 시작) 표준 고정 위치 파싱
+    if (!isPricetag && (clean.length === 53 || (clean.length >= 50 && clean.startsWith('01')))) {
+      mfgSku = clean.slice(2, 16);
+      lottable12 = clean.slice(18, 24);
+      season = clean.slice(27, 33);
+      numCountry = clean.slice(36, 39);
+      isPricetag = true;
+    }
+
+    if (isPricetag) {
+      const alpha2 = resolveCountryCode(numCountry, overridesMap);
       if (!alpha2) {
         return {
           ok: false,
@@ -212,29 +256,31 @@
       return {
         ok: true,
         barcodeType: 'PRICETAG',
-        rawBarcode: raw,
+        rawBarcode: clean,
         it69: '',
-        manufacturersku: mfgSku,
-        season,
-        lottable12,
+        manufacturersku: mfgSku.toUpperCase(),
+        season: season.toUpperCase(),
+        lottable12: lottable12.toUpperCase(),
         lottable06: alpha2,
         numCountry
       };
     }
 
-    if (raw.length === 13 || raw.length === 16) {
+    if (clean.length === 13 || clean.length === 16) {
       return {
         ok: false,
         code: 'RAW_SKU_BLOCKED',
-        message: '단순 SKU 바코드는 사용할 수 없습니다. 상품 택(IT69 또는 53자리 Pricetag)을 스캔하세요.'
+        message: '단순 SKU 바코드는 사용할 수 없습니다. 상품 택(IT69 또는 Pricetag)을 스캔하세요.'
       };
     }
 
+    // IT69(29자리 등): 끝 2자리 국가코드 대·소문자 모두 허용하도록 대문자 정규화
+    const normIt69 = clean.toUpperCase();
     return {
       ok: true,
       barcodeType: 'IT69',
-      rawBarcode: raw,
-      it69: raw,
+      rawBarcode: normIt69,
+      it69: normIt69,
       manufacturersku: '',
       season: '',
       lottable12: '',
