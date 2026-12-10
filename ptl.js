@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.9.1 - 배치 전체 생산성·마감 편집·ADMIN 기본값 + 로그/트래픽 최적화)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.9.2 - 전체 현황 수동 새로고침 전환·로그/트래픽 최적화)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -1573,9 +1573,6 @@
     } else if (tab === 'STATUS') {
       unsubscribeRealtime();
       await loadStatusTab();
-      P.statusPollTimer = setInterval(() => {
-        if (P.mounted && P.currentTab === 'STATUS' && !document.hidden) loadStatusTab(true);
-      }, 30000);
     } else if (tab === 'HISTORY') {
       unsubscribeRealtime();
       await loadHistoryTab();
@@ -3428,7 +3425,7 @@
 
     wrap.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-        <strong style="font-size:13.5px;color:var(--ms-navy);">PTL 1~8동 실시간 현황 (30초 자동 갱신)</strong>
+        <strong style="font-size:13.5px;color:var(--ms-navy);">PTL 1~8동 현황</strong>
         <button class="btn btn-outline btn-sm" onclick="window._ptl.refreshStatus()">새로고침</button>
       </div>
       <div class="ptl-dash-grid">${cardsHtml}</div>
