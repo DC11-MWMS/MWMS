@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.9.2 - 전체 현황 수동 새로고침 전환·로그/트래픽 최적화)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.9.3 - ADMIN/MANAGER Loadkey 배치 삭제 기능)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -151,6 +151,11 @@
 
   function getUser() {
     return (window.mwms && window.mwms.getUser()) ? window.mwms.getUser() : { login_id: 'PC', display_name: 'PC', role: 'WORKER' };
+  }
+
+  function canDeleteBatchRole() {
+    const u = getUser();
+    return u.role === 'ADMIN' || u.role === 'MANAGER';
   }
 
   function getSupabaseCreds() {
@@ -1816,6 +1821,7 @@
     const isPcScan = !!z.pc_scan_enabled;
     const hasBatch = !!b;
     const isDone = hasBatch && (b.status === 'DONE' || b.status === 'SHORTAGE_DONE');
+    const canDelete = canDeleteBatchRole();
 
     const batchPct = hasBatch && b.total_qty > 0
       ? Math.min(100, Math.round(((b.scanned_qty + b.shortage_qty) / b.total_qty) * 100))
@@ -1855,6 +1861,7 @@
               <button class="btn btn-navy btn-sm" onclick="window._ptl.openPrintModal()">라벨 출력</button>
               <button class="btn btn-outline btn-sm" onclick="window._ptl.openShortageModal()">잔여 미투입</button>
               ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">결품 롤백</button>` : ''}
+              ${canDelete ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.deleteBatch('${esc(b.id)}')">배치 삭제</button>` : ''}
               ${isDone ? '<button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._ptl.clearActiveBatch()">다음 작업</button>' : ''}
             ` : ''}
             <button class="btn btn-outline btn-sm" onclick="window._ptl.reloadBoard()">새로고침</button>
@@ -1878,6 +1885,7 @@
               <button class="btn btn-navy" onclick="window._ptl.openPrintModal()">라벨 출력</button>
               <button class="btn btn-outline" onclick="window._ptl.openShortageModal()">잔여 미투입 보기</button>
               ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">결품 롤백</button>` : ''}
+              ${canDelete ? `<button class="btn btn-danger-outline" onclick="window._ptl.deleteBatch('${esc(b.id)}')">배치 삭제</button>` : ''}
               ${isDone ? '<button class="btn btn-primary" style="background:#10B981;" onclick="window._ptl.clearActiveBatch()">다음 작업 준비</button>' : ''}
             ` : ''}
             <button class="btn btn-outline" onclick="window._ptl.reloadBoard()">새로고침</button>
@@ -2729,6 +2737,107 @@
     }
   }
 
+  async function deleteBatch(explicitBatchId) {
+    if (!canDeleteBatchRole()) {
+      toast('배치 삭제는 ADMIN 또는 MANAGER 권한만 가능합니다.', 'err');
+      return;
+    }
+
+    const batchId = explicitBatchId || (P.activeBatch ? P.activeBatch.id : null);
+    if (!batchId) {
+      toast('삭제할 배치 정보가 없습니다.', 'err');
+      return;
+    }
+
+    let target = null;
+    try {
+      const freshRows = await window.sceFetch(`ptl_batches?id=eq.${encodeURIComponent(batchId)}&limit=1`);
+      if (freshRows && freshRows.length) target = freshRows[0];
+    } catch (e) {}
+
+    if (!target) {
+      if (P.activeBatch && P.activeBatch.id === batchId) target = P.activeBatch;
+      else if (P.historyDetailBatch && P.historyDetailBatch.id === batchId) target = P.historyDetailBatch;
+      else target = P.historyRows.find((x) => x.id === batchId) || null;
+    }
+    if (!target) {
+      toast('이미 삭제되었거나 존재하지 않는 배치입니다.', 'err');
+      return;
+    }
+
+    const scannedQty = Number(target.scanned_qty) || 0;
+    const totalQty = Number(target.total_qty) || 0;
+
+    if (scannedQty > 0) {
+      const ok1 = confirm(
+        `[주의] [${target.zone_id}] Loadkey [${target.loadkey}]에는 이미 ${scannedQty.toLocaleString()} / ${totalQty.toLocaleString()}개 스캔 기록이 있습니다.\n\n` +
+        `삭제하면 연결된 토트·품목·스캔 로그(생산성 기록 포함)가 모두 영구 삭제되며 복구할 수 없습니다.\n정말 삭제하시겠습니까?`
+      );
+      if (!ok1) return;
+      const ok2 = confirm(`[최종 확인] Loadkey [${target.loadkey}] (${scannedQty.toLocaleString()}개 스캔됨)를 영구 삭제합니다. 계속하시겠습니까?`);
+      if (!ok2) return;
+    } else {
+      const ok = confirm(
+        `[${target.zone_id}] Loadkey [${target.loadkey}] 배치를 완전히 삭제하시겠습니까?\n\n` +
+        `• 연결된 토트·품목 데이터가 모두 삭제되며 복구할 수 없습니다.`
+      );
+      if (!ok) return;
+    }
+
+    try {
+      // 1. 해당 배치가 걸려 있는 동(ptl_zones.active_batch_id) 연결 해제
+      await window.sceFetch(`ptl_zones?active_batch_id=eq.${encodeURIComponent(batchId)}`, {
+        method: 'PATCH',
+        headers: { 'Prefer': 'return=minimal' },
+        body: JSON.stringify({ active_batch_id: null, updated_at: new Date().toISOString() })
+      });
+
+      // 2. 배치 삭제 (ON DELETE CASCADE로 ptl_totes, ptl_items, ptl_scan_logs 일괄 삭제)
+      await window.sceFetch(`ptl_batches?id=eq.${encodeURIComponent(batchId)}`, {
+        method: 'DELETE',
+        headers: { 'Prefer': 'return=minimal' }
+      });
+
+      if (document.getElementById('modal-ptl-shortage')?.classList.contains('open')) {
+        window.closeModal('modal-ptl-shortage');
+      }
+
+      Object.keys(P.zonesMap).forEach((zId) => {
+        if (P.zonesMap[zId] && P.zonesMap[zId].active_batch_id === batchId) {
+          P.zonesMap[zId].active_batch_id = null;
+        }
+      });
+
+      P.historyRows = (P.historyRows || []).filter((x) => x.id !== batchId);
+      if (P.historyDetailBatch && P.historyDetailBatch.id === batchId) {
+        P.historyDetailBatch = null;
+        P.historyDetailTotes = [];
+        P.historyDetailItems = [];
+        P.historyDetailLogs = [];
+      }
+      if (P.historyTraceResults) {
+        P.historyTraceResults.totes = (P.historyTraceResults.totes || []).filter((t) => t.batch_id !== batchId);
+        P.historyTraceResults.logs = (P.historyTraceResults.logs || []).filter((l) => l.batch_id !== batchId);
+        if (P.historyTraceResults.batchMap) delete P.historyTraceResults.batchMap[batchId];
+      }
+      if (P.activeBatch && P.activeBatch.id === batchId) {
+        P.lastPcResult = null;
+      }
+
+      toast(`[${target.zone_id}] Loadkey ${target.loadkey} 배치가 삭제되었습니다.`);
+
+      if (P.currentTab === 'BOARD') {
+        await loadZoneBoardData(true);
+      } else if (P.currentTab === 'HISTORY') {
+        await loadHistoryTab();
+      } else if (P.currentTab === 'STATUS') {
+        await loadStatusTab(false);
+      }
+    } catch (err) {
+      toast('배치 삭제 실패: ' + err.message, 'err');
+    }
+  }
+
   // ================= 모달 1: 토트 원클릭 검수 & 취소 & 단건 재출력 =================
   function ensureInspectModal() {
     if (document.getElementById('modal-ptl-inspect')) return;
@@ -2846,6 +2955,7 @@
         </div>
         <div class="modal-bd" id="ptl-sh-body">로딩 중...</div>
         <div class="modal-ft">
+          <button id="ptl-sh-delete-btn" class="btn btn-danger-outline" style="display:none;margin-right:auto;" onclick="window._ptl.deleteBatchFromShortage()">배치 삭제</button>
           <button id="ptl-sh-close-btn" class="btn btn-danger-outline" onclick="window._ptl.confirmShortageClose()">결품 확정 및 Loadkey 마감</button>
           <button id="ptl-sh-rollback-btn" class="btn btn-primary" style="display:none;background:#EA580C;" onclick="window._ptl.confirmShortageRollback()">결품 마감 취소 (롤백)</button>
           <button class="btn btn-outline" onclick="closeModal('modal-ptl-shortage')">닫기</button>
@@ -2863,10 +2973,15 @@
     document.getElementById('ptl-sh-body').innerHTML = '<div style="padding:24px;text-align:center;color:var(--text-muted);">조회 중...</div>';
     const closeBtn = document.getElementById('ptl-sh-close-btn');
     const rollbackBtn = document.getElementById('ptl-sh-rollback-btn');
+    const deleteBtn = document.getElementById('ptl-sh-delete-btn');
     closeBtn.style.display = (batch.status === 'ACTIVE') ? '' : 'none';
     closeBtn.dataset.batchId = batch.id;
     rollbackBtn.style.display = (batch.status === 'SHORTAGE_DONE' || (batch.shortage_qty || 0) > 0) ? '' : 'none';
     rollbackBtn.dataset.batchId = batch.id;
+    if (deleteBtn) {
+      deleteBtn.style.display = canDeleteBatchRole() ? '' : 'none';
+      deleteBtn.dataset.batchId = batch.id;
+    }
     window.openModal('modal-ptl-shortage');
 
     try {
@@ -3499,6 +3614,7 @@
     if (!wrap) return;
     const q = (P.historyQuery || '').trim().toLowerCase();
     const list = P.historyRows.filter((b) => !q || `${b.zone_id} ${b.loadkey} ${b.created_by || ''}`.toLowerCase().includes(q));
+    const canDelete = canDeleteBatchRole();
 
     const tbodyHtml = list.map((b) => {
       const pct = b.total_qty > 0 ? Math.min(100, Math.round(((b.scanned_qty + b.shortage_qty) / b.total_qty) * 100)) : 0;
@@ -3520,6 +3636,7 @@
             <button class="btn btn-outline btn-sm" onclick="window._ptl.printHistoryBatch('${esc(b.id)}')">라벨</button>
             <button class="btn btn-outline btn-sm" onclick="window._ptl.inspectHistoryShortage('${esc(b.id)}')">미투입/결품</button>
             ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">롤백</button>` : ''}
+            ${canDelete ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.deleteBatch('${esc(b.id)}')">삭제</button>` : ''}
           </div>
         </td>
       </tr>`;
@@ -3547,7 +3664,7 @@
             <thead>
               <tr>
                 <th>동</th><th>Loadkey</th><th>상태</th><th>토트</th><th>수량</th>
-                <th>결품</th><th>조회자</th><th>시작 일시</th><th>완료 일시</th><th style="width:230px;">관리</th>
+                <th>결품</th><th>조회자</th><th>시작 일시</th><th>완료 일시</th><th style="width:265px;">관리</th>
               </tr>
             </thead>
             <tbody>${tbodyHtml}</tbody>
@@ -3802,6 +3919,7 @@
           <button class="btn btn-navy btn-sm" onclick="window._ptl.printCurrentHistoryDetail()">라벨 출력</button>
           <button class="btn btn-outline btn-sm" onclick="window._ptl.inspectCurrentHistoryShortage()">미투입/결품</button>
           ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">결품 롤백</button>` : ''}
+          ${canDeleteBatchRole() ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.deleteBatch('${esc(b.id)}')">배치 삭제</button>` : ''}
           <button class="btn btn-outline btn-sm" onclick="window._ptl.openHistoryDetail('${esc(b.id)}')">새로고침</button>
         </div>
       </div>
@@ -4478,6 +4596,12 @@
     undoMyLastScan: () => undoScan(null),
     undoScanById: (logId) => undoScan(logId),
     clearActiveBatch,
+    deleteBatch,
+    deleteBatchFromShortage: () => {
+      const btn = document.getElementById('ptl-sh-delete-btn');
+      const bId = btn ? btn.dataset.batchId : null;
+      deleteBatch(bId);
+    },
     openToteInspect,
     openShortageModal: () => openShortageModal(P.activeBatch),
     confirmShortageClose,

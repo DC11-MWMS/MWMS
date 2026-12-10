@@ -3631,12 +3631,13 @@
           var errMsg = (res && res.message) ? res.message : '매칭 실패';
           var errTitle = errCode === 'LOT_MISMATCH' ? 'LOT 불일치'
             : (errCode === 'ALREADY_DONE' ? '분류 완료됨'
-            : (errCode === 'BATCH_CLOSED' ? '마감된 배치' : '미등록 상품'));
+            : (errCode === 'BATCH_CLOSED' ? '마감된 배치'
+            : (errCode === 'BATCH_NOT_FOUND' ? '삭제된 배치' : '미등록 상품')));
 
           renderPtlScanErrorHero(errTitle, errMsg);
           document.getElementById('ptlStatus').innerHTML = '<span style="color:#DC2626;">' + esc(errMsg) + '</span>';
 
-          if (errCode === 'BATCH_CLOSED') {
+          if (errCode === 'BATCH_CLOSED' || errCode === 'BATCH_NOT_FOUND') {
             refreshPtlActiveZone();
             return;
           }
