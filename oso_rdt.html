@@ -220,6 +220,29 @@
       border-color: #A7F3D0;
     }
 
+    /* Non-blocking Short-Pick Banner (RDT remains accessible) */
+    .short-banner {
+      display: none;
+      background: #FFFBEB;
+      border: 2px solid #F59E0B;
+      border-radius: 5px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .short-banner.show { display: flex; }
+    .short-banner-info { font-size: 12px; color: #78350F; line-height: 1.45; }
+    .short-banner-title {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-weight: 800; color: #B45309; margin-bottom: 2px;
+    }
+    .short-pill {
+      background: #D97706; color: #fff; font-size: 10px; font-weight: 800;
+      padding: 1px 6px; border-radius: 3px;
+    }
+
     /* Buttons */
     .btn {
       height: 33px; padding: 0 13px; border-radius: 4px; border: 1px solid transparent;
@@ -521,6 +544,14 @@
           <div class="prog-bar"><div id="ui-prog-fill" class="prog-fill"></div></div>
 
           <div id="ui-step-txt" class="status-line">RDT 연결 후 [전산 피킹 시작]을 클릭하세요.</div>
+
+          <div id="short-pick-banner" class="short-banner">
+            <div class="short-banner-info">
+              <div class="short-banner-title"><span class="short-pill">SHORT PICK</span><span>RDT 수동 처리 대기</span></div>
+              <div id="short-banner-detail">-</div>
+            </div>
+            <button id="btn-short-resume" class="btn btn-primary btn-sm" style="height:30px;padding:0 11px;background:#047857;" onclick="resumeFromShortPick()">조치 완료 · 재개</button>
+          </div>
 
           <div style="display:flex;gap:8px;">
             <button id="btn-start" class="btn btn-primary" style="flex:1.6;" onclick="openStorePopup()">전산 피킹 시작 (매장 스캔)</button>
@@ -1558,11 +1589,57 @@
       document.getElementById('btn-stop').disabled = !isRun;
     }
 
+    function showShortPickBanner(row) {
+      const banner = document.getElementById('short-pick-banner');
+      const detail = document.getElementById('short-banner-detail');
+      if (!banner || !detail || !row) return;
+      detail.innerHTML =
+        `LOC: <strong>${escHtml(row.loc)}</strong> · SKU: <strong style="font-family:Consolas,monospace;">${escHtml(row.sku)}</strong><br>` +
+        `지시: ${Number(row.qty) || 0} / 피킹: <strong>${Number(row.picked_qty) || 0}</strong> / 결품: <strong style="color:#B91C1C;">${Number(row.short_qty) || 0}</strong>`;
+      banner.classList.add('show');
+    }
+
+    function hideShortPickBanner() {
+      const banner = document.getElementById('short-pick-banner');
+      if (banner) banner.classList.remove('show');
+    }
+
+    async function resumeFromShortPick() {
+      if (!running || !paused || pauseReason !== 'SHORT' || !pendingShortRow) return;
+      const doneRow = pendingShortRow;
+      pendingShortRow = null;
+      hideShortPickBanner();
+
+      const pauseBtn = document.getElementById('btn-pause');
+      if (pauseBtn) pauseBtn.textContent = '일시정지';
+
+      await markRowPcDone(doneRow);
+      doneCount++;
+      toteDoneInCurrent++;
+      updateProgressUI();
+
+      paused = false;
+      pauseReason = '';
+      lastScreenSig = '';
+      sameScreenRetry = 0;
+      lastMenuAction = { step: '', at: 0, retries: 0 };
+      lastPickSent = {
+        loc: String(doneRow.loc || '').trim().toUpperCase(),
+        sku: String(doneRow.sku || '').trim().toUpperCase(),
+        at: Date.now()
+      };
+
+      setStepText('쇼트픽 조치 완료 — 전산 피킹 재개');
+      log(`쇼트픽(S) 수동 조치 완료 — 재개: ${doneRow.loc} / ${doneRow.sku}`, 'log-ok');
+      scheduleNextTick(200);
+    }
+
     function startAutoPilot() {
       running = true;
       paused = false;
       pauseReason = '';
       pendingShortRow = null;
+      hideShortPickBanner();
       lastScreenSig = '';
       sameScreenRetry = 0;
       waitingMsgSent = false;
@@ -1584,9 +1661,13 @@
       scheduleNextTick(80);
     }
 
-    function togglePause() {
+    async function togglePause() {
       if (!running) return;
-      if (paused && (pauseReason === 'SHORT' || pauseReason === 'TOTE')) return;
+      if (paused && pauseReason === 'TOTE') return;
+      if (paused && pauseReason === 'SHORT') {
+        await resumeFromShortPick();
+        return;
+      }
       paused = !paused;
       pauseReason = paused ? 'MANUAL' : '';
       document.getElementById('btn-pause').textContent = paused ? '재개' : '일시정지';
@@ -1604,6 +1685,7 @@
       paused = false;
       pauseReason = '';
       pendingShortRow = null;
+      hideShortPickBanner();
       waitingMsgSent = false;
       completingTarget = false;
       lastMenuAction = { step: '', at: 0, retries: 0 };
@@ -1798,23 +1880,14 @@
         }
 
         if (String(matched.pick_status || '').toUpperCase() === 'S') {
-          paused = true; pauseReason = 'SHORT'; pendingShortRow = matched;
-          log(`쇼트픽(S) 감지 — 수동 처리 대기: ${matched.loc} / ${matched.sku}`, 'log-warn');
-          const ok = await showStepModal({
-            badge: 'SHORT PICK',
-            warn: true,
-            title: '쇼트픽(S) 수동 처리 필요',
-            desc: `LOC: <strong>${escHtml(matched.loc)}</strong> / SKU: <strong>${escHtml(matched.sku)}</strong><br>지시: ${matched.qty} / 피킹: <strong>${matched.picked_qty}</strong> / 결품: <strong style="color:#B91C1C;">${matched.short_qty}</strong><br><br>좌측 RDT 터미널에서 수동 처리한 뒤 [조치 완료]를 클릭하세요.`,
-            mode: 'confirm',
-            okText: '조치 완료 · 계속 진행',
-            cancelText: '작업 중지'
-          });
-          if (!ok) { stopAutoPilot(); return; }
-          await markRowPcDone(pendingShortRow);
-          doneCount++; toteDoneInCurrent++; updateProgressUI();
-          pendingShortRow = null;
-          paused = false; pauseReason = ''; lastScreenSig = ''; sameScreenRetry = 0;
-          scheduleNextTick(250);
+          paused = true;
+          pauseReason = 'SHORT';
+          pendingShortRow = matched;
+          document.getElementById('btn-pause').textContent = '재개';
+          showShortPickBanner(matched);
+          setStepText(`쇼트픽(S) 감지 (${matched.loc}) — 좌측 RDT 수동 처리 후 [재개] 클릭`, 'wait');
+          log(`쇼트픽(S) 감지 — RDT 수동 처리 대기: ${matched.loc} / ${matched.sku} (지시:${matched.qty}, 피킹:${matched.picked_qty}, 결품:${matched.short_qty})`, 'log-warn');
+          if (term) term.focus();
           return;
         }
 
