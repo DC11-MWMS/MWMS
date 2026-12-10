@@ -12,6 +12,7 @@
 <script src="./labor.js"></script>
 <script src="./ptl_core.js"></script>
 <script src="./ptl.js"></script>
+<script src="./b2b_ship.js"></script>
 <style>
   :root {
     --ms-topbar: #3196C4;
@@ -198,6 +199,11 @@
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.5px;
+  }
+  .dd-divider {
+    height: 1px;
+    background: var(--border-light);
+    margin: 5px 10px;
   }
   .dd-item {
     display: flex;
@@ -937,8 +943,9 @@
       groupId: 'OUTBOUND',
       label: 'Outbound',
       items: [
-        { id: 'OB_OSO_MANUAL', label: 'OSO Manual Picking', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] },
-        { id: 'OB_MANUAL_PTL', label: 'Manual PTL', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] }
+        { id: 'OB_OSO_MANUAL', label: 'OSO Manual Picking', section: 'Retail', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] },
+        { id: 'OB_SHIPPING_CHECK', label: 'Shipping Check', section: 'Retail', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] },
+        { id: 'OB_MANUAL_PTL', label: 'Manual PTL', section: 'Online', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] }
       ]
     },
     {
@@ -946,6 +953,13 @@
       label: 'Inventory',
       items: [
         { id: 'INV_PLACEHOLDER', label: '준비 중', storers: ['ALL'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
+      ]
+    },
+    {
+      groupId: 'RETURN',
+      label: 'Return',
+      items: [
+        { id: 'RET_PLACEHOLDER', label: '준비 중', storers: ['ALL'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
       ]
     },
     {
@@ -1146,6 +1160,7 @@
     if (typeof window.cleanupOsoTimers === 'function') window.cleanupOsoTimers();
     if (typeof window.cleanupLaborTimers === 'function') window.cleanupLaborTimers();
     if (typeof window.cleanupPtlTimers === 'function') window.cleanupPtlTimers();
+    if (typeof window.cleanupB2bShipTimers === 'function') window.cleanupB2bShipTimers();
     window.clearSceSession();
     state.user = null;
     state.currentPage = 'HOME';
@@ -1209,8 +1224,20 @@
       html += '<div class="nav-item' + (isActiveGrp ? ' active' : '') + '">';
       html += '<button class="nav-btn">' + escHtml(grp.label) + ' <span class="nav-caret">▾</span></button>';
       html += '<div class="dropdown">';
-      html += '<div class="dd-section">' + escHtml(grp.label) + '</div>';
+      const hasSubSections = visibleItems.some(it => !!it.section);
+      if (!hasSubSections) {
+        html += '<div class="dd-section">' + escHtml(grp.label) + '</div>';
+      }
+      let prevSection = '';
       for (const it of visibleItems) {
+        if (hasSubSections) {
+          const secName = it.section || grp.label;
+          if (secName !== prevSection) {
+            if (prevSection) html += '<div class="dd-divider"></div>';
+            html += '<div class="dd-section">' + escHtml(secName) + '</div>';
+            prevSection = secName;
+          }
+        }
         const tag = (it.storers && !it.storers.includes('ALL'))
           ? '<span class="dd-tag">' + escHtml(it.storers.join('/')) + '</span>' : '';
         if (it.disabled) {
@@ -1254,6 +1281,9 @@
     if (state.currentPage === 'OB_MANUAL_PTL' && pageId !== 'OB_MANUAL_PTL' && typeof window.cleanupPtlTimers === 'function') {
       window.cleanupPtlTimers();
     }
+    if (state.currentPage === 'OB_SHIPPING_CHECK' && pageId !== 'OB_SHIPPING_CHECK' && typeof window.cleanupB2bShipTimers === 'function') {
+      window.cleanupB2bShipTimers();
+    }
     state.currentPage = pageId;
     renderTopbar();
 
@@ -1269,6 +1299,13 @@
         window.renderPtlPage();
       } else {
         showToast('ptl.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
+        renderHomePage();
+      }
+    } else if (pageId === 'OB_SHIPPING_CHECK') {
+      if (typeof window.renderB2bShipPage === 'function') {
+        window.renderB2bShipPage();
+      } else {
+        showToast('b2b_ship.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
         renderHomePage();
       }
     } else if (pageId === 'LAB_STAMP_MONITOR') {
@@ -1302,10 +1339,12 @@
 
     const hasHm = state.allowedStorers.some(s => s.storerkey === 'HMOMNI') && (state.activeStorer === 'HMOMNI' || state.activeStorer === 'ALL');
     const osoBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_OSO_MANUAL')">OSO Manual Picking</button>` : '';
+    const shipBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_SHIPPING_CHECK')">Shipping Check</button>` : '';
     const ptlBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_MANUAL_PTL')">Manual PTL</button>` : '';
     const laborBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('LAB_STAMP_MONITOR')">작업 및 타각 현황</button>` : '';
     const adminBtns = `<div style="display:flex;gap:8px;flex-wrap:wrap;">
       ${osoBtn}
+      ${shipBtn}
       ${ptlBtn}
       ${laborBtn}
       ${u.role === 'ADMIN' ? `<button class="btn btn-primary" onclick="navigate('SETTINGS_USERS')">사용자 및 권한 관리</button>
