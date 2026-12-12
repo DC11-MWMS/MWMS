@@ -1348,7 +1348,8 @@
       pcWingsVisible: true,
       pcTotesMap: {},
       pcLastHitSlot: null,
-      // 게임 모드 (기본 비활성 — ADMIN이 활성화해야 표시, 클라이언트 메모리 전용)
+      // 게임 모드 (ADMIN 마스터 활성화 + 해당 동 게임모드 체크 ON 시에만 표시, 클라이언트 메모리 전용)
+      zoneGameEnabled: false,
       gameCfg: {
         enabled: false,
         combo_sec: 6,
@@ -1582,7 +1583,8 @@
         document.getElementById('ptlSelectWorkerLabel').textContent = worker + ' (' + authUser.login_id + ')';
         await loadPtlCountryOverrides();
         try {
-          var data = await rpcCall('ptl_get_zone_dashboard', { p_storerkey: ptlState.storerkey });
+          await loadPtlGameConfig(ptlState.zoneId);
+        var data = await rpcCall('ptl_get_zone_dashboard', { p_storerkey: ptlState.storerkey });
           ptlState.zonesDash = Array.isArray(data) ? data : [];
           var z = ptlState.zonesDash.find(function(item) { return item.zone_id === st.zoneId; });
           if (z && z.batch) {
@@ -3604,9 +3606,23 @@
     // =========================================================
     // [3] Manual PTL PDA 모듈 (화이트톤 + 카트별 컬러 번호판)
     // =========================================================
-    async function loadPtlGameConfig() {
+    function isPtlGameActive() {
+      return !!(ptlState.gameCfg && ptlState.gameCfg.enabled === true && ptlState.zoneGameEnabled === true);
+    }
+
+    async function loadPtlGameConfig(zoneId) {
+      var targetZone = zoneId || ptlState.zoneId || '';
       try {
-        var rows = await window.sceFetch("oso_ui_configs?config_key=eq.PTL_GAME_CONFIG&limit=1");
+        var reqs = [
+          window.sceFetch("oso_ui_configs?config_key=eq.PTL_GAME_CONFIG&limit=1").catch(function() { return []; })
+        ];
+        if (targetZone) {
+          reqs.push(
+            window.sceFetch("ptl_zones?zone_id=eq." + encodeURIComponent(targetZone) + "&select=game_mode_enabled&limit=1").catch(function() { return []; })
+          );
+        }
+        var results = await Promise.all(reqs);
+        var rows = results[0];
         if (rows && rows.length && rows[0].config_value) {
           ptlState.gameCfg = Object.assign({
             enabled: false, combo_sec: 6, fire_effect: true,
@@ -3615,8 +3631,13 @@
         } else {
           ptlState.gameCfg.enabled = false;
         }
+        if (targetZone) {
+          var zRows = results[1];
+          ptlState.zoneGameEnabled = !!(zRows && zRows.length && zRows[0].game_mode_enabled === true);
+        }
       } catch (e) {
         ptlState.gameCfg.enabled = false;
+        ptlState.zoneGameEnabled = false;
       }
     }
 
@@ -3662,7 +3683,7 @@
       if (!ptlState.game.sessionStartAt) ptlState.game.sessionStartAt = now;
       ptlState.game.okCount = (ptlState.game.okCount || 0) + 1;
 
-      if (!cfg.enabled) {
+      if (!isPtlGameActive()) {
         updatePtlComboUI(0);
         return;
       }
@@ -3702,7 +3723,7 @@
 
       if (card) {
         card.classList.remove('ptl-fire-lv1', 'ptl-fire-lv2', 'ptl-fire-lv3');
-        if (cfg.enabled && cfg.fire_effect !== false && combo >= 5) {
+        if (isPtlGameActive() && cfg.fire_effect !== false && combo >= 5) {
           if (combo >= 30) card.classList.add('ptl-fire-lv3');
           else if (combo >= 15) card.classList.add('ptl-fire-lv2');
           else card.classList.add('ptl-fire-lv1');
@@ -3710,7 +3731,7 @@
       }
 
       if (!wrap || !pill || !fill) return;
-      if (!cfg.enabled || combo < 2) {
+      if (!isPtlGameActive() || combo < 2) {
         wrap.classList.remove('show');
         return;
       }
@@ -3964,7 +3985,7 @@
 
       // 작업자 투입 등록 + PC 와이드 배치도 로드
       upsertPtlWorkerPresence();
-      loadPtlGameConfig();
+      loadPtlGameConfig(ptlState.zoneId);
       if (isPcWideViewport()) loadPtlPcWingTotes();
 
       if (ptlState.batch.status !== 'ACTIVE') {
@@ -4283,7 +4304,7 @@
       var wrap = document.getElementById('ptlDoneScoreWrap');
       if (!wrap) return;
       var cfg = ptlState.gameCfg || {};
-      if (!cfg.enabled || !ptlState.batch) {
+      if (!isPtlGameActive() || !ptlState.batch) {
         wrap.innerHTML = '';
         return;
       }

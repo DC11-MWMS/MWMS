@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v2.0.3 - 배치 삭제 후 새 토트배치설정 즉시 재적용·Loadkey 자동입력)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v2.0.4 - 관리자 마스터 활성화 시 각 동별 게임모드 자유 ON/OFF 체크박스)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -1843,8 +1843,16 @@
     const wrap = document.getElementById('ptl-body-BOARD');
     if (!wrap) return;
 
-    const z = P.zonesMap[P.currentZoneId] || { zone_id: P.currentZoneId, zone_name: P.currentZoneId, pc_scan_enabled: false, auto_print_label: false };
+    const z = P.zonesMap[P.currentZoneId] || { zone_id: P.currentZoneId, zone_name: P.currentZoneId, pc_scan_enabled: false, auto_print_label: false, game_mode_enabled: false };
     const b = P.activeBatch;
+    const isGameMasterOn = !!(P.gameCfg && P.gameCfg.enabled === true);
+    const isZoneGameOn = !!z.game_mode_enabled;
+    const zoneGameToggleHtml = isGameMasterOn
+      ? `<label class="ptl-switch-label ${isZoneGameOn ? 'on' : ''}" title="이 동(${esc(P.currentZoneId)}) PDA 게임모드(콤보·마감점수) 켜기/끄기">
+           <input type="checkbox" ${isZoneGameOn ? 'checked' : ''} onchange="window._ptl.toggleZoneGameMode(this.checked)">
+           <span>게임모드</span>
+         </label>`
+      : '';
     const isPcScan = !!z.pc_scan_enabled;
     const hasBatch = !!b;
     const isDone = hasBatch && (b.status === 'DONE' || b.status === 'SHORTAGE_DONE');
@@ -1880,6 +1888,7 @@
             `}
           </div>
           <div class="ptl-wm-sub-right">
+            ${zoneGameToggleHtml}
             <a class="btn btn-primary btn-sm" style="background:#0284C7;text-decoration:none;" href="${esc(getPdaAccessUrl(P.currentZoneId))}" target="_blank" rel="noopener" title="PC에서 작업자 ID로 별도 로그인하여 스캔 (좌/우 4카트 레이아웃 포함)">PDA 스캔 열기</a>
             ${hasBatch ? `
               <button class="btn btn-navy btn-sm" onclick="window._ptl.openPrintModal()">라벨 출력</button>
@@ -1900,6 +1909,7 @@
             <input type="text" id="ptl-lk-input" class="ptl-lk-input" placeholder="Loadkey 입력/스캔" onkeydown="if(event.key==='Enter') window._ptl.requestLoadQuery()">
             <button id="ptl-btn-load" class="btn btn-primary" onclick="window._ptl.requestLoadQuery()">조회</button>
             <a class="btn btn-primary" style="background:#0284C7;text-decoration:none;" href="${esc(getPdaAccessUrl(P.currentZoneId))}" target="_blank" rel="noopener" title="PC에서 작업자 ID로 별도 로그인하여 스캔 (좌/우 4카트 레이아웃 포함)">PDA 스캔 열기</a>
+            ${zoneGameToggleHtml}
           </div>
           <div class="ptl-ctrl-right">
             ${hasBatch ? `
@@ -2602,6 +2612,22 @@
       toast(enabled ? 'PC 스캔 입력이 활성화되었습니다.' : '현황 전용 모드로 전환되었습니다.');
     } catch (err) {
       toast('모드 전환 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function toggleZoneGameMode(enabled) {
+    try {
+      await window.sceFetch(`ptl_zones?zone_id=eq.${encodeURIComponent(P.currentZoneId)}`, {
+        method: 'PATCH',
+        headers: { 'Prefer': 'return=minimal' },
+        body: JSON.stringify({ game_mode_enabled: !!enabled, updated_at: new Date().toISOString() })
+      });
+      if (P.zonesMap[P.currentZoneId]) P.zonesMap[P.currentZoneId].game_mode_enabled = !!enabled;
+      renderBoardTab();
+      toast(enabled ? `[${P.currentZoneId}] 게임모드 ON` : `[${P.currentZoneId}] 게임모드 OFF`);
+    } catch (err) {
+      toast('게임모드 변경 실패: ' + err.message, 'err');
+      renderBoardTab();
     }
   }
 
@@ -4514,13 +4540,17 @@
 
   function renderSettingsZones() {
     const body = document.getElementById('ptl-settings-body');
+    const showGameCol = !!(P.gameCfg && P.gameCfg.enabled === true);
     const rowsHtml = ZONE_IDS.map((zId) => {
-      const z = P.zonesMap[zId] || { zone_id: zId, zone_name: zId, auto_print_label: false, labelless_mode: false };
+      const z = P.zonesMap[zId] || { zone_id: zId, zone_name: zId, auto_print_label: false, labelless_mode: false, game_mode_enabled: false };
       return `<tr>
         <td><strong>${esc(z.zone_name)}</strong> (${esc(z.zone_id)})</td>
         <td style="text-align:center;">
           <input type="checkbox" ${z.auto_print_label ? 'checked' : ''} onchange="window._ptl.saveZoneFlag('${zId}','auto_print_label',this.checked)">
         </td>
+        ${showGameCol ? `<td style="text-align:center;">
+          <input type="checkbox" ${z.game_mode_enabled ? 'checked' : ''} onchange="window._ptl.saveZoneFlag('${zId}','game_mode_enabled',this.checked)">
+        </td>` : ''}
         <td style="text-align:center;color:var(--text-muted);">
           <span class="badge badge-worker">${z.labelless_mode ? '활성' : '2단계 예정'}</span>
         </td>
@@ -4539,6 +4569,7 @@
               <tr>
                 <th>PTL 동</th>
                 <th style="text-align:center;">조회 직후 라벨 자동 출력</th>
+                ${showGameCol ? '<th style="text-align:center;">동별 게임모드</th>' : ''}
                 <th style="text-align:center;">무라벨 도킹 모드</th>
               </tr>
             </thead>
@@ -4555,7 +4586,7 @@
     body.innerHTML = `
       <div>
         <div class="ptl-alloc-summary">
-          <strong>게임 모드 안내 (ADMIN 전용 · 기본 비활성):</strong> 관리자가 활성화하여 저장하기 전까지 작업자 PDA에는 게임 UI가 전혀 표시되지 않습니다.<br>
+          <strong>게임 모드 마스터 설정 (ADMIN 전용 · 기본 비활성):</strong> 여기서 활성화하면 각 PTL 동(1~8동) 현황 화면에 <strong>[게임모드] 체크박스</strong>가 나타나 동별로 자유롭게 켜고 끌 수 있습니다.<br>
           콤보 카운터와 테두리 이글이글 효과는 브라우저(CSS/메모리)에서만 동작하므로 <strong>Supabase DB 용량·트래픽을 추가로 사용하지 않습니다.</strong>
         </div>
 
@@ -4564,8 +4595,8 @@
           <label class="ptl-alloc-opt">
             <input type="checkbox" id="ptl-gm-en" ${g.enabled === true ? 'checked' : ''}>
             <div>
-              <strong>게임 모드 활성화 (콤보 · 마감 점수 · 별점 ★★★)</strong>
-              <span>스캔 시 콤보 카운트와 배치 완료 시 점수·별점 리포트를 표시합니다.</span>
+              <strong>게임 모드 기능 공개 (마스터 활성화)</strong>
+              <span>활성화 후 각 동 화면에서 [게임모드] 체크박스를 켠 동의 PDA에만 콤보·마감 점수·별점이 표시됩니다.</span>
             </div>
           </label>
           <label class="ptl-alloc-opt">
@@ -4645,6 +4676,7 @@
       });
       P.gameCfg = Object.assign({}, DEFAULT_GAME_CFG, nextCfg);
       renderSettingsGame();
+      if (P.currentTab === 'BOARD') renderBoardTab();
       toast('게임 모드 설정이 저장되었습니다.');
     } catch (err) {
       toast('저장 실패: ' + err.message, 'err');
@@ -5032,6 +5064,7 @@
     reloadBoard: () => loadZoneBoardData(true),
     requestLoadQuery,
     togglePcScan,
+    toggleZoneGameMode,
     setPcDirection: (dir) => { P.pcDirection = dir === 'DESC' ? 'DESC' : 'ASC'; },
     submitPcScan,
     undoMyLastScan: () => undoScan(null),
