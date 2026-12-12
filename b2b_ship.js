@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.0.0)
+// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.1.0 - 권역 구분 추가 · qty 제거)
 // - TodayMbol 기준 당일 출고 매장별 Pack Confirm 토트 검수 현황
 // - 현황 갱신(원격 SQL 브릿지 B2B_SHIP_SYNC) / 인시던스 분리 / 검수 이력
 // - 송장 필수 매장 설정(기본 KR0060) / 고객 증빙용 4시트 엑셀(.xlsx) 다운로드
@@ -29,6 +29,7 @@
     // Data caches
     syncMeta: null,
     waybillStores: ['KR0060'],
+    regionMap: {},
     storeSummaries: [],
     totes: [],
     incidents: [],
@@ -37,9 +38,11 @@
     // Filters
     storeQuery: '',
     storeStatusFilter: 'ALL',
+    storeRegionFilter: 'ALL',
     storeOnlyWaybill: false,
 
     toteStoreFilter: 'ALL',
+    toteRegionFilter: 'ALL',
     toteStatusFilter: 'ALL',
     toteTypeFilter: 'ALL',
     toteQuery: '',
@@ -211,6 +214,11 @@
       .bs-chip-wb { background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; margin-left: 5px; font-size: 10px; padding: 1px 5px; }
       .bs-chip-hang { background: #F3E8FF; color: #6B21A8; }
       .bs-chip-tote { background: #E0F2FE; color: #0369A1; }
+      .bs-chip-reg-metro { background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }
+      .bs-chip-reg-local { background: #F0FDF4; color: #15803D; border: 1px solid #BBF7D0; }
+      .bs-chip-reg-jeju { background: #FFF7ED; color: #C2410C; border: 1px solid #FED7AA; }
+      .bs-chip-reg-none { background: #F1F5F9; color: #64748B; }
+      .bs-wb-tag { background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; margin-left: 5px; font-size: 10px; padding: 1px 5px; border-radius: 3px; font-weight: 700; }
 
       .bs-pager { display: flex; align-items: center; gap: 6px; }
     `;
@@ -274,12 +282,22 @@
     }
   }
 
-  // ================= 송장 필수 매장 설정 로드 =================
+  // ================= 송장 필수 매장 · 권역 설정 로드 =================
   async function loadWaybillStores() {
     try {
-      const rows = await window.sceFetch("oso_ui_configs?config_key=in.(B2B_SHIP_WAYBILL_STORES,OSO_BREAK_TIMES)");
+      const [cfgRows, regRows] = await Promise.all([
+        window.sceFetch("oso_ui_configs?config_key=in.(B2B_SHIP_WAYBILL_STORES,OSO_BREAK_TIMES)").catch(() => []),
+        window.sceFetch("oso_store_regions?select=store_code,region&order=store_code.asc").catch(() => [])
+      ]);
+
+      S.regionMap = {};
+      (regRows || []).forEach((r) => {
+        const sc = String(r.store_code || '').trim().toUpperCase();
+        if (sc) S.regionMap[sc] = String(r.region || '').trim() || '미등록';
+      });
+
       let foundWb = false;
-      (rows || []).forEach((r) => {
+      (cfgRows || []).forEach((r) => {
         if (r.config_key === 'B2B_SHIP_WAYBILL_STORES' && Array.isArray(r.config_value)) {
           S.waybillStores = r.config_value.map((x) => String(x || '').trim().toUpperCase()).filter(Boolean);
           foundWb = true;
@@ -295,6 +313,18 @@
 
   function isWaybillStore(storeCode) {
     return S.waybillStores.includes(String(storeCode || '').trim().toUpperCase());
+  }
+
+  function getRegion(storeCode) {
+    const k = String(storeCode || '').trim().toUpperCase();
+    return S.regionMap[k] || '미등록';
+  }
+
+  function regionChipHtml(reg) {
+    if (reg === '수도권') return '<span class="bs-chip bs-chip-reg-metro">수도권</span>';
+    if (reg === '지방') return '<span class="bs-chip bs-chip-reg-local">지방</span>';
+    if (reg === '제주도') return '<span class="bs-chip bs-chip-reg-jeju">제주도</span>';
+    return `<span class="bs-chip bs-chip-reg-none">${esc(reg || '미등록')}</span>`;
   }
 
   // ================= 셸 렌더링 =================
@@ -483,10 +513,12 @@
     let toteTypeTot = 0, toteTypeChk = 0;
     let hangTypeTot = 0, hangTypeChk = 0;
     let mismatchCnt = 0;
+    const regStat = { '수도권': [0, 0], '지방': [0, 0], '제주도': [0, 0] };
 
     S.storeSummaries.forEach((st) => {
       const t = Number(st.total_totes) || 0;
       const c = Number(st.checked_totes) || 0;
+      const isDone = (t > 0 && c >= t);
       totalTotes += t;
       checkedTotes += c;
       toteTypeTot += Number(st.tote_total) || 0;
@@ -494,11 +526,18 @@
       hangTypeTot += Number(st.hang_total) || 0;
       hangTypeChk += Number(st.hang_checked) || 0;
       mismatchCnt += Number(st.mismatch_count) || 0;
-      if (t > 0 && c >= t) doneStores++;
+      if (isDone) doneStores++;
+
+      const reg = getRegion(st.store_code);
+      if (regStat[reg]) {
+        regStat[reg][1] += 1;
+        if (isDone) regStat[reg][0] += 1;
+      }
     });
 
     const pct = totalTotes > 0 ? Math.min(100, Math.round((checkedTotes / totalTotes) * 100)) : 0;
     const incCnt = S.incidents.length;
+    const regSummaryTxt = `수도권 ${regStat['수도권'][0]}/${regStat['수도권'][1]} · 지방 ${regStat['지방'][0]}/${regStat['지방'][1]} · 제주도 ${regStat['제주도'][0]}/${regStat['제주도'][1]}`;
 
     const kpiEl = document.getElementById('bs-kpis');
     if (!kpiEl) return;
@@ -506,7 +545,7 @@
       <div class="bs-kpi">
         <div class="k">출고 매장 (완료 / 전체)</div>
         <div class="v">${doneStores} / ${totalStores}</div>
-        <div class="s">당일 스케줄 기준</div>
+        <div class="s">${esc(regSummaryTxt)}</div>
       </div>
       <div class="bs-kpi" style="border-top-color:#10B981;">
         <div class="k">검수 진행률</div>
@@ -553,10 +592,10 @@
   function getStoreStatusCode(st) {
     const t = Number(st.total_totes) || 0;
     const c = Number(st.checked_totes) || 0;
-    if (t === 0) return 'EMPTY';
+    if (t === 0) return 'WAIT';
     if (c === 0) return 'WAIT';
     if (c >= t) return 'DONE';
-    return 'RUN';
+    return 'IN_PROG';
   }
 
   function renderStoresTab() {
@@ -566,15 +605,19 @@
     const q = S.storeQuery.trim().toLowerCase();
     const filtered = S.storeSummaries.filter((st) => {
       const code = getStoreStatusCode(st);
+      const reg = getRegion(st.store_code);
       if (S.storeStatusFilter !== 'ALL' && code !== S.storeStatusFilter) return false;
-      if (q && !`${st.store_code} ${st.mbolkeys} ${st.last_worker_name}`.toLowerCase().includes(q)) return false;
+      if (S.storeRegionFilter !== 'ALL' && reg !== S.storeRegionFilter) return false;
+      if (q && !`${st.store_code} ${reg} ${st.mbolkeys} ${st.last_worker_name}`.toLowerCase().includes(q)) return false;
       return true;
     }).map((st) => {
       const total = Number(st.total_totes) || 0;
       const checked = Number(st.checked_totes) || 0;
       const pct = total > 0 ? Math.min(100, Math.round((checked / total) * 100)) : 0;
       const statusCode = getStoreStatusCode(st);
+      const reg = getRegion(st.store_code);
       return Object.assign({}, st, {
+        _region: reg,
         _wb: isWaybillStore(st.store_code) ? 'Y' : '',
         _toteRatio: `${st.tote_checked || 0} / ${st.tote_total || 0}`,
         _hangRatio: `${st.hang_checked || 0} / ${st.hang_total || 0}`,
@@ -587,13 +630,20 @@
 
     body.innerHTML = `
       <div class="bs-filter-bar">
+        <select onchange="window._b2bShip.setStoreRegionFilter(this.value)">
+          <option value="ALL" ${S.storeRegionFilter === 'ALL' ? 'selected' : ''}>전체 권역</option>
+          <option value="수도권" ${S.storeRegionFilter === '수도권' ? 'selected' : ''}>수도권</option>
+          <option value="지방" ${S.storeRegionFilter === '지방' ? 'selected' : ''}>지방</option>
+          <option value="제주도" ${S.storeRegionFilter === '제주도' ? 'selected' : ''}>제주도</option>
+          <option value="미등록" ${S.storeRegionFilter === '미등록' ? 'selected' : ''}>미등록</option>
+        </select>
         <select onchange="window._b2bShip.setStoreStatusFilter(this.value)">
           <option value="ALL" ${S.storeStatusFilter === 'ALL' ? 'selected' : ''}>전체 상태</option>
           <option value="WAIT" ${S.storeStatusFilter === 'WAIT' ? 'selected' : ''}>대기</option>
           <option value="IN_PROG" ${S.storeStatusFilter === 'IN_PROG' ? 'selected' : ''}>진행 중</option>
           <option value="DONE" ${S.storeStatusFilter === 'DONE' ? 'selected' : ''}>완료</option>
         </select>
-        <input type="text" value="${esc(S.storeQuery)}" placeholder="매장코드 / MBOL / 검수자 검색" style="width:220px;" oninput="window._b2bShip.setStoreQuery(this.value)">
+        <input type="text" value="${esc(S.storeQuery)}" placeholder="매장코드 / 권역 / MBOL / 검수자 검색" style="width:240px;" oninput="window._b2bShip.setStoreQuery(this.value)">
         <span style="font-size:11.5px;color:var(--text-muted);">※ 헤더 클릭: 필터·정렬 / 경계 드래그: 너비 조정</span>
       </div>
       <div id="bs-mt-stores"></div>
@@ -609,17 +659,17 @@
         columns: [
           {
             key: 'store_code', label: '매장코드', width: 132,
-            renderHtml: (st) => `<button class="bs-store-link" onclick="window._b2bShip.jumpToStoreTotes('${esc(st.store_code)}')">${esc(st.store_code)}</button>${st._wb ? '<span class="bs-wb-tag">송장필수</span>' : ''}`
+            renderHtml: (st) => `<button class="bs-store-link" style="background:none;border:none;padding:0;cursor:pointer;" onclick="window._b2bShip.jumpToStoreTotes('${esc(st.store_code)}')">${esc(st.store_code)}</button>${st._wb ? '<span class="bs-wb-tag">송장필수</span>' : ''}`
           },
+          { key: '_region', label: '권역', width: 78, renderHtml: (st) => regionChipHtml(st._region) },
           { key: 'mbolkeys', label: 'MBOL', width: 140, renderHtml: (st) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(st.mbolkeys || '-')}</span>` },
           { key: '_toteRatio', label: 'TOTE', width: 84, sortType: 'num', getValue: (st) => st.tote_checked || 0, renderHtml: (st) => esc(st._toteRatio) },
           { key: '_hangRatio', label: 'Hang', width: 84, sortType: 'num', getValue: (st) => st.hang_checked || 0, renderHtml: (st) => esc(st._hangRatio) },
           { key: '_sumRatio', label: '합계', width: 90, sortType: 'num', getValue: (st) => st.checked_totes || 0, renderHtml: (st) => `<strong>${esc(st._sumRatio)}</strong>` },
           {
             key: '_pct', label: '진행률', width: 120, sortType: 'num',
-            renderHtml: (st) => `<div style="display:flex;align-items:center;gap:6px;"><div class="bs-pbar"><div class="bs-pfill" style="width:${st._pct}%"></div></div><strong style="font-size:11.5px;">${st._pct}%</strong></div>`
+            renderHtml: (st) => `<div style="display:flex;align-items:center;gap:6px;"><div class="bs-pbar"><div class="bs-pfill ${st._statusCode === 'DONE' ? 'done' : ''}" style="width:${st._pct}%"></div></div><strong style="font-size:11.5px;">${st._pct}%</strong></div>`
           },
-          { key: 'total_qty', label: '수량', width: 84, sortType: 'num', renderHtml: (st) => Number(st.total_qty || 0).toLocaleString() },
           { key: 'incident_count', label: '인시던스', width: 78, sortType: 'num', renderHtml: (st) => st.incident_count > 0 ? `<span class="bs-chip bs-chip-inc">${st.incident_count}</span>` : '-' },
           { key: 'mismatch_count', label: '불일치', width: 76, sortType: 'num', renderHtml: (st) => st.mismatch_count > 0 ? `<span class="bs-chip bs-chip-err">${st.mismatch_count}</span>` : '-' },
           { key: 'last_worker_name', label: '최종 검수자', width: 105, getValue: (st) => st.last_worker_name || '-' },
@@ -641,13 +691,16 @@
 
     const q = S.toteQuery.trim().toLowerCase();
     const filtered = S.totes.filter((t) => {
+      const reg = getRegion(t.store_code);
+      if (S.toteRegionFilter !== 'ALL' && reg !== S.toteRegionFilter) return false;
       if (S.toteStoreFilter !== 'ALL' && t.store_code !== S.toteStoreFilter) return false;
       if (S.toteStatusFilter === 'UNCHECKED' && t.is_checked) return false;
       if (S.toteStatusFilter === 'CHECKED' && !t.is_checked) return false;
       if (S.toteTypeFilter !== 'ALL' && String(t.ctn_type || '').toUpperCase() !== S.toteTypeFilter) return false;
-      if (q && !`${t.store_code} ${t.mbolkey} ${t.dropid} ${t.waybill_no} ${t.checked_by}`.toLowerCase().includes(q)) return false;
+      if (q && !`${t.store_code} ${reg} ${t.mbolkey} ${t.dropid} ${t.waybill_no} ${t.checked_by}`.toLowerCase().includes(q)) return false;
       return true;
     }).map((t) => Object.assign({}, t, {
+      _region: getRegion(t.store_code),
       _stTxt: t.is_checked ? '완료' : '미스캔',
       _typeTxt: String(t.ctn_type || '').toUpperCase() === 'HANG' ? 'Hang' : 'TOTE'
     }));
@@ -660,6 +713,13 @@
 
     body.innerHTML = `
       <div class="bs-filter-bar">
+        <select onchange="window._b2bShip.setToteRegionFilter(this.value)">
+          <option value="ALL" ${S.toteRegionFilter === 'ALL' ? 'selected' : ''}>전체 권역</option>
+          <option value="수도권" ${S.toteRegionFilter === '수도권' ? 'selected' : ''}>수도권</option>
+          <option value="지방" ${S.toteRegionFilter === '지방' ? 'selected' : ''}>지방</option>
+          <option value="제주도" ${S.toteRegionFilter === '제주도' ? 'selected' : ''}>제주도</option>
+          <option value="미등록" ${S.toteRegionFilter === '미등록' ? 'selected' : ''}>미등록</option>
+        </select>
         <select onchange="window._b2bShip.setToteStoreFilter(this.value)">
           <option value="ALL">전체 매장</option>
           ${storeOptions}
@@ -682,6 +742,7 @@
     if (window.MWMS_TABLE) {
       const cols = [
         { key: 'store_code', label: '매장', width: 92, renderHtml: (t) => `<strong>${esc(t.store_code)}</strong>` },
+        { key: '_region', label: '권역', width: 78, renderHtml: (t) => regionChipHtml(t._region) },
         { key: 'mbolkey', label: 'MBOL', width: 120, renderHtml: (t) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(t.mbolkey || '-')}</span>` },
         { key: 'dropid', label: 'DropID (토트)', width: 165, renderHtml: (t) => `<span style="font-family:Consolas,monospace;font-weight:700;">${esc(t.dropid)}</span>` },
         {
@@ -689,7 +750,6 @@
           renderHtml: (t) => t._typeTxt === 'Hang' ? '<span class="bs-chip bs-chip-hang">Hang</span>' : '<span class="bs-chip bs-chip-tote">TOTE</span>'
         },
         { key: 'ordergroup', label: 'OrderGroup', width: 110, renderHtml: (t) => `<span style="font-size:11.5px;">${esc(t.ordergroup || '-')}</span>` },
-        { key: 'qty', label: '수량', width: 70, sortType: 'num', renderHtml: (t) => Number(t.qty || 0).toLocaleString() },
         {
           key: '_stTxt', label: '상태', width: 78,
           renderHtml: (t) => t.is_checked ? '<span class="bs-chip bs-chip-ok">완료</span>' : '<span class="bs-chip bs-chip-wait">미스캔</span>'
@@ -723,6 +783,7 @@
     if (!body) return;
 
     const list = (S.incidents || []).map((inc) => Object.assign({}, inc, {
+      _region: getRegion(inc.store_code),
       _reasonTxt: inc.reason === 'EMPTY_DROPID' ? 'DropID 공백' : 'DropID ≠ CaseID'
     }));
 
@@ -738,13 +799,13 @@
         rows: list,
         columns: [
           { key: 'store_code', label: '매장', width: 92, renderHtml: (i) => `<strong>${esc(i.store_code || '-')}</strong>` },
+          { key: '_region', label: '권역', width: 78, renderHtml: (i) => regionChipHtml(i._region) },
           { key: 'mbolkey', label: 'MBOL', width: 120, renderHtml: (i) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(i.mbolkey || '-')}</span>` },
           { key: 'dropid', label: 'DropID', width: 165, renderHtml: (i) => `<span style="font-family:Consolas,monospace;font-weight:700;color:#DC2626;">${esc(i.dropid || '(공백)')}</span>` },
           { key: 'caseid', label: 'CaseID', width: 165, renderHtml: (i) => `<span style="font-family:Consolas,monospace;font-weight:700;">${esc(i.caseid || '(공백)')}</span>` },
           { key: 'ctn_type', label: '유형', width: 76, getValue: (i) => i.ctn_type || '-' },
           { key: 'ordergroup', label: 'OrderGroup', width: 108, getValue: (i) => i.ordergroup || '-' },
           { key: 'status_code', label: 'Status', width: 72, getValue: (i) => i.status_code || '-' },
-          { key: 'qty', label: '수량', width: 74, sortType: 'num', renderHtml: (i) => Number(i.qty || 0).toLocaleString() },
           { key: '_reasonTxt', label: '사유', width: 130, renderHtml: (i) => `<span class="bs-chip bs-chip-inc">${esc(i._reasonTxt)}</span>` }
         ]
       });
@@ -1237,9 +1298,9 @@
 
     // Sheet 1: 매장별 현황
     const aoaStores = [[
-      '출고일자', '매장코드', '송장필수', 'MBOL', 'TOTE 완료', 'TOTE 전체',
+      '출고일자', '매장코드', '권역', '송장필수', 'MBOL', 'TOTE 완료', 'TOTE 전체',
       'Hang 완료', 'Hang 전체', '합계 완료', '합계 전체', '진행률(%)',
-      '총 수량', '인시던스', '불일치', '최종 검수자', '최종 검수시각'
+      '인시던스', '불일치', '최종 검수자', '최종 검수시각'
     ]];
     S.storeSummaries.forEach((st) => {
       const t = Number(st.total_totes) || 0;
@@ -1248,6 +1309,7 @@
       aoaStores.push([
         S.shipDate,
         String(st.store_code || ''),
+        getRegion(st.store_code),
         isWaybillStore(st.store_code) ? 'Y' : '',
         String(st.mbolkeys || ''),
         Number(st.tote_checked) || 0,
@@ -1257,7 +1319,6 @@
         c,
         t,
         pct,
-        Number(st.total_qty) || 0,
         Number(st.incident_count) || 0,
         Number(st.mismatch_count) || 0,
         String(st.last_worker_name || ''),
@@ -1265,29 +1326,29 @@
       ]);
     });
     const ws1 = XLSX.utils.aoa_to_sheet(aoaStores);
-    applyTextCols(ws1, new Set([0, 1, 3]));
+    applyTextCols(ws1, new Set([0, 1, 4]));
     ws1['!cols'] = [
-      { wch: 12 }, { wch: 10 }, { wch: 9 }, { wch: 16 }, { wch: 10 }, { wch: 10 },
+      { wch: 12 }, { wch: 10 }, { wch: 9 }, { wch: 9 }, { wch: 16 }, { wch: 10 }, { wch: 10 },
       { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 },
-      { wch: 10 }, { wch: 9 }, { wch: 9 }, { wch: 12 }, { wch: 20 }
+      { wch: 9 }, { wch: 9 }, { wch: 12 }, { wch: 20 }
     ];
     XLSX.utils.book_append_sheet(wb, ws1, '매장별 현황');
 
     // Sheet 2: 토트 및 송장 내역
     const aoaTotes = [[
-      '출고일자', '매장코드', 'MBOL', 'DropID', 'CaseID', '유형',
-      'OrderGroup', '수량', '검수상태', '송장번호', '검수자', '검수일시'
+      '출고일자', '매장코드', '권역', 'MBOL', 'DropID', 'CaseID', '유형',
+      'OrderGroup', '검수상태', '송장번호', '검수자', '검수일시'
     ]];
     S.totes.forEach((t) => {
       aoaTotes.push([
         S.shipDate,
         String(t.store_code || ''),
+        getRegion(t.store_code),
         String(t.mbolkey || ''),
         String(t.dropid || ''),
         String(t.caseid || ''),
         String(t.ctn_type || ''),
         String(t.ordergroup || ''),
-        Number(t.qty) || 0,
         t.is_checked ? '완료' : '미스캔',
         String(t.waybill_no || ''),
         String(t.checked_by || ''),
@@ -1295,10 +1356,10 @@
       ]);
     });
     const ws2 = XLSX.utils.aoa_to_sheet(aoaTotes);
-    applyTextCols(ws2, new Set([0, 1, 2, 3, 4, 9]));
+    applyTextCols(ws2, new Set([0, 1, 3, 4, 5, 9]));
     ws2['!cols'] = [
-      { wch: 12 }, { wch: 10 }, { wch: 14 }, { wch: 22 }, { wch: 22 }, { wch: 8 },
-      { wch: 14 }, { wch: 8 }, { wch: 9 }, { wch: 22 }, { wch: 12 }, { wch: 20 }
+      { wch: 12 }, { wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 22 }, { wch: 22 }, { wch: 8 },
+      { wch: 14 }, { wch: 9 }, { wch: 22 }, { wch: 12 }, { wch: 20 }
     ];
     XLSX.utils.book_append_sheet(wb, ws2, '토트 및 송장 내역');
 
@@ -1332,27 +1393,27 @@
 
     // Sheet 4: 인시던스
     const aoaInc = [[
-      '출고일자', '매장코드', 'MBOL', 'DropID', 'CaseID', '유형', 'OrderGroup', 'Status', '수량', '사유'
+      '출고일자', '매장코드', '권역', 'MBOL', 'DropID', 'CaseID', '유형', 'OrderGroup', 'Status', '사유'
     ]];
     S.incidents.forEach((i) => {
       aoaInc.push([
         S.shipDate,
         String(i.store_code || ''),
+        getRegion(i.store_code),
         String(i.mbolkey || ''),
         String(i.dropid || ''),
         String(i.caseid || ''),
         String(i.ctn_type || ''),
         String(i.ordergroup || ''),
         String(i.status_code || ''),
-        Number(i.qty) || 0,
         i.reason === 'EMPTY_DROPID' ? 'DropID 공백' : 'DropID ≠ CaseID'
       ]);
     });
     const ws4 = XLSX.utils.aoa_to_sheet(aoaInc);
-    applyTextCols(ws4, new Set([0, 1, 2, 3, 4]));
+    applyTextCols(ws4, new Set([0, 1, 3, 4, 5]));
     ws4['!cols'] = [
-      { wch: 12 }, { wch: 10 }, { wch: 14 }, { wch: 22 }, { wch: 22 },
-      { wch: 8 }, { wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 18 }
+      { wch: 12 }, { wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 22 }, { wch: 22 },
+      { wch: 8 }, { wch: 12 }, { wch: 8 }, { wch: 18 }
     ];
     XLSX.utils.book_append_sheet(wb, ws4, '인시던스');
 
@@ -1494,13 +1555,18 @@
       renderTabs();
       renderCurrentTabBody();
     },
+    setStoreRegionFilter: (val) => { S.storeRegionFilter = val; renderStoresTab(); },
+    setStoreStatusFilter: (val) => { S.storeStatusFilter = val; renderStoresTab(); },
+    setStoreQuery: (val) => { S.storeQuery = val; renderStoresTab(); },
     setStoreFilter: (field, val) => {
       if (field === 'q') S.storeQuery = val;
       else if (field === 'status') S.storeStatusFilter = val;
+      else if (field === 'region') S.storeRegionFilter = val;
       else if (field === 'wb') S.storeOnlyWaybill = !!val;
       renderStoresTab();
     },
-    openStoreTotes: (storeCode) => {
+    jumpToStoreTotes: (storeCode) => {
+      S.toteRegionFilter = 'ALL';
       S.toteStoreFilter = storeCode;
       S.toteStatusFilter = 'ALL';
       S.toteTypeFilter = 'ALL';
@@ -1510,14 +1576,23 @@
       renderTabs();
       renderTotesTab();
     },
+    openStoreTotes: (storeCode) => { window._b2bShip.jumpToStoreTotes(storeCode); },
+    setToteRegionFilter: (val) => { S.toteRegionFilter = val; S.totePage = 1; renderTotesTab(); },
+    setToteStoreFilter: (val) => { S.toteStoreFilter = val; S.totePage = 1; renderTotesTab(); },
+    setToteStatusFilter: (val) => { S.toteStatusFilter = val; S.totePage = 1; renderTotesTab(); },
+    setToteTypeFilter: (val) => { S.toteTypeFilter = val; S.totePage = 1; renderTotesTab(); },
+    setToteQuery: (val) => { S.toteQuery = val; S.totePage = 1; renderTotesTab(); },
     setToteFilter: (field, val) => {
-      if (field === 'store') S.toteStoreFilter = val;
+      if (field === 'region') S.toteRegionFilter = val;
+      else if (field === 'store') S.toteStoreFilter = val;
       else if (field === 'status') S.toteStatusFilter = val;
       else if (field === 'type') S.toteTypeFilter = val;
       else if (field === 'q') S.toteQuery = val;
       S.totePage = 1;
       renderTotesTab();
     },
+    setLogResultFilter: (val) => { S.logResultFilter = val; S.logPage = 1; renderLogsTab(); },
+    setLogQuery: (val) => { S.logQuery = val; S.logPage = 1; renderLogsTab(); },
     resetToteFilters: () => {
       S.toteStoreFilter = 'ALL';
       S.toteStatusFilter = 'ALL';

@@ -475,6 +475,14 @@
       background: #FEF3C7; color: #B45309; border: 1px solid #F59E0B;
       font-size: 10.5px; font-weight: 900; margin-left: 5px; vertical-align: middle;
     }
+    .b2b-reg-tag {
+      display: inline-block; padding: 1px 6px; border-radius: 4px;
+      font-size: 10.5px; font-weight: 900; margin-left: 5px; vertical-align: middle;
+    }
+    .b2b-reg-metro { background: #EFF6FF; color: #1D4ED8; border: 1px solid #93C5FD; }
+    .b2b-reg-local { background: #F0FDF4; color: #15803D; border: 1px solid #86EFAC; }
+    .b2b-reg-jeju { background: #FFF7ED; color: #C2410C; border: 1px solid #FDBA74; }
+    .b2b-reg-none { background: #F1F5F9; color: #64748B; border: 1px solid #CBD5E1; }
     .b2b-prog-pill {
       padding: 4px 9px; border-radius: 6px; font-size: 13px; font-weight: 900;
       font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -641,21 +649,42 @@
     .ptl-score-kpi .v { font-size: 13.5px; color: #FFFFFF; font-weight: 900; margin-top: 2px; }
 
     /* ========================================================= */
-    /* PC 와이드 화면(>=1120px) PTL 3단 레이아웃 (좌측카트 | 중앙PDA | 우측카트) */
+    /* PC 와이드 화면(>=1120px) PTL 3단 레이아웃 (ptl.js 현황과 동일 디자인) */
     /* ========================================================= */
     .ptl-pc-wing { display: none; }
+    .ptl-pc-legend-bar { display: none; }
     .ptl-pc-only-btn { display: none; }
 
     @media (min-width: 1120px) {
       body.ptl-pc-wide-active .pda-panel {
-        max-width: 1520px;
+        max-width: 1580px;
       }
       body.ptl-pc-wide-active .ptl-pc-only-btn {
         display: inline-block;
       }
+      body.ptl-pc-wide-active:not(.ptl-pc-wings-hidden) .ptl-pc-legend-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        background: #FFFFFF;
+        border: 1.5px solid #D9E1E8;
+        border-radius: 8px;
+        padding: 7px 14px;
+        margin-bottom: 8px;
+        font-size: 11.5px;
+        color: #475569;
+        box-shadow: 0 1px 4px rgba(0, 36, 61, 0.05);
+      }
+      .ptl-pc-lg-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .ptl-pc-lg { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+      .ptl-pc-lg-box { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.22); display: inline-block; }
+
       body.ptl-pc-wide-active:not(.ptl-pc-wings-hidden) .ptl-pc-3col {
         display: grid;
-        grid-template-columns: minmax(320px, 1fr) 440px minmax(320px, 1fr);
+        grid-template-columns: auto 420px auto;
+        justify-content: center;
         gap: 12px;
         align-items: start;
       }
@@ -666,90 +695,115 @@
       body.ptl-pc-wide-active:not(.ptl-pc-wings-hidden) .ptl-pc-wing {
         display: flex;
         flex-direction: column;
-        gap: 8px;
         background: #FFFFFF;
         border: 1.5px solid #D9E1E8;
-        border-radius: 12px;
-        padding: 8px;
+        border-radius: 10px;
+        padding: 8px 10px 10px;
         box-shadow: 0 2px 8px rgba(0, 36, 61, 0.06);
       }
-      .ptl-pw-hd {
-        display: grid;
-        grid-template-columns: repeat(6, 1fr);
-        gap: 3px;
-        text-align: center;
-        font-size: 11px;
-        font-weight: 900;
-        color: #00243D;
+
+      /* ptl.js와 동일한 L-카트 & 세로형 토트 디자인 */
+      .ptl-wing-hd { display: grid; align-items: end; padding-bottom: 5px; }
+      .ptl-wing-hd.left-hd { grid-template-columns: 44px auto 16px; }
+      .ptl-wing-hd.right-hd { grid-template-columns: 16px auto 44px; }
+      .ptl-tier-row { display: grid; grid-template-columns: repeat(6, 54px); gap: 3px; padding: 0 3px; }
+      .ptl-tier-hd {
+        text-align: center; font-size: 11.5px; font-weight: 800; color: #00243D;
+        background: #EEF2F6; border: 1px solid #CBD5E1; border-radius: 4px; padding: 4px 2px;
       }
-      .ptl-pw-hd span {
-        background: #EEF2F6;
-        border: 1px solid #D9E1E8;
-        border-radius: 4px;
-        padding: 3px 0;
+      .ptl-side-hd {
+        text-align: center; font-size: 11.5px; font-weight: 900;
+        border-radius: 4px; padding: 4px 2px; border: 1px solid transparent;
       }
-      .ptl-pw-cart {
-        border-radius: 6px;
-        overflow: hidden;
-        border: 2px solid var(--pw-frame, #0284C7);
-        background: #E2E8F0;
+
+      .ptl-lcart { display: flex; flex-direction: column; margin-bottom: 10px; }
+      .ptl-lcart:last-child { margin-bottom: 0; }
+      .ptl-lcart-upper { display: grid; align-items: stretch; }
+      .ptl-lcart.left-cart .ptl-lcart-upper { grid-template-columns: 44px auto 16px; }
+      .ptl-lcart.right-cart .ptl-lcart-upper { grid-template-columns: 16px auto 44px; }
+
+      .ptl-lcart-side-lbl {
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        font-size: 11px; font-weight: 900; text-align: center; line-height: 1.25;
+        padding: 4px 2px; background: #FFFFFF;
+        border: 1.5px solid #94A3B8; color: #00243D;
       }
-      .ptl-pw-cart.unused { opacity: 0.32; }
-      .ptl-pw-cart-bar {
-        background: var(--pw-frame, #0284C7);
-        color: var(--pw-bar-txt, #FFFFFF);
-        font-size: 11px;
-        font-weight: 900;
-        text-align: center;
-        padding: 3px 6px;
+      .ptl-lcart.left-cart .ptl-lcart-side-lbl { border-right: none; border-radius: 5px 0 0 0; }
+      .ptl-lcart.right-cart .ptl-lcart-side-lbl { border-left: none; border-radius: 0 5px 0 0; }
+
+      .ptl-lcart-totes {
+        display: grid; grid-template-columns: repeat(6, 54px); gap: 3px; padding: 3px;
+        background: #E2E8F0; border-top: 1.5px solid #94A3B8;
       }
-      .ptl-pw-grid {
-        display: grid;
-        grid-template-columns: repeat(6, 1fr);
-        gap: 3px;
-        padding: 3px;
+      .ptl-lcart-vbar {
+        width: 16px; background: var(--cart-frame, #0284C7);
+        position: relative; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+        border-radius: 4px 4px 0 0;
       }
-      .ptl-pw-cell {
-        height: 52px;
-        border-radius: 4px;
-        border: 1.5px solid #94A3B8;
-        background: #FFFFFF;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 2px;
-        font-variant-numeric: tabular-nums;
-        transition: transform 0.14s, box-shadow 0.15s;
+      .ptl-lcart-hbar {
+        height: 18px; width: 100%; background: var(--cart-frame, #0284C7);
+        box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.14);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 10px; font-weight: 900; letter-spacing: 0.4px;
+        color: var(--cart-bar-text, #FFFFFF);
       }
-      .ptl-pw-cell.empty {
-        background: #F1F5F9;
-        border: 1px dashed #E2E8F0;
+      .ptl-lcart.left-cart .ptl-lcart-hbar { border-radius: 4px 0 5px 5px; }
+      .ptl-lcart.right-cart .ptl-lcart-hbar { border-radius: 0 4px 5px 5px; }
+      .ptl-lcart.unused-cart { opacity: 0.36; }
+      .ptl-lcart.unused-cart .ptl-lcart-totes { background: #F1F5F9; }
+
+      .ptl-cell {
+        position: relative; height: 66px; border-radius: 4px;
+        border: 1.5px solid #94A3B8; background: #FFFFFF;
+        padding: 4px 4px 4px;
+        display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+        user-select: none; box-sizing: border-box;
+        transition: transform 0.12s, box-shadow 0.15s, border-color 0.15s, background-color 0.15s;
       }
-      .ptl-pw-cell.in-prog {
-        background: #E0F2FE;
-        border-color: #0284C7;
+      .ptl-cell.empty { background: #F8FAFC; border: 1px dashed #CBD5E1; color: #CBD5E1; }
+      .ptl-cell.empty.unmapped { background: #F1F5F9; border: 1px dashed #E2E8F0; color: transparent; }
+      .ptl-cell.in-prog { background: #E0F2FE; border-color: #0284C7; }
+      .ptl-cell.done { background: #475569; border-color: #1E293B; }
+      .ptl-cell.shortage { background: #FFEDD5; border-color: #EA580C; }
+
+      .ptl-slot-num {
+        font-size: 17px; font-weight: 900; color: #0F172A; line-height: 1;
+        font-variant-numeric: tabular-nums; text-align: center;
       }
-      .ptl-pw-cell.done {
-        background: #475569;
-        border-color: #1E293B;
-        color: #F8FAFC;
+      .ptl-cell.done .ptl-slot-num { color: #F8FAFC; }
+      .ptl-slot-qty {
+        font-size: 10.5px; font-weight: 800; color: #475569;
+        font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap;
       }
-      .ptl-pw-cell.shortage {
-        background: #FFEDD5;
-        border-color: #EA580C;
+      .ptl-cell.in-prog .ptl-slot-qty { color: #0369A1; }
+      .ptl-cell.done .ptl-slot-qty { color: #E2E8F0; }
+      .ptl-cell-bar { width: 100%; height: 4px; background: #E2E8F0; border-radius: 99px; overflow: hidden; }
+      .ptl-cell.done .ptl-cell-bar { background: #334155; }
+      .ptl-cell-bar-fill { height: 100%; background: #0284C7; transition: width 0.18s; }
+      .ptl-cell.done .ptl-cell-bar-fill { background: #CBD5E1; }
+      .ptl-cell.shortage .ptl-cell-bar-fill { background: #EA580C; }
+      .ptl-cell-worker {
+        width: 100%; text-align: center; font-size: 9px; font-weight: 700; color: #64748B;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 11px; line-height: 1.1;
       }
-      .ptl-pw-cell.last-hit {
-        border: 3px solid #DC2626 !important;
-        box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 5px #EF4444, 0 0 14px rgba(239, 68, 68, 0.75) !important;
-        transform: scale(1.06);
-        z-index: 4;
+      .ptl-cell.done .ptl-cell-worker { color: #CBD5E1; }
+
+      @keyframes ptlPulseRing {
+        0% { transform: scale(1.08); }
+        100% { transform: scale(1); }
       }
-      .ptl-pw-num { font-size: 16px; font-weight: 900; line-height: 1; color: #0F172A; }
-      .ptl-pw-cell.done .ptl-pw-num { color: #F8FAFC; }
-      .ptl-pw-qty { font-size: 10px; font-weight: 800; line-height: 1; color: #475569; }
-      .ptl-pw-cell.in-prog .ptl-pw-qty { color: #0369A1; }
-      .ptl-pw-cell.done .ptl-pw-qty { color: #CBD5E1; }
+      .ptl-cell.last-scanned {
+        border-color: var(--last-color, #EF4444) !important;
+        box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 5px var(--last-color, #EF4444), 0 0 12px var(--last-color, #EF4444) !important;
+        z-index: 6;
+      }
+      .ptl-cell.last-scanned::after {
+        content: ''; position: absolute; top: -4px; right: -4px;
+        width: 10px; height: 10px; border-radius: 50%;
+        background: var(--last-color, #EF4444);
+        border: 2px solid #FFFFFF; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+      }
+      .ptl-cell.pulse-pop { animation: ptlPulseRing 0.32s ease-out; }
     }
 
     /* 공통 모달 */
@@ -1029,6 +1083,21 @@
 
     <!-- [3-B] Manual PTL 분류 스캔 화면 (화이트톤 + PC 3단 레이아웃 + 게임 모드) -->
     <div id="ptlSortView">
+      <div class="ptl-pc-legend-bar">
+        <div class="ptl-pc-lg-group">
+          <span class="ptl-pc-lg"><span class="ptl-pc-lg-box" style="background:#FFFFFF;border-color:#94A3B8;"></span>미투입</span>
+          <span class="ptl-pc-lg"><span class="ptl-pc-lg-box" style="background:#E0F2FE;border-color:#0284C7;"></span>진행 중</span>
+          <span class="ptl-pc-lg"><span class="ptl-pc-lg-box" style="background:#475569;border-color:#1E293B;"></span>분류 완료</span>
+          <span class="ptl-pc-lg"><span class="ptl-pc-lg-box" style="background:#FFEDD5;border-color:#EA580C;"></span>결품 마감</span>
+        </div>
+        <div class="ptl-pc-lg-group">
+          <span class="ptl-pc-lg" style="color:#0369A1;"><span class="ptl-pc-lg-box" style="background:#00A8E8;border-color:#0284C7;"></span>우측 L카트1</span>
+          <span class="ptl-pc-lg" style="color:#15803D;"><span class="ptl-pc-lg-box" style="background:#16A34A;border-color:#15803D;"></span>우측 L카트2</span>
+          <span class="ptl-pc-lg" style="color:#854D0E;"><span class="ptl-pc-lg-box" style="background:#FACC15;border-color:#CA8A04;"></span>좌측 L카트3</span>
+          <span class="ptl-pc-lg" style="color:#6D28D9;"><span class="ptl-pc-lg-box" style="background:#7C3AED;border-color:#6D28D9;"></span>좌측 L카트4</span>
+          <span style="color:#64748B;">※ 색상 테두리: 작업자 최근 스캔 위치</span>
+        </div>
+      </div>
       <div class="ptl-pc-3col">
         <!-- PC 전용 좌측 레이아웃 (L카트 3·4) -->
         <div id="ptlPcLeftWing" class="ptl-pc-wing"></div>
@@ -1130,6 +1199,13 @@
           <button id="kbB2bStoreBtn" onclick="toggleKeyboard('b2bStoreInput', this)" style="width:44px;margin-top:0;background-color:#475569;padding:0;font-size:18px;">⌨</button>
         </div>
 
+        <div class="ptl-tote-filter-row" style="margin-bottom:6px;">
+          <button id="b2bRf-ALL" class="ptl-tf-btn active" onclick="setB2bRegionFilter('ALL')">전체 권역</button>
+          <button id="b2bRf-수도권" class="ptl-tf-btn" onclick="setB2bRegionFilter('수도권')">수도권</button>
+          <button id="b2bRf-지방" class="ptl-tf-btn" onclick="setB2bRegionFilter('지방')">지방</button>
+          <button id="b2bRf-제주도" class="ptl-tf-btn" onclick="setB2bRegionFilter('제주도')">제주도</button>
+        </div>
+
         <div class="ptl-tote-filter-row" style="margin-bottom:8px;">
           <button id="b2bSf-REMAIN" class="ptl-tf-btn active" onclick="setB2bStoreFilter('REMAIN')">미완료</button>
           <button id="b2bSf-ALL" class="ptl-tf-btn" onclick="setB2bStoreFilter('ALL')">전체</button>
@@ -1152,8 +1228,9 @@
         </div>
 
         <div class="ptl-meta-row" style="margin-bottom:5px;">
-          <div style="display:flex;align-items:center;gap:4px;min-width:0;">
+          <div style="display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:wrap;">
             <span class="ptl-zone-pill" id="b2bStoreTitlePill" style="font-size:14px;padding:4px 10px;">KR0000</span>
+            <span id="b2bRegionBadge" class="b2b-reg-tag b2b-reg-none" style="margin-left:0;">-</span>
             <span id="b2bWaybillBadge" class="b2b-wb-tag" style="display:none;margin-left:0;">송장필수</span>
           </div>
           <span id="b2bMbolLabel" style="font-size:11px;font-weight:800;color:#475569;font-family:Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">MBOL: -</span>
@@ -1399,8 +1476,10 @@
       storerkey: 'HMOMNI',
       shipDate: '',
       waybillStores: ['KR0060'],
+      regionMap: {},
       storesCache: [],
       storeFilter: 'REMAIN',
+      regionFilter: 'ALL',
       storeCode: '',
       mbolkeys: '',
       requireWaybill: false,
@@ -3661,18 +3740,43 @@
       updatePtlComboUI(0);
     }
 
-    function beepComboMilestone() {
+    function beepComboMilestone(comboVal) {
       try {
         var c = new (window.AudioContext || window.webkitAudioContext)();
-        [880, 1174.66, 1567.98].forEach(function(freq, idx) {
-          var o = c.createOscillator(), g = c.createGain();
-          o.connect(g); g.connect(c.destination);
-          o.type = 'triangle';
-          o.frequency.value = freq;
-          g.gain.value = 0.28;
-          var t = c.currentTime + idx * 0.065;
-          o.start(t);
-          o.stop(t + 0.08);
+        var cb = Number(comboVal) || 10;
+        // 3단계 레벨업 팡파레: 10콤보(2음) -> 20콤보(3음) -> 30콤보+(4음 빠밤-빠밤!)
+        var seq = cb >= 30
+          ? [
+              { f: 587.33, d: 0.065, g: 0.22, type: 'square' },
+              { f: 880.00, d: 0.065, g: 0.22, type: 'square' },
+              { f: 1174.66, d: 0.075, g: 0.24, type: 'triangle' },
+              { f: 1760.00, d: 0.16, g: 0.28, type: 'triangle' }
+            ]
+          : (cb >= 20
+              ? [
+                  { f: 659.25, d: 0.065, g: 0.20, type: 'square' },
+                  { f: 880.00, d: 0.07, g: 0.22, type: 'triangle' },
+                  { f: 1318.51, d: 0.13, g: 0.25, type: 'triangle' }
+                ]
+              : [
+                  { f: 659.25, d: 0.07, g: 0.18, type: 'square' },
+                  { f: 1174.66, d: 0.12, g: 0.22, type: 'triangle' }
+                ]);
+
+        var cursor = c.currentTime + 0.01;
+        seq.forEach(function(step) {
+          var o = c.createOscillator();
+          var g = c.createGain();
+          o.connect(g);
+          g.connect(c.destination);
+          o.type = step.type;
+          o.frequency.setValueAtTime(step.f, cursor);
+          g.gain.setValueAtTime(0.001, cursor);
+          g.gain.linearRampToValueAtTime(step.g, cursor + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, cursor + step.d);
+          o.start(cursor);
+          o.stop(cursor + step.d + 0.01);
+          cursor += (step.d + 0.025);
         });
       } catch (e) {}
     }
@@ -3700,7 +3804,7 @@
       }
 
       if ([10, 20, 30, 50, 100].indexOf(ptlState.game.combo) !== -1) {
-        beepComboMilestone();
+        beepComboMilestone(ptlState.game.combo);
       }
 
       updatePtlComboUI(ptlState.game.combo, winMs);
@@ -3780,40 +3884,82 @@
       } catch (e) {}
     }
 
+    function renderPtlPcCellInner(slotNo, tote) {
+      if (!tote) return '';
+      var pct = tote.total_qty > 0
+        ? Math.min(100, Math.round((((Number(tote.scanned_qty) || 0) + (Number(tote.shortage_qty) || 0)) / tote.total_qty) * 100))
+        : 0;
+      var qtyTxt = tote.is_done
+        ? ((Number(tote.shortage_qty) || 0) > 0 ? ('결품' + tote.shortage_qty) : (tote.scanned_qty + '/' + tote.total_qty + ' ✓'))
+        : (tote.scanned_qty + '/' + tote.total_qty);
+      var wTxt = tote.last_worker_name ? esc(tote.last_worker_name) : '';
+      return '<span class="ptl-slot-num">' + slotNo + '</span>'
+        + '<span class="ptl-slot-qty">' + qtyTxt + '</span>'
+        + '<div class="ptl-cell-bar"><div class="ptl-cell-bar-fill" style="width:' + pct + '%"></div></div>'
+        + '<div class="ptl-cell-worker">' + wTxt + '</div>';
+    }
+
+    function getPtlPcCellStatusCls(tote) {
+      if ((Number(tote.shortage_qty) || 0) > 0 && tote.is_done) return 'shortage';
+      if (tote.is_done) return 'done';
+      if ((Number(tote.scanned_qty) || 0) > 0) return 'in-prog';
+      return '';
+    }
+
     function renderPtlPcSingleCart(opts) {
       var th = window.PTL_CORE.CART_THEMES[opts.dockPos];
       var frame = th.frame || th.bgStrong;
       var barTxt = opts.dockPos === 3 ? '#713F12' : '#FFFFFF';
+      var sideCls = opts.side === 'LEFT' ? 'left-cart' : 'right-cart';
+      var workerColor = window.PTL_CORE.getWorkerColor(worker || 'PC');
+
       var cells = '';
       var mapped = 0;
+      var rowCounts = [0, 0, 0, 0, 0];
+      var maxRowOff = -1;
 
       for (var r = opts.rowStart; r < opts.rowStart + 5; r++) {
+        var rowOff = r - opts.rowStart;
         for (var ti = 0; ti < opts.tiers.length; ti++) {
           var tier = opts.tiers[ti];
           var slotNo = opts.baseSlot + (6 - tier) * 10 + r;
           var tote = ptlState.pcTotesMap[slotNo] || null;
           if (!tote) {
-            cells += '<div id="ptl-pw-slot-' + slotNo + '" class="ptl-pw-cell empty"></div>';
+            cells += '<div id="ptl-pw-slot-' + slotNo + '" class="ptl-cell empty unmapped c' + opts.dockPos + '"></div>';
           } else {
             mapped++;
-            var cls = (tote.shortage_qty > 0 && tote.is_done)
-              ? 'shortage'
-              : (tote.is_done ? 'done' : (tote.scanned_qty > 0 ? 'in-prog' : ''));
-            var hitCls = (Number(ptlState.pcLastHitSlot) === slotNo) ? ' last-hit' : '';
-            var qTxt = tote.is_done ? (tote.scanned_qty + '/' + tote.total_qty + '✓') : (tote.scanned_qty + '/' + tote.total_qty);
-            cells += '<div id="ptl-pw-slot-' + slotNo + '" class="ptl-pw-cell ' + cls + hitCls + '">'
-              + '<span class="ptl-pw-num">' + slotNo + '</span>'
-              + '<span class="ptl-pw-qty">' + qTxt + '</span>'
+            rowCounts[rowOff]++;
+            if (rowOff > maxRowOff) maxRowOff = rowOff;
+            var stCls = getPtlPcCellStatusCls(tote);
+            var isHit = (Number(ptlState.pcLastHitSlot) === slotNo);
+            var hitCls = isHit ? ' last-scanned' : '';
+            var hitStyle = isHit ? (' style="--last-color:' + workerColor + ';"') : '';
+            cells += '<div id="ptl-pw-slot-' + slotNo + '" class="ptl-cell ' + stCls + ' c' + opts.dockPos + hitCls + '"' + hitStyle + '>'
+              + renderPtlPcCellInner(slotNo, tote)
               + '</div>';
           }
         }
       }
 
-      var unusedCls = mapped === 0 ? ' unused' : '';
-      var barLabel = mapped === 0 ? (th.cartLabel + ' (미사용)') : (th.cartLabel + ' · ' + mapped + '토트');
-      return '<div class="ptl-pw-cart' + unusedCls + '" style="--pw-frame:' + frame + ';--pw-bar-txt:' + barTxt + ';">'
-        + '<div class="ptl-pw-cart-bar">' + esc(barLabel) + '</div>'
-        + '<div class="ptl-pw-grid">' + cells + '</div>'
+      var isUnused = mapped === 0;
+      var unusedCls = isUnused ? ' unused-cart' : '';
+      var isDolly = opts.dockPos >= 2 && mapped >= 1 && mapped <= 12
+        && maxRowOff <= 1 && (rowCounts[1] === 0 || rowCounts[0] === 6);
+      var dollyCnt = isDolly ? Math.ceil(mapped / 6) : 0;
+      var hbarText = isUnused
+        ? (th.cartLabel + ' (미사용)')
+        : (isDolly
+            ? (th.cartLabel + ' · 돌리 ' + dollyCnt + '대 (' + mapped + '토트)')
+            : (th.cartLabel + ' · ' + mapped + '토트'));
+
+      var labelHtml = '<div class="ptl-lcart-side-lbl" style="background:' + th.bg + ';color:' + th.text + ';"><span>' + esc(th.cartLabel) + '</span></div>';
+      var totesHtml = '<div class="ptl-lcart-totes">' + cells + '</div>';
+      var vbarHtml = '<div class="ptl-lcart-vbar"></div>';
+      var upperInner = opts.side === 'LEFT' ? (labelHtml + totesHtml + vbarHtml) : (vbarHtml + totesHtml + labelHtml);
+
+      return '<div class="ptl-lcart ' + sideCls + ' c' + opts.dockPos + unusedCls + '" style="--cart-frame:' + frame + ';--cart-bar-text:' + barTxt + ';">'
+        + '<div class="ptl-lcart-upper">' + upperInner + '</div>'
+        + '<div class="ptl-lcart-hbar">' + esc(hbarText) + '</div>'
         + '</div>';
     }
 
@@ -3826,16 +3972,22 @@
       var rightTiers = [1, 2, 3, 4, 5, 6];
 
       leftEl.innerHTML =
-        '<div style="font-size:12px;font-weight:900;color:#854D0E;background:#FEF9C3;border:1px solid #FDE047;border-radius:5px;padding:4px 8px;text-align:center;">◀ 좌측 카트 (61~120)</div>'
-        + '<div class="ptl-pw-hd">' + leftTiers.map(function(t) { return '<span>' + t + '단</span>'; }).join('') + '</div>'
-        + renderPtlPcSingleCart({ dockPos: 3, tiers: leftTiers, baseSlot: 61, rowStart: 0 })
-        + renderPtlPcSingleCart({ dockPos: 4, tiers: leftTiers, baseSlot: 61, rowStart: 5 });
+        '<div class="ptl-wing-hd left-hd">'
+        + '<div class="ptl-side-hd" style="background:#FEF9C3;color:#854D0E;border-color:#FDE047;">좌측</div>'
+        + '<div class="ptl-tier-row">' + leftTiers.map(function(t) { return '<div class="ptl-tier-hd">' + t + '단</div>'; }).join('') + '</div>'
+        + '<div></div>'
+        + '</div>'
+        + renderPtlPcSingleCart({ dockPos: 3, side: 'LEFT', tiers: leftTiers, baseSlot: 61, rowStart: 0 })
+        + renderPtlPcSingleCart({ dockPos: 4, side: 'LEFT', tiers: leftTiers, baseSlot: 61, rowStart: 5 });
 
       rightEl.innerHTML =
-        '<div style="font-size:12px;font-weight:900;color:#0369A1;background:#E0F2FE;border:1px solid #7DD3FC;border-radius:5px;padding:4px 8px;text-align:center;">우측 카트 (1~60) ▶</div>'
-        + '<div class="ptl-pw-hd">' + rightTiers.map(function(t) { return '<span>' + t + '단</span>'; }).join('') + '</div>'
-        + renderPtlPcSingleCart({ dockPos: 1, tiers: rightTiers, baseSlot: 1, rowStart: 0 })
-        + renderPtlPcSingleCart({ dockPos: 2, tiers: rightTiers, baseSlot: 1, rowStart: 5 });
+        '<div class="ptl-wing-hd right-hd">'
+        + '<div></div>'
+        + '<div class="ptl-tier-row">' + rightTiers.map(function(t) { return '<div class="ptl-tier-hd">' + t + '단</div>'; }).join('') + '</div>'
+        + '<div class="ptl-side-hd" style="background:#E0F2FE;color:#0369A1;border-color:#7DD3FC;">우측</div>'
+        + '</div>'
+        + renderPtlPcSingleCart({ dockPos: 1, side: 'RIGHT', tiers: rightTiers, baseSlot: 1, rowStart: 0 })
+        + renderPtlPcSingleCart({ dockPos: 2, side: 'RIGHT', tiers: rightTiers, baseSlot: 1, rowStart: 5 });
     }
 
     function patchPtlPcWingSlot(res) {
@@ -3846,21 +3998,30 @@
 
       if (prevHit && prevHit !== slotNo) {
         var prevEl = document.getElementById('ptl-pw-slot-' + prevHit);
-        if (prevEl) prevEl.classList.remove('last-hit');
+        if (prevEl) {
+          prevEl.classList.remove('last-scanned', 'pulse-pop');
+          prevEl.style.removeProperty('--last-color');
+        }
       }
 
       var tote = ptlState.pcTotesMap[slotNo] || { slot_no: slotNo, total_qty: res.tote_total || 0, scanned_qty: 0, shortage_qty: 0, is_done: false };
       tote.scanned_qty = res.tote_scanned;
       tote.total_qty = res.tote_total;
       tote.is_done = !!res.tote_done;
+      tote.last_worker_name = worker || 'PC';
       ptlState.pcTotesMap[slotNo] = tote;
 
       var el = document.getElementById('ptl-pw-slot-' + slotNo);
       if (el) {
-        var cls = tote.is_done ? 'done' : (tote.scanned_qty > 0 ? 'in-prog' : '');
-        var qTxt = tote.is_done ? (tote.scanned_qty + '/' + tote.total_qty + '✓') : (tote.scanned_qty + '/' + tote.total_qty);
-        el.className = 'ptl-pw-cell ' + cls + ' last-hit';
-        el.innerHTML = '<span class="ptl-pw-num">' + slotNo + '</span><span class="ptl-pw-qty">' + qTxt + '</span>';
+        var loc = window.PTL_CORE.getSlotLocationInfo(slotNo);
+        var stCls = getPtlPcCellStatusCls(tote);
+        var workerColor = window.PTL_CORE.getWorkerColor(worker || 'PC');
+        el.className = 'ptl-cell ' + stCls + ' c' + loc.dockPos + ' last-scanned';
+        el.style.setProperty('--last-color', workerColor);
+        el.innerHTML = renderPtlPcCellInner(slotNo, tote);
+        void el.offsetWidth;
+        el.classList.add('pulse-pop');
+        setTimeout(function() { el.classList.remove('pulse-pop'); }, 350);
       }
     }
 
@@ -4686,7 +4847,19 @@
 
     async function loadB2bWaybillStores() {
       try {
-        var rows = await window.sceFetch("oso_ui_configs?config_key=eq.B2B_SHIP_WAYBILL_STORES&limit=1");
+        var results = await Promise.all([
+          window.sceFetch("oso_ui_configs?config_key=eq.B2B_SHIP_WAYBILL_STORES&limit=1").catch(function() { return []; }),
+          window.sceFetch("oso_store_regions?select=store_code,region&order=store_code.asc").catch(function() { return []; })
+        ]);
+        var rows = results[0];
+        var regRows = results[1] || [];
+
+        b2bState.regionMap = {};
+        regRows.forEach(function(r) {
+          var sc = String(r.store_code || '').trim().toUpperCase();
+          if (sc) b2bState.regionMap[sc] = String(r.region || '').trim() || '미등록';
+        });
+
         if (rows && rows.length && Array.isArray(rows[0].config_value)) {
           b2bState.waybillStores = rows[0].config_value
             .map(function(x) { return String(x || '').trim().toUpperCase(); })
@@ -4699,6 +4872,27 @@
 
     function isB2bWaybillStore(storeCode) {
       return b2bState.waybillStores.indexOf(String(storeCode || '').trim().toUpperCase()) !== -1;
+    }
+
+    function getB2bRegion(storeCode) {
+      var k = String(storeCode || '').trim().toUpperCase();
+      return (b2bState.regionMap && b2bState.regionMap[k]) || '미등록';
+    }
+
+    function getB2bRegionClass(reg) {
+      if (reg === '수도권') return 'b2b-reg-metro';
+      if (reg === '지방') return 'b2b-reg-local';
+      if (reg === '제주도') return 'b2b-reg-jeju';
+      return 'b2b-reg-none';
+    }
+
+    function setB2bRegionFilter(reg) {
+      b2bState.regionFilter = reg;
+      ['ALL', '수도권', '지방', '제주도'].forEach(function(m) {
+        var btn = document.getElementById('b2bRf-' + m);
+        if (btn) btn.className = 'ptl-tf-btn' + (m === reg ? ' active' : '');
+      });
+      renderB2bStoreList();
     }
 
     async function openB2bShipModule() {
@@ -4765,6 +4959,8 @@
     function renderB2bStoreList() {
       var listEl = document.getElementById('b2bStoreList');
       var filtered = b2bState.storesCache.filter(function(st) {
+        var reg = getB2bRegion(st.store_code);
+        if (b2bState.regionFilter !== 'ALL' && reg !== b2bState.regionFilter) return false;
         var t = Number(st.total_totes) || 0;
         var c = Number(st.checked_totes) || 0;
         var isDone = (t > 0 && c >= t);
@@ -4785,13 +4981,15 @@
         var isRun = (c > 0 && c < t);
         var rowCls = isDone ? 'done' : (isRun ? 'run' : '');
         var pillCls = isDone ? 'done' : (isRun ? 'run' : '');
+        var reg = getB2bRegion(st.store_code);
+        var regTag = '<span class="b2b-reg-tag ' + getB2bRegionClass(reg) + '">' + esc(reg) + '</span>';
         var wbTag = isB2bWaybillStore(st.store_code) ? '<span class="b2b-wb-tag">송장필수</span>' : '';
         var subTxt = 'TOTE ' + (st.tote_checked || 0) + '/' + (st.tote_total || 0)
           + ' · Hang ' + (st.hang_checked || 0) + '/' + (st.hang_total || 0);
 
         return '<button class="b2b-store-row ' + rowCls + '" onclick="enterB2bStore(\'' + esc(st.store_code) + '\')">'
           + '<div>'
-          +   '<div style="font-size:16px;font-weight:900;color:#00243D;">' + esc(st.store_code) + wbTag + '</div>'
+          +   '<div style="font-size:16px;font-weight:900;color:#00243D;">' + esc(st.store_code) + regTag + wbTag + '</div>'
           +   '<div style="font-size:11.5px;color:#64748B;font-weight:700;margin-top:2px;">' + esc(subTxt) + '</div>'
           + '</div>'
           + '<span class="b2b-prog-pill ' + pillCls + '">' + c + ' / ' + t + '</span>'
@@ -4831,6 +5029,12 @@
 
     function renderB2bScanHeader() {
       document.getElementById('b2bStoreTitlePill').textContent = b2bState.storeCode || '-';
+      var reg = getB2bRegion(b2bState.storeCode);
+      var regEl = document.getElementById('b2bRegionBadge');
+      if (regEl) {
+        regEl.textContent = reg;
+        regEl.className = 'b2b-reg-tag ' + getB2bRegionClass(reg);
+      }
       document.getElementById('b2bWaybillBadge').style.display = b2bState.requireWaybill ? 'inline-block' : 'none';
       document.getElementById('b2bMbolLabel').textContent = 'MBOL: ' + (b2bState.mbolkeys || '-');
 
@@ -5242,7 +5446,7 @@
             : '<span style="background:#E0F2FE;color:#0369A1;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:800;">TOTE</span>';
           return '<div class="ptl-tote-row">'
             + '<span style="font-family:Consolas,monospace;font-weight:900;font-size:13.5px;">' + esc(t.dropid) + '</span>'
-            + '<span style="display:flex;align-items:center;gap:6px;">' + badge + '<span style="font-size:11.5px;color:#475569;font-weight:700;">' + (Number(t.qty) || 0) + '개</span></span>'
+            + '<span>' + badge + '</span>'
             + '</div>';
         }).join('');
       } catch (err) {
