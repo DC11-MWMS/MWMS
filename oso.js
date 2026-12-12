@@ -105,11 +105,18 @@
     editMode: false,
     dirtyMap: {},      // rowId -> patch object
     selectedIds: new Set(),
-    dashProcess: 'PICKING', // 'PICKING' | 'SORTING' | 'PC'
+    dashProcess: 'PICKING', // DETAIL tab: 'PICKING' | 'SORTING' | 'PC'
     dashSheetFilter: 'ALL',
     dashData: null,
     prodStartDate: '',
     prodEndDate: '',
+    prodByProc: {
+      PICKING: { groups: [], workers: [] },
+      SORTING: { groups: [], workers: [] },
+      PC: { groups: [], workers: [] }
+    },
+    prodWaveFilter: 'ALL',   // 'ALL' | 'PICKING' | 'SORTING' | 'PC'
+    prodWorkerFilter: 'ALL', // 'ALL' | 'PICKING' | 'SORTING' | 'PC'
     prodGroups: [],
     prodWorkers: [],
     prodDaily: [],
@@ -2176,53 +2183,235 @@
         dayMap.set(d, {
           work_date: d,
           waveSet: new Set(),
-          group_count: 0,
-          done_lines: 0,
-          scanned_qty: 0,
+          pick_qty: 0,
+          sort_qty: 0,
+          pc_qty: 0,
           shortage_qty: 0,
           workerSet: new Set(),
-          total_man_min: 0,
-          grp_uph_sum: 0,
-          grp_uph_cnt: 0
+          total_man_min: 0
         });
       }
       return dayMap.get(d);
     };
 
-    (oso.prodGroups || []).forEach((g) => {
-      const m = calcOsoGroupMetrics(g);
-      const rec = ensure(g.work_date);
-      if (g.wavekey) rec.waveSet.add(g.wavekey);
-      rec.group_count += 1;
-      rec.done_lines += Number(g.total_lines) || 0;
-      rec.shortage_qty += m.shortQty;
-      if (m.lineUph > 0) { rec.grp_uph_sum += m.lineUph; rec.grp_uph_cnt += 1; }
+    ['PICKING', 'SORTING', 'PC'].forEach((proc) => {
+      const pack = oso.prodByProc[proc] || { groups: [], workers: [] };
+      (pack.groups || []).forEach((g) => {
+        const rec = ensure(g.work_date);
+        if (g.wavekey) rec.waveSet.add(g.wavekey);
+        if (proc === 'PICKING') rec.shortage_qty += Number(g.shortage_qty) || 0;
+      });
+      (pack.workers || []).forEach((w) => {
+        const m = calcOsoWorkerMetrics(w);
+        if (m.netQty <= 0) return;
+        const rec = ensure(w.work_date);
+        if (proc === 'PICKING') rec.pick_qty += m.netQty;
+        else if (proc === 'SORTING') rec.sort_qty += m.netQty;
+        else rec.pc_qty += m.netQty;
+        rec.total_man_min += m.pureMin;
+        rec.workerSet.add(String(w.worker_id || w.worker_name));
+      });
     });
 
-    (oso.prodWorkers || []).forEach((w) => {
-      const m = calcOsoWorkerMetrics(w);
-      if (m.netQty <= 0) return;
-      const rec = ensure(w.work_date);
-      rec.scanned_qty += m.netQty;
-      rec.total_man_min += m.pureMin;
-      rec.workerSet.add(String(w.worker_id || w.worker_name));
+    const list = Array.from(dayMap.values()).map((r) => {
+      const total_qty = r.pick_qty + r.sort_qty + r.pc_qty;
+      return {
+        work_date: r.work_date,
+        wave_count: r.waveSet.size,
+        pick_qty: r.pick_qty,
+        sort_qty: r.sort_qty,
+        pc_qty: r.pc_qty,
+        total_qty,
+        shortage_qty: r.shortage_qty,
+        worker_count: r.workerSet.size,
+        total_man_min: r.total_man_min,
+        overall_uph: r.total_man_min > 0 ? Math.round((total_qty / r.total_man_min) * 60) : 0
+      };
     });
-
-    const list = Array.from(dayMap.values()).map((r) => ({
-      work_date: r.work_date,
-      wave_count: r.waveSet.size,
-      group_count: r.group_count,
-      done_lines: r.done_lines,
-      scanned_qty: r.scanned_qty,
-      shortage_qty: r.shortage_qty,
-      worker_count: r.workerSet.size,
-      total_man_min: r.total_man_min,
-      overall_uph: r.total_man_min > 0 ? Math.round((r.scanned_qty / r.total_man_min) * 60) : 0,
-      avg_group_uph: r.grp_uph_cnt > 0 ? Math.round(r.grp_uph_sum / r.grp_uph_cnt) : 0
-    }));
     list.sort((a, b) => String(b.work_date).localeCompare(String(a.work_date)));
     oso.prodDaily = list;
     return list;
+  }
+
+  function buildOsoWaveRows(procFilter) {
+    if (procFilter !== 'ALL') {
+      const pack = oso.prodByProc[procFilter] || { groups: [] };
+      return (pack.groups || []).map((g) => {
+        const m = calcOsoGroupMetrics(g);
+        return Object.assign({}, g, {
+          _procLabel: procFilter === 'SORTING' ? '분류' : (procFilter === 'PC' ? '전산' : '피킹'),
+          _workerCount: m.workerCount,
+          _workerNames: m.workerNames,
+          _pureEl: m.pureEl,
+          _totalManMin: m.totalManMin,
+          _lineUph: m.lineUph,
+          _perUph: m.perUph,
+          _timeRange: `${fmtTimeHM(g.first_scan_at)} ~ ${fmtTimeHM(g.last_scan_at)}`
+        });
+      });
+    }
+
+    // ALL: (work_date, wavekey) 기준으로 피킹+분류+전산 통합
+    const map = new Map();
+    const ensure = (d, wk) => {
+      const key = `${d}||${wk}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          work_date: d,
+          wavekey: wk,
+          sheetSet: new Set(),
+          procSet: new Set(),
+          total_lines: 0,
+          pick_qty: 0,
+          sort_qty: 0,
+          pc_qty: 0,
+          shortage_qty: 0,
+          workerMap: new Map(),
+          first_scan_at: null,
+          last_scan_at: null,
+          total_man_min: 0
+        });
+      }
+      return map.get(key);
+    };
+
+    const procNameMap = { PICKING: '피킹', SORTING: '분류', PC: '전산' };
+    ['PICKING', 'SORTING', 'PC'].forEach((proc) => {
+      const pack = oso.prodByProc[proc] || { groups: [] };
+      (pack.groups || []).forEach((g) => {
+        const m = calcOsoGroupMetrics(g);
+        const rec = ensure(g.work_date, g.wavekey || '-');
+        if (g.sheet_name) rec.sheetSet.add(g.sheet_name);
+        rec.procSet.add(procNameMap[proc]);
+        rec.total_lines += Number(g.total_lines) || 0;
+        if (proc === 'PICKING') { rec.pick_qty += m.scannedQty; rec.shortage_qty += m.shortQty; }
+        else if (proc === 'SORTING') rec.sort_qty += m.scannedQty;
+        else rec.pc_qty += m.scannedQty;
+        rec.total_man_min += m.totalManMin;
+        if (g.first_scan_at && (!rec.first_scan_at || g.first_scan_at < rec.first_scan_at)) rec.first_scan_at = g.first_scan_at;
+        if (g.last_scan_at && (!rec.last_scan_at || g.last_scan_at > rec.last_scan_at)) rec.last_scan_at = g.last_scan_at;
+        (g.workers || []).forEach((w) => {
+          const q = Number(w.net_qty) || 0;
+          if (q <= 0) return;
+          const wn = String(w.worker_name || w.worker_id || '');
+          rec.workerMap.set(wn, (rec.workerMap.get(wn) || 0) + q);
+        });
+      });
+    });
+
+    return Array.from(map.values()).map((r) => {
+      const scanned_qty = r.pick_qty + r.sort_qty + r.pc_qty;
+      const rawEl = (r.first_scan_at && r.last_scan_at)
+        ? Math.max(1, Math.round((new Date(r.last_scan_at) - new Date(r.first_scan_at)) / 60000))
+        : 0;
+      const elBrk = calcBreakOverlapMinutes(r.first_scan_at, r.last_scan_at);
+      const pureEl = rawEl > 0 ? Math.max(1, rawEl - elBrk) : 0;
+      const lineUph = pureEl > 0 ? Math.round((scanned_qty / pureEl) * 60) : 0;
+      const perUph = r.total_man_min > 0 ? Math.round((scanned_qty / r.total_man_min) * 60) : 0;
+      const wNames = Array.from(r.workerMap.entries()).map(([n, q]) => `${n}(${q})`).join(', ');
+      return {
+        work_date: r.work_date,
+        wavekey: r.wavekey,
+        sheet_name: Array.from(r.sheetSet).join(', ') || '-',
+        _procLabel: Array.from(r.procSet).join('·') || '전체',
+        total_lines: r.total_lines,
+        scanned_qty,
+        pick_qty: r.pick_qty,
+        sort_qty: r.sort_qty,
+        pc_qty: r.pc_qty,
+        shortage_qty: r.shortage_qty,
+        _workerCount: r.workerMap.size,
+        _workerNames: wNames,
+        _timeRange: `${fmtTimeHM(r.first_scan_at)} ~ ${fmtTimeHM(r.last_scan_at)}`,
+        _pureEl: pureEl,
+        _totalManMin: r.total_man_min,
+        _lineUph: lineUph,
+        _perUph: perUph
+      };
+    }).sort((a, b) => String(b.work_date).localeCompare(String(a.work_date)) || String(b.wavekey).localeCompare(String(a.wavekey)));
+  }
+
+  function buildOsoWorkerRows(procFilter) {
+    if (procFilter !== 'ALL') {
+      const pack = oso.prodByProc[procFilter] || { workers: [] };
+      const procLbl = procFilter === 'SORTING' ? '분류' : (procFilter === 'PC' ? '전산' : '피킹');
+      return (pack.workers || []).map((w) => {
+        const m = calcOsoWorkerMetrics(w);
+        return Object.assign({}, w, {
+          _procLabel: procLbl,
+          _sheetsTxt: (w.sheets || []).join(', ') || '-',
+          _wkCnt: (w.wavekeys || []).length,
+          _startHM: fmtTimeHM(w.start_at),
+          _endHM: fmtTimeHM(w.end_at),
+          _totalMin: m.totalMin,
+          _breakMin: m.breakMin,
+          _pureMin: m.pureMin,
+          _uph: m.uph
+        });
+      });
+    }
+
+    // ALL: (work_date, worker_name) 기준으로 피킹+분류+전산 통합
+    const map = new Map();
+    const ensure = (d, wn) => {
+      const key = `${d}||${wn}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          work_date: d,
+          worker_name: wn,
+          procSet: new Set(),
+          sheetSet: new Set(),
+          waveSet: new Set(),
+          done_lines: 0,
+          net_qty: 0,
+          short_qty: 0,
+          start_at: null,
+          end_at: null,
+          total_min: 0,
+          break_min: 0,
+          pure_min: 0
+        });
+      }
+      return map.get(key);
+    };
+
+    const procNameMap = { PICKING: '피킹', SORTING: '분류', PC: '전산' };
+    ['PICKING', 'SORTING', 'PC'].forEach((proc) => {
+      const pack = oso.prodByProc[proc] || { workers: [] };
+      (pack.workers || []).forEach((w) => {
+        const m = calcOsoWorkerMetrics(w);
+        if (m.netQty <= 0) return;
+        const rec = ensure(w.work_date, String(w.worker_name || w.worker_id || '-'));
+        rec.procSet.add(procNameMap[proc]);
+        (w.sheets || []).forEach((s) => rec.sheetSet.add(s));
+        (w.wavekeys || []).forEach((wk) => rec.waveSet.add(wk));
+        rec.done_lines += Number(w.done_lines) || 0;
+        rec.net_qty += m.netQty;
+        if (proc === 'PICKING') rec.short_qty += Number(w.short_qty) || 0;
+        if (w.start_at && (!rec.start_at || w.start_at < rec.start_at)) rec.start_at = w.start_at;
+        if (w.end_at && (!rec.end_at || w.end_at > rec.end_at)) rec.end_at = w.end_at;
+        rec.total_min += m.totalMin;
+        rec.break_min += m.breakMin;
+        rec.pure_min += m.pureMin;
+      });
+    });
+
+    return Array.from(map.values()).map((r) => ({
+      work_date: r.work_date,
+      worker_name: r.worker_name,
+      _procLabel: Array.from(r.procSet).join('·') || '전체',
+      _sheetsTxt: Array.from(r.sheetSet).join(', ') || '-',
+      _wkCnt: r.waveSet.size,
+      done_lines: r.done_lines,
+      net_qty: r.net_qty,
+      short_qty: r.short_qty,
+      _startHM: fmtTimeHM(r.start_at),
+      _endHM: fmtTimeHM(r.end_at),
+      _totalMin: r.total_min,
+      _breakMin: r.break_min,
+      _pureMin: r.pure_min,
+      _uph: r.pure_min > 0 ? Math.round((r.net_qty / r.pure_min) * 60) : 0
+    })).sort((a, b) => String(b.work_date).localeCompare(String(a.work_date)) || (b.net_qty - a.net_qty));
   }
 
   async function osoLoadAndRenderDashboard(scope) {
@@ -2243,25 +2432,28 @@
       };
 
       if (scope === 'MASTER') {
-        const [dashRes, prodRes] = await Promise.all([
+        const baseProdPayload = (proc) => ({
+          p_storerkey: 'HMOMNI',
+          p_process: proc,
+          p_start_date: oso.prodStartDate,
+          p_end_date: oso.prodEndDate,
+          p_sheet_name: oso.dashSheetFilter === 'ALL' ? null : oso.dashSheetFilter
+        });
+        const [dashRes, pPick, pSort, pPc] = await Promise.all([
           window.sceFetch('rpc/oso_get_worker_dashboard', {
             method: 'POST',
             body: JSON.stringify(payload)
           }),
-          window.sceFetch('rpc/oso_get_productivity_report', {
-            method: 'POST',
-            body: JSON.stringify({
-              p_storerkey: 'HMOMNI',
-              p_process: oso.dashProcess,
-              p_start_date: oso.prodStartDate,
-              p_end_date: oso.prodEndDate,
-              p_sheet_name: oso.dashSheetFilter === 'ALL' ? null : oso.dashSheetFilter
-            })
-          }).catch(() => null)
+          window.sceFetch('rpc/oso_get_productivity_report', { method: 'POST', body: JSON.stringify(baseProdPayload('PICKING')) }).catch(() => null),
+          window.sceFetch('rpc/oso_get_productivity_report', { method: 'POST', body: JSON.stringify(baseProdPayload('SORTING')) }).catch(() => null),
+          window.sceFetch('rpc/oso_get_productivity_report', { method: 'POST', body: JSON.stringify(baseProdPayload('PC')) }).catch(() => null)
         ]);
         oso.dashData = dashRes;
-        oso.prodGroups = (prodRes && Array.isArray(prodRes.groups)) ? prodRes.groups : [];
-        oso.prodWorkers = (prodRes && Array.isArray(prodRes.workers)) ? prodRes.workers : [];
+        oso.prodByProc = {
+          PICKING: { groups: (pPick && Array.isArray(pPick.groups)) ? pPick.groups : [], workers: (pPick && Array.isArray(pPick.workers)) ? pPick.workers : [] },
+          SORTING: { groups: (pSort && Array.isArray(pSort.groups)) ? pSort.groups : [], workers: (pSort && Array.isArray(pSort.workers)) ? pSort.workers : [] },
+          PC:      { groups: (pPc   && Array.isArray(pPc.groups))   ? pPc.groups   : [], workers: (pPc   && Array.isArray(pPc.workers))   ? pPc.workers   : [] }
+        };
         buildOsoDailyStats();
       } else {
         oso.dashData = await window.sceFetch('rpc/oso_get_worker_dashboard', {
@@ -2300,11 +2492,12 @@
     ).join('');
 
     if (scope === 'MASTER') {
-      const procLabel = oso.dashProcess === 'SORTING' ? '분류' : (oso.dashProcess === 'PC' ? '전산 피킹' : '피킹');
-      const sumQty = oso.prodDaily.reduce((a, r) => a + r.scanned_qty, 0);
+      const sumTotal = oso.prodDaily.reduce((a, r) => a + r.total_qty, 0);
+      const sumPick = oso.prodDaily.reduce((a, r) => a + r.pick_qty, 0);
+      const sumSort = oso.prodDaily.reduce((a, r) => a + r.sort_qty, 0);
+      const sumPc = oso.prodDaily.reduce((a, r) => a + r.pc_qty, 0);
       const sumMan = oso.prodDaily.reduce((a, r) => a + r.total_man_min, 0);
-      const uniqW = new Set((oso.prodWorkers || []).map((w) => String(w.worker_id || w.worker_name))).size;
-      const periodUph = sumMan > 0 ? Math.round((sumQty / sumMan) * 60) : 0;
+      const periodUph = sumMan > 0 ? Math.round((sumTotal / sumMan) * 60) : 0;
 
       el.innerHTML = `
         <div class="table-card" style="margin-bottom:14px;">
@@ -2328,13 +2521,9 @@
           </div>
         </div>
 
-        <div class="oso-proc-tabs" style="flex-wrap:wrap;gap:6px;margin-bottom:10px;">
-          <button class="oso-proc-btn ${oso.dashProcess === 'PICKING' ? 'active' : ''}" onclick="osoSwitchDashProcess('PICKING','MASTER')">피킹 생산성</button>
-          <button class="oso-proc-btn ${oso.dashProcess === 'SORTING' ? 'active' : ''}" onclick="osoSwitchDashProcess('SORTING','MASTER')">분류 생산성</button>
-          <button class="oso-proc-btn ${oso.dashProcess === 'PC' ? 'active' : ''}" onclick="osoSwitchDashProcess('PC','MASTER')">전산 피킹 생산성</button>
-          <div style="margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <label style="font-size:12px;font-weight:700;color:var(--text-sub);">브랜드</label>
-            <select class="form-control" style="height:30px;width:126px;" onchange="osoChangeDashSheet(this.value,'MASTER')">${sheetOpts}</select>
+        <div class="oso-proc-tabs" style="flex-wrap:wrap;gap:6px;margin-bottom:10px;justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong style="font-size:13px;color:var(--ms-navy);">생산성 조회 기간</strong>
             <input type="date" id="oso-pr-from" value="${esc(oso.prodStartDate)}" style="height:30px;padding:0 7px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:700;">
             <span style="color:var(--text-muted);font-weight:700;">~</span>
             <input type="date" id="oso-pr-to" value="${esc(oso.prodEndDate)}" style="height:30px;padding:0 7px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:700;">
@@ -2342,12 +2531,16 @@
             <button class="btn btn-outline btn-sm" onclick="osoSetProdPreset('TODAY')">오늘</button>
             <button class="btn btn-outline btn-sm" onclick="osoSetProdPreset('WEEK')">7일</button>
             <button class="btn btn-outline btn-sm" onclick="osoSetProdPreset('MONTH')">이번 달</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <label style="font-size:12px;font-weight:700;color:var(--text-sub);">브랜드</label>
+            <select class="form-control" style="height:30px;width:126px;" onchange="osoChangeDashSheet(this.value,'MASTER')">${sheetOpts}</select>
             <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="osoExportProdExcel()">생산성 엑셀(.xlsx)</button>
           </div>
         </div>
 
         <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:5px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:var(--text-sub);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-          <span><strong>[${esc(procLabel)}]</strong> 기간 합계: <strong style="color:var(--ms-navy);">${sumQty.toLocaleString()}개</strong> · 실투입 <strong>${uniqW}명</strong> · <strong style="color:#047857;">전체 ${periodUph.toLocaleString()} /h</strong></span>
+          <span><strong>[완전 전체]</strong> 총 <strong style="color:var(--ms-navy);">${sumTotal.toLocaleString()}개</strong> (피킹 ${sumPick.toLocaleString()} · 분류 ${sumSort.toLocaleString()} · 전산 ${sumPc.toLocaleString()}) · <strong style="color:#047857;">전체 ${periodUph.toLocaleString()} /h</strong></span>
           <span>※ 휴게/점심 시간 자동 차감 · 14일 경과 데이터 장기 아카이브 자동 병합</span>
         </div>
 
@@ -2356,7 +2549,7 @@
         <div id="oso-tbl-prod-worker"></div>
       `;
 
-      renderOsoMasterProdTables(procLabel);
+      renderOsoMasterProdTables();
       return;
     }
 
@@ -2447,98 +2640,102 @@
     }
   }
 
-  function renderOsoMasterProdTables(procLabel) {
+  function renderProcFilterChips(curVal, fnName) {
+    const items = [
+      { v: 'ALL', l: '전체' },
+      { v: 'PICKING', l: '피킹' },
+      { v: 'SORTING', l: '분류' },
+      { v: 'PC', l: '전산' }
+    ];
+    return items.map((it) =>
+      `<button type="button" class="btn ${curVal === it.v ? 'btn-navy' : 'btn-outline'} btn-sm" onclick="${fnName}('${it.v}')">${it.l}</button>`
+    ).join('');
+  }
+
+  function renderOsoMasterProdTables() {
     if (!window.MWMS_TABLE) return;
 
+    // 1. 일별 완전 전체 생산성 (피킹 + 분류 + 전산 통합)
     window.MWMS_TABLE.render('oso-tbl-prod-daily', {
-      tableId: 'oso_prod_daily',
+      tableId: 'oso_prod_daily_all',
       maxHeight: '260px',
-      emptyText: `해당 기간의 ${procLabel} 일별 생산성 기록이 없습니다.`,
-      toolbarLeftHtml: `<strong style="color:var(--ms-navy);">1. 일별 전체 생산성 (${esc(procLabel)})</strong>`,
+      emptyText: '해당 기간의 일별 전체 생산성 기록이 없습니다.',
+      toolbarLeftHtml: '<strong style="color:var(--ms-navy);">1. 일별 전체 생산성 (피킹 + 분류 + 전산 통합)</strong>',
       rows: oso.prodDaily,
       columns: [
         { key: 'work_date', label: '작업일자', width: 112, renderHtml: (r) => `<strong>${esc(r.work_date)}</strong>` },
-        { key: 'wave_count', label: 'Wavekey 수', width: 96, sortType: 'num', renderHtml: (r) => `<strong>${r.wave_count}건</strong>` },
-        { key: 'done_lines', label: '완료 라인', width: 96, sortType: 'num', renderHtml: (r) => `${r.done_lines.toLocaleString()}건` },
-        { key: 'scanned_qty', label: '총 처리 수량', width: 120, sortType: 'num', renderHtml: (r) => `<strong style="color:#0369A1;">${r.scanned_qty.toLocaleString()}개</strong>` },
-        { key: 'shortage_qty', label: '결품 수량', width: 88, sortType: 'num', renderHtml: (r) => `<span style="color:${r.shortage_qty > 0 ? '#EA580C' : 'var(--text-muted)'};font-weight:700;">${r.shortage_qty}</span>` },
-        { key: 'worker_count', label: '실투입 인원', width: 96, sortType: 'num', renderHtml: (r) => `<strong>${r.worker_count}명</strong>` },
-        { key: 'total_man_min', label: '총 투입 공수', width: 112, sortType: 'num', renderHtml: (r) => r.total_man_min > 0 ? fmtMins(r.total_man_min) : '-' },
-        { key: 'overall_uph', label: '일별 전체 UPH (인당)', width: 145, sortType: 'num', renderHtml: (r) => `<span class="oso-uph-pill" style="background:#ECFDF5;color:#047857;">${r.overall_uph.toLocaleString()} /h</span>` },
-        { key: 'avg_group_uph', label: '그룹 평균 UPH', width: 122, sortType: 'num', renderHtml: (r) => `<span class="oso-uph-pill">${r.avg_group_uph.toLocaleString()} /h</span>` }
+        { key: 'wave_count', label: 'Wavekey 수', width: 94, sortType: 'num', renderHtml: (r) => `<strong>${r.wave_count}건</strong>` },
+        { key: 'pick_qty', label: '피킹 수량', width: 100, sortType: 'num', renderHtml: (r) => `${r.pick_qty.toLocaleString()}개` },
+        { key: 'sort_qty', label: '분류 수량', width: 100, sortType: 'num', renderHtml: (r) => `${r.sort_qty.toLocaleString()}개` },
+        { key: 'pc_qty', label: '전산 수량', width: 100, sortType: 'num', renderHtml: (r) => `${r.pc_qty.toLocaleString()}개` },
+        { key: 'total_qty', label: '총 처리 수량', width: 116, sortType: 'num', renderHtml: (r) => `<strong style="color:#0369A1;">${r.total_qty.toLocaleString()}개</strong>` },
+        { key: 'shortage_qty', label: '결품', width: 72, sortType: 'num', renderHtml: (r) => `<span style="color:${r.shortage_qty > 0 ? '#EA580C' : 'var(--text-muted)'};font-weight:700;">${r.shortage_qty}</span>` },
+        { key: 'worker_count', label: '실투입 인원', width: 92, sortType: 'num', renderHtml: (r) => `<strong>${r.worker_count}명</strong>` },
+        { key: 'total_man_min', label: '총 투입 공수', width: 110, sortType: 'num', renderHtml: (r) => r.total_man_min > 0 ? fmtMins(r.total_man_min) : '-' },
+        { key: 'overall_uph', label: '일별 전체 UPH', width: 125, sortType: 'num', renderHtml: (r) => `<span class="oso-uph-pill" style="background:#ECFDF5;color:#047857;">${r.overall_uph.toLocaleString()} /h</span>` }
       ]
     });
 
-    const grpRows = (oso.prodGroups || []).map((g) => {
-      const m = calcOsoGroupMetrics(g);
-      return Object.assign({}, g, {
-        _workerCount: m.workerCount,
-        _workerNames: m.workerNames,
-        _pureEl: m.pureEl,
-        _totalManMin: m.totalManMin,
-        _lineUph: m.lineUph,
-        _perUph: m.perUph,
-        _timeRange: `${fmtTimeHM(g.first_scan_at)} ~ ${fmtTimeHM(g.last_scan_at)}`
-      });
-    });
-
+    // 2. Wavekey별 생산성 (전체 / 피킹 / 분류 / 전산 선택)
+    const grpRows = buildOsoWaveRows(oso.prodWaveFilter);
     window.MWMS_TABLE.render('oso-tbl-prod-group', {
       tableId: 'oso_prod_group',
       maxHeight: '320px',
-      emptyText: `해당 기간의 ${procLabel} 그룹별(Wavekey·브랜드) 생산성 기록이 없습니다.`,
-      toolbarLeftHtml: `<strong style="color:var(--ms-navy);">2. Wavekey · 브랜드별 생산성 (그룹별 · ${esc(procLabel)})</strong>`,
+      emptyText: '해당 기간의 Wavekey별 생산성 기록이 없습니다.',
+      toolbarLeftHtml: '<strong style="color:var(--ms-navy);">2. Wavekey별 생산성</strong>',
+      toolbarRightHtml: `<div style="display:flex;gap:4px;">${renderProcFilterChips(oso.prodWaveFilter, 'osoSetWaveProdFilter')}</div>`,
       rows: grpRows,
       columns: [
-        { key: 'work_date', label: '일자', width: 102 },
+        { key: 'work_date', label: '일자', width: 100 },
         { key: 'wavekey', label: 'Wavekey', width: 122, renderHtml: (r) => `<span style="font-family:Consolas,monospace;font-weight:800;">${esc(r.wavekey)}</span>` },
-        { key: 'sheet_name', label: '브랜드', width: 108, renderHtml: (r) => `<span class="oso-sheet-pill" style="background:${SHEET_COLORS[r.sheet_name] || '#334155'};">${esc(r.sheet_name)}</span>` },
-        { key: 'total_lines', label: '완료 라인', width: 88, sortType: 'num', renderHtml: (r) => `${Number(r.total_lines || 0).toLocaleString()}건` },
+        { key: '_procLabel', label: '공정', width: 96, renderHtml: (r) => `<span class="oso-st-chip oso-st-pc">${esc(r._procLabel)}</span>` },
+        { key: 'sheet_name', label: '브랜드', width: 128, renderHtml: (r) => oso.prodWaveFilter === 'ALL' ? `<span style="font-size:11.5px;">${esc(r.sheet_name)}</span>` : `<span class="oso-sheet-pill" style="background:${SHEET_COLORS[r.sheet_name] || '#334155'};">${esc(r.sheet_name)}</span>` },
+        { key: 'total_lines', label: '완료 라인', width: 84, sortType: 'num', renderHtml: (r) => `${Number(r.total_lines || 0).toLocaleString()}건` },
         { key: 'scanned_qty', label: '처리 수량', width: 112, sortType: 'num', renderHtml: (r) => `<strong>${Number(r.scanned_qty || 0).toLocaleString()}개</strong>${r.shortage_qty > 0 ? ` <span style="color:#EA580C;font-size:11px;">(결품 ${r.shortage_qty})</span>` : ''}` },
-        { key: '_workerCount', label: '실투입 인원', width: 165, sortType: 'num', getTitle: (r) => r._workerNames || '-', renderHtml: (r) => `<strong>${r._workerCount}명</strong>${r._workerNames ? ` <span style="font-size:10.5px;color:var(--text-muted);">${esc(r._workerNames)}</span>` : ''}` },
-        { key: '_timeRange', label: '작업 시간대', width: 112 },
-        { key: '_pureEl', label: '순수 경과', width: 90, sortType: 'num', renderHtml: (r) => r._pureEl > 0 ? fmtMins(r._pureEl) : '-' },
-        { key: '_totalManMin', label: '총 공수', width: 90, sortType: 'num', renderHtml: (r) => r._totalManMin > 0 ? fmtMins(r._totalManMin) : '-' },
-        { key: '_lineUph', label: '그룹 전체 UPH', width: 112, sortType: 'num', renderHtml: (r) => `<span class="oso-uph-pill" style="background:#ECFDF5;color:#047857;">${r._lineUph.toLocaleString()} /h</span>` },
-        { key: '_perUph', label: '인당 평균 UPH', width: 112, sortType: 'num', renderHtml: (r) => `<span class="oso-uph-pill">${r._perUph.toLocaleString()} /h</span>` }
+        { key: '_workerCount', label: '실투입 인원', width: 155, sortType: 'num', getTitle: (r) => r._workerNames || '-', renderHtml: (r) => `<strong>${r._workerCount}명</strong>${r._workerNames ? ` <span style="font-size:10.5px;color:var(--text-muted);">${esc(r._workerNames)}</span>` : ''}` },
+        { key: '_timeRange', label: '작업 시간대', width: 108 },
+        { key: '_pureEl', label: '순수 경과', width: 86, sortType: 'num', renderHtml: (r) => r._pureEl > 0 ? fmtMins(r._pureEl) : '-' },
+        { key: '_totalManMin', label: '총 공수', width: 86, sortType: 'num', renderHtml: (r) => r._totalManMin > 0 ? fmtMins(r._totalManMin) : '-' },
+        { key: '_lineUph', label: '그룹 전체 UPH', width: 110, sortType: 'num', renderHtml: (r) => `<span class="oso-uph-pill" style="background:#ECFDF5;color:#047857;">${r._lineUph.toLocaleString()} /h</span>` },
+        { key: '_perUph', label: '인당 평균 UPH', width: 110, sortType: 'num', renderHtml: (r) => `<span class="oso-uph-pill">${r._perUph.toLocaleString()} /h</span>` }
       ]
     });
 
-    const wRows = (oso.prodWorkers || []).map((w) => {
-      const m = calcOsoWorkerMetrics(w);
-      return Object.assign({}, w, {
-        _sheetsTxt: (w.sheets || []).join(', ') || '-',
-        _wkCnt: (w.wavekeys || []).length,
-        _startHM: fmtTimeHM(w.start_at),
-        _endHM: fmtTimeHM(w.end_at),
-        _totalMin: m.totalMin,
-        _breakMin: m.breakMin,
-        _pureMin: m.pureMin,
-        _uph: m.uph
-      });
-    });
-
+    // 3. 작업자별 생산성 (전체 / 피킹 / 분류 / 전산 선택)
+    const wRows = buildOsoWorkerRows(oso.prodWorkerFilter);
     window.MWMS_TABLE.render('oso-tbl-prod-worker', {
       tableId: 'oso_prod_worker',
       maxHeight: '340px',
-      emptyText: `해당 기간의 ${procLabel} 작업자별 실적이 없습니다.`,
-      toolbarLeftHtml: `<strong style="color:var(--ms-navy);">3. 작업자별 생산성 (개별 · ${esc(procLabel)})</strong>`,
+      emptyText: '해당 기간의 작업자별 실적이 없습니다.',
+      toolbarLeftHtml: '<strong style="color:var(--ms-navy);">3. 작업자별 생산성 (개별)</strong>',
+      toolbarRightHtml: `<div style="display:flex;gap:4px;">${renderProcFilterChips(oso.prodWorkerFilter, 'osoSetWorkerProdFilter')}</div>`,
       rows: wRows,
       columns: [
-        { key: 'work_date', label: '일자', width: 102 },
-        { key: 'worker_name', label: '작업자', width: 135, renderHtml: (r) => `<strong>${esc(r.worker_name)}</strong>` },
-        { key: '_sheetsTxt', label: '담당 브랜드', width: 140 },
-        { key: '_wkCnt', label: 'Wavekey 수', width: 92, sortType: 'num', renderHtml: (r) => `${r._wkCnt}건` },
-        { key: 'done_lines', label: '완료 라인', width: 90, sortType: 'num', renderHtml: (r) => `${Number(r.done_lines || 0).toLocaleString()}건` },
-        { key: 'net_qty', label: '처리 수량', width: 120, sortType: 'num', renderHtml: (r) => `<strong>${Number(r.net_qty || 0).toLocaleString()}개</strong>${r.short_qty > 0 ? ` <span style="color:#EA580C;font-size:11px;">(결품 ${r.short_qty})</span>` : ''}` },
-        { key: '_startHM', label: '시작', width: 72 },
-        { key: '_endHM', label: '종료', width: 72 },
-        { key: '_totalMin', label: '총 경과', width: 86, sortType: 'num', renderHtml: (r) => fmtMins(r._totalMin) },
-        { key: '_breakMin', label: '휴게 차감', width: 86, sortType: 'num', renderHtml: (r) => `<span style="color:var(--text-sub);">${r._breakMin > 0 ? `-${r._breakMin}분` : '0분'}</span>` },
-        { key: '_pureMin', label: '순수 작업시간', width: 102, sortType: 'num', renderHtml: (r) => `<strong>${fmtMins(r._pureMin)}</strong>` },
-        { key: '_uph', label: '개인 UPH', width: 105, sortType: 'num', renderHtml: (r) => `<span class="oso-uph-pill">${r._uph.toLocaleString()} /h</span>` }
+        { key: 'work_date', label: '일자', width: 100 },
+        { key: 'worker_name', label: '작업자', width: 125, renderHtml: (r) => `<strong>${esc(r.worker_name)}</strong>` },
+        { key: '_procLabel', label: '공정', width: 96, renderHtml: (r) => `<span class="oso-st-chip oso-st-pc">${esc(r._procLabel)}</span>` },
+        { key: '_sheetsTxt', label: '담당 브랜드', width: 130 },
+        { key: '_wkCnt', label: 'Wavekey 수', width: 88, sortType: 'num', renderHtml: (r) => `${r._wkCnt}건` },
+        { key: 'done_lines', label: '완료 라인', width: 86, sortType: 'num', renderHtml: (r) => `${Number(r.done_lines || 0).toLocaleString()}건` },
+        { key: 'net_qty', label: '처리 수량', width: 115, sortType: 'num', renderHtml: (r) => `<strong>${Number(r.net_qty || 0).toLocaleString()}개</strong>${r.short_qty > 0 ? ` <span style="color:#EA580C;font-size:11px;">(결품 ${r.short_qty})</span>` : ''}` },
+        { key: '_startHM', label: '시작', width: 70 },
+        { key: '_endHM', label: '종료', width: 70 },
+        { key: '_breakMin', label: '휴게 차감', width: 82, sortType: 'num', renderHtml: (r) => `<span style="color:var(--text-sub);">${r._breakMin > 0 ? `-${r._breakMin}분` : '0분'}</span>` },
+        { key: '_pureMin', label: '순수 작업시간', width: 98, sortType: 'num', renderHtml: (r) => `<strong>${fmtMins(r._pureMin)}</strong>` },
+        { key: '_uph', label: '개인 UPH', width: 102, sortType: 'num', renderHtml: (r) => `<span class="oso-uph-pill">${r._uph.toLocaleString()} /h</span>` }
       ]
     });
   }
+
+  window.osoSetWaveProdFilter = function(proc) {
+    oso.prodWaveFilter = proc;
+    renderOsoMasterProdTables();
+  };
+
+  window.osoSetWorkerProdFilter = function(proc) {
+    oso.prodWorkerFilter = proc;
+    renderOsoMasterProdTables();
+  };
 
   window.osoApplyProdRange = function() {
     const s = document.getElementById('oso-pr-from')?.value || osoTodayYMD();
@@ -2558,47 +2755,42 @@
 
   window.osoExportProdExcel = function() {
     if (!window.MWMS_TABLE) return;
-    if (!oso.prodDaily.length && !oso.prodGroups.length && !oso.prodWorkers.length) {
+    const grpRows = buildOsoWaveRows(oso.prodWaveFilter);
+    const wRows = buildOsoWorkerRows(oso.prodWorkerFilter);
+    if (!oso.prodDaily.length && !grpRows.length && !wRows.length) {
       toast('다운로드할 OSO 생산성 데이터가 없습니다.', 'err');
       return;
     }
-    const procLabel = oso.dashProcess === 'SORTING' ? '분류' : (oso.dashProcess === 'PC' ? '전산피킹' : '피킹');
     const sh1 = oso.prodDaily.map((d) => [
-      d.work_date, procLabel, d.wave_count, d.done_lines, d.scanned_qty,
-      d.shortage_qty, d.worker_count, d.total_man_min, d.overall_uph, d.avg_group_uph
+      d.work_date, d.wave_count, d.pick_qty, d.sort_qty, d.pc_qty, d.total_qty,
+      d.shortage_qty, d.worker_count, d.total_man_min, d.overall_uph
     ]);
-    const sh2 = (oso.prodGroups || []).map((g) => {
-      const m = calcOsoGroupMetrics(g);
-      return [
-        g.work_date, procLabel, String(g.wavekey || ''), String(g.sheet_name || ''),
-        Number(g.total_lines) || 0, m.scannedQty, m.shortQty, m.workerCount, m.workerNames,
-        fmtTimeHM(g.first_scan_at), fmtTimeHM(g.last_scan_at), m.pureEl, m.totalManMin, m.lineUph, m.perUph
-      ];
-    });
-    const sh3 = (oso.prodWorkers || []).map((w) => {
-      const m = calcOsoWorkerMetrics(w);
-      return [
-        w.work_date, procLabel, String(w.worker_name || ''), (w.sheets || []).join(', '),
-        (w.wavekeys || []).length, Number(w.done_lines) || 0, m.netQty, Number(w.short_qty) || 0,
-        fmtTimeHM(w.start_at), fmtTimeHM(w.end_at), m.totalMin, m.breakMin, m.pureMin, m.uph
-      ];
-    });
-    const fname = `OSO_${procLabel}_생산성_${oso.prodStartDate}_${oso.prodEndDate}.xlsx`;
+    const sh2 = grpRows.map((g) => [
+      g.work_date, String(g.wavekey || ''), String(g._procLabel || ''), String(g.sheet_name || ''),
+      Number(g.total_lines) || 0, Number(g.scanned_qty) || 0, Number(g.shortage_qty) || 0,
+      g._workerCount, g._workerNames, g._timeRange, g._pureEl, g._totalManMin, g._lineUph, g._perUph
+    ]);
+    const sh3 = wRows.map((w) => [
+      w.work_date, String(w.worker_name || ''), String(w._procLabel || ''), String(w._sheetsTxt || ''),
+      w._wkCnt, Number(w.done_lines) || 0, Number(w.net_qty) || 0, Number(w.short_qty) || 0,
+      w._startHM, w._endHM, w._totalMin, w._breakMin, w._pureMin, w._uph
+    ]);
+    const fname = `OSO_전체생산성_${oso.prodStartDate}_${oso.prodEndDate}.xlsx`;
     const ok = window.MWMS_TABLE.exportSheetsXlsx(fname, [
       {
-        name: '1_일별_전체생산성',
-        headers: ['작업일자', '공정', 'Wavekey 수', '완료 라인', '총 처리수량', '결품수량', '실투입 인원', '총 투입공수(분)', '일별 전체 UPH(인당)', '그룹 평균 UPH'],
-        rows: sh1, textCols: [0], colWidths: [12, 10, 11, 11, 12, 10, 11, 14, 18, 14]
+        name: '1_일별_완전전체',
+        headers: ['작업일자', 'Wavekey 수', '피킹수량', '분류수량', '전산수량', '총 처리수량', '결품수량', '실투입 인원', '총 투입공수(분)', '일별 전체 UPH'],
+        rows: sh1, textCols: [0], colWidths: [12, 11, 11, 11, 11, 12, 10, 11, 14, 14]
       },
       {
-        name: '2_웨이브_브랜드별',
-        headers: ['작업일자', '공정', 'Wavekey', '브랜드', '완료 라인', '처리수량', '결품수량', '실투입 인원', '참여 작업자', '시작시각', '종료시각', '순수경과(분)', '총공수(분)', '그룹 전체 UPH', '인당 평균 UPH'],
-        rows: sh2, textCols: [0, 2], colWidths: [12, 10, 14, 13, 10, 10, 10, 11, 28, 10, 10, 12, 12, 14, 14]
+        name: '2_웨이브키별',
+        headers: ['작업일자', 'Wavekey', '공정', '브랜드', '완료 라인', '처리수량', '결품수량', '실투입 인원', '참여 작업자', '작업 시간대', '순수경과(분)', '총공수(분)', '그룹 전체 UPH', '인당 평균 UPH'],
+        rows: sh2, textCols: [0, 1], colWidths: [12, 14, 12, 16, 10, 10, 10, 11, 28, 14, 12, 12, 14, 14]
       },
       {
-        name: '3_작업자별_생산성',
-        headers: ['작업일자', '공정', '작업자', '담당 브랜드', 'Wavekey 수', '완료 라인', '처리수량', '결품수량', '시작시각', '종료시각', '총경과(분)', '휴게차감(분)', '순수시간(분)', '개인 UPH'],
-        rows: sh3, textCols: [0], colWidths: [12, 10, 12, 20, 11, 10, 10, 10, 10, 10, 11, 12, 12, 12]
+        name: '3_작업자별',
+        headers: ['작업일자', '작업자', '공정', '담당 브랜드', 'Wavekey 수', '완료 라인', '처리수량', '결품수량', '시작시각', '종료시각', '총경과(분)', '휴게차감(분)', '순수시간(분)', '개인 UPH'],
+        rows: sh3, textCols: [0], colWidths: [12, 12, 12, 20, 11, 10, 10, 10, 10, 10, 11, 12, 12, 12]
       }
     ]);
     if (ok) toast(`${fname} 다운로드 완료`);

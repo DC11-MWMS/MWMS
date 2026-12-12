@@ -1199,6 +1199,8 @@
           <button id="kbB2bStoreBtn" onclick="toggleKeyboard('b2bStoreInput', this)" style="width:44px;margin-top:0;background-color:#475569;padding:0;font-size:18px;">⌨</button>
         </div>
 
+        <div id="b2bOgFilterRow" class="ptl-tote-filter-row" style="margin-bottom:6px;"></div>
+
         <div class="ptl-tote-filter-row" style="margin-bottom:6px;">
           <button id="b2bRf-ALL" class="ptl-tf-btn active" onclick="setB2bRegionFilter('ALL')">전체 권역</button>
           <button id="b2bRf-수도권" class="ptl-tf-btn" onclick="setB2bRegionFilter('수도권')">수도권</button>
@@ -1476,10 +1478,12 @@
       storerkey: 'HMOMNI',
       shipDate: '',
       waybillStores: ['KR0060'],
+      activeOrderGroups: ['ALLO', 'AREPL', 'MREPL'],
       regionMap: {},
       storesCache: [],
       storeFilter: 'REMAIN',
       regionFilter: 'ALL',
+      ogFilter: 'ALL',
       storeCode: '',
       mbolkeys: '',
       requireWaybill: false,
@@ -4848,10 +4852,10 @@
     async function loadB2bWaybillStores() {
       try {
         var results = await Promise.all([
-          window.sceFetch("oso_ui_configs?config_key=eq.B2B_SHIP_WAYBILL_STORES&limit=1").catch(function() { return []; }),
+          window.sceFetch("oso_ui_configs?config_key=in.(B2B_SHIP_WAYBILL_STORES,B2B_SHIP_ACTIVE_ORDERGROUPS)").catch(function() { return []; }),
           window.sceFetch("oso_store_regions?select=store_code,region&order=store_code.asc").catch(function() { return []; })
         ]);
-        var rows = results[0];
+        var cfgRows = results[0] || [];
         var regRows = results[1] || [];
 
         b2bState.regionMap = {};
@@ -4860,14 +4864,56 @@
           if (sc) b2bState.regionMap[sc] = String(r.region || '').trim() || '미등록';
         });
 
-        if (rows && rows.length && Array.isArray(rows[0].config_value)) {
-          b2bState.waybillStores = rows[0].config_value
-            .map(function(x) { return String(x || '').trim().toUpperCase(); })
-            .filter(Boolean);
-          return;
-        }
+        var foundWb = false;
+        var foundOg = false;
+        cfgRows.forEach(function(r) {
+          if (r.config_key === 'B2B_SHIP_WAYBILL_STORES' && Array.isArray(r.config_value)) {
+            b2bState.waybillStores = r.config_value
+              .map(function(x) { return String(x || '').trim().toUpperCase(); })
+              .filter(Boolean);
+            foundWb = true;
+          }
+          if (r.config_key === 'B2B_SHIP_ACTIVE_ORDERGROUPS' && Array.isArray(r.config_value)) {
+            b2bState.activeOrderGroups = r.config_value
+              .map(function(x) { return String(x || '').trim().toUpperCase(); })
+              .filter(Boolean);
+            foundOg = true;
+          }
+        });
+        if (!foundWb) b2bState.waybillStores = ['KR0060'];
+        if (!foundOg) b2bState.activeOrderGroups = ['ALLO', 'AREPL', 'MREPL'];
+        renderB2bOgFilterButtons();
+        return;
       } catch (e) {}
       b2bState.waybillStores = ['KR0060'];
+      b2bState.activeOrderGroups = ['ALLO', 'AREPL', 'MREPL'];
+      renderB2bOgFilterButtons();
+    }
+
+    function isB2bOgActive(og) {
+      var k = String(og || '').trim().toUpperCase();
+      if (!k) return true;
+      return b2bState.activeOrderGroups.indexOf(k) !== -1;
+    }
+
+    function renderB2bOgFilterButtons() {
+      var row = document.getElementById('b2bOgFilterRow');
+      if (!row) return;
+      var btns = ['ALL'].concat(b2bState.activeOrderGroups || []);
+      if (b2bState.ogFilter !== 'ALL' && b2bState.activeOrderGroups.indexOf(b2bState.ogFilter) === -1) {
+        b2bState.ogFilter = 'ALL';
+      }
+      row.innerHTML = btns.map(function(og) {
+        var label = og === 'ALL' ? '전체 OG' : og;
+        var act = b2bState.ogFilter === og ? ' active' : '';
+        return '<button class="ptl-tf-btn' + act + '" onclick="setB2bOgFilter('' + esc(og) + '')">' + esc(label) + '</button>';
+      }).join('');
+    }
+
+    function setB2bOgFilter(og) {
+      b2bState.ogFilter = og;
+      renderB2bOgFilterButtons();
+      renderB2bStoreList();
     }
 
     function isB2bWaybillStore(storeCode) {
@@ -4929,11 +4975,68 @@
     }
 
     async function refreshB2bStoresDataOnly() {
-      var data = await rpcCall('b2b_ship_get_store_summary', {
-        p_storerkey: b2bState.storerkey,
-        p_ship_date: b2bState.shipDate
+      var allTotes = [];
+      var pageSize = 1000;
+      for (var from = 0; from < 20000; from += pageSize) {
+        var chunk = await window.sceFetch(
+          'b2b_ship_totes?storerkey=eq.' + encodeURIComponent(b2bState.storerkey)
+          + '&ship_date=eq.' + encodeURIComponent(b2bState.shipDate)
+          + '&select=store_code,mbolkey,ordergroup,ctn_type,is_checked&order=store_code.asc',
+          { headers: { 'Range-Unit': 'items', 'Range': from + '-' + (from + pageSize - 1) } }
+        );
+        if (!Array.isArray(chunk) || !chunk.length) break;
+        allTotes = allTotes.concat(chunk);
+        if (chunk.length < pageSize) break;
+      }
+
+      var map = {};
+      allTotes.forEach(function(t) {
+        if (!isB2bOgActive(t.ordergroup)) return;
+        var sc = String(t.store_code || '').trim().toUpperCase();
+        if (!sc) return;
+        if (!map[sc]) {
+          map[sc] = {
+            store_code: sc,
+            mbolMap: {},
+            ogMap: {},
+            total_totes: 0,
+            checked_totes: 0,
+            tote_total: 0,
+            tote_checked: 0,
+            hang_total: 0,
+            hang_checked: 0
+          };
+        }
+        var rec = map[sc];
+        if (t.mbolkey) rec.mbolMap[t.mbolkey] = true;
+        if (t.ordergroup) rec.ogMap[String(t.ordergroup).trim().toUpperCase()] = true;
+        rec.total_totes += 1;
+        var isHang = String(t.ctn_type || '').toUpperCase() === 'HANG';
+        if (isHang) rec.hang_total += 1;
+        else rec.tote_total += 1;
+        if (t.is_checked) {
+          rec.checked_totes += 1;
+          if (isHang) rec.hang_checked += 1;
+          else rec.tote_checked += 1;
+        }
       });
-      b2bState.storesCache = Array.isArray(data) ? data : [];
+
+      b2bState.storesCache = Object.keys(map).sort().map(function(sc) {
+        var r = map[sc];
+        var ogList = Object.keys(r.ogMap).sort();
+        return {
+          store_code: r.store_code,
+          mbolkeys: Object.keys(r.mbolMap).sort().join(', '),
+          ordergroups: ogList.join(', '),
+          og_list: ogList,
+          total_totes: r.total_totes,
+          checked_totes: r.checked_totes,
+          tote_total: r.tote_total,
+          tote_checked: r.tote_checked,
+          hang_total: r.hang_total,
+          hang_checked: r.hang_checked
+        };
+      });
     }
 
     async function refreshB2bStores() {
@@ -4960,6 +5063,7 @@
       var listEl = document.getElementById('b2bStoreList');
       var filtered = b2bState.storesCache.filter(function(st) {
         var reg = getB2bRegion(st.store_code);
+        if (b2bState.ogFilter !== 'ALL' && (!st.og_list || st.og_list.indexOf(b2bState.ogFilter) === -1)) return false;
         if (b2bState.regionFilter !== 'ALL' && reg !== b2bState.regionFilter) return false;
         var t = Number(st.total_totes) || 0;
         var c = Number(st.checked_totes) || 0;
@@ -4984,7 +5088,8 @@
         var reg = getB2bRegion(st.store_code);
         var regTag = '<span class="b2b-reg-tag ' + getB2bRegionClass(reg) + '">' + esc(reg) + '</span>';
         var wbTag = isB2bWaybillStore(st.store_code) ? '<span class="b2b-wb-tag">송장필수</span>' : '';
-        var subTxt = 'TOTE ' + (st.tote_checked || 0) + '/' + (st.tote_total || 0)
+        var subTxt = (st.ordergroups ? (st.ordergroups + ' · ') : '')
+          + 'TOTE ' + (st.tote_checked || 0) + '/' + (st.tote_total || 0)
           + ' · Hang ' + (st.hang_checked || 0) + '/' + (st.hang_total || 0);
 
         return '<button class="b2b-store-row ' + rowCls + '" onclick="enterB2bStore(\'' + esc(st.store_code) + '\')">'
@@ -5434,7 +5539,7 @@
           + '&store_code=eq.' + encodeURIComponent(b2bState.storeCode)
           + '&is_checked=eq.false&order=dropid.asc&limit=500'
         );
-        var list = Array.isArray(rows) ? rows : [];
+        var list = (Array.isArray(rows) ? rows : []).filter(function(t) { return isB2bOgActive(t.ordergroup); });
         document.getElementById('b2bMissingTitle').textContent = '[' + b2bState.storeCode + '] 미스캔 토트 (' + list.length + '건)';
         if (!list.length) {
           document.getElementById('b2bMissingList').innerHTML = '<div style="text-align:center;padding:18px;color:#15803D;font-weight:800;">모든 토트 검수가 완료되었습니다.</div>';
