@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v1.9.3 - ADMIN/MANAGER Loadkey 배치 삭제 기능)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v2.0.3 - 배치 삭제 후 새 토트배치설정 즉시 재적용·Loadkey 자동입력)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -24,8 +24,19 @@
 
   const DEFAULT_ALLOC_CFG = {
     cart_fill_order: 'FRONT_FIRST',
-    side_balance: 'RIGHT_FIRST',
+    side_balance: 'RIGHT_FULL',
+    dolly_scope: 'CART1_ONLY',
+    dolly_max_count: 2,
     sku_grouping: true
+  };
+
+  const DEFAULT_GAME_CFG = {
+    enabled: false,         // 기본 OFF (ADMIN이 활성화해야 작업자에게 표시)
+    combo_sec: 6,
+    fire_effect: true,
+    score_mode: 'PERSONAL', // 'PERSONAL'(기본: 개인 기준) | 'TEAM'(배치 공동 기준)
+    star2_uph: 120,
+    star3_uph: 180
   };
 
   const DEFAULT_BREAK_TIMES = [
@@ -82,15 +93,19 @@
     labelCfg: Object.assign({}, DEFAULT_LABEL_CFG),
     allocDefaultCfg: Object.assign({}, DEFAULT_ALLOC_CFG),
     allocCfg: Object.assign({}, DEFAULT_ALLOC_CFG),
+    gameCfg: Object.assign({}, DEFAULT_GAME_CFG),
     countryOverrides: {},      // num_code -> alpha2
     countryOverrideRows: [],
     breakTimes: DEFAULT_BREAK_TIMES.slice(),
 
     // Status & History caches
     dashboardZones: [],
+    statsStartDate: '',
+    statsEndDate: '',
     workerStatsDate: '',
     workerStats: [],
     batchStats: [],
+    dailyStats: [],
     editItemTarget: null,
     historyRows: [],
     historyQuery: '',
@@ -451,11 +466,13 @@
     return bestMat;
   }
 
-  function getPdaAccessUrl() {
+  function getPdaAccessUrl(zoneId) {
+    const z = zoneId || P.currentZoneId || '';
+    const rel = z ? ('./pda.html?zone=' + encodeURIComponent(z)) : './pda.html';
     try {
-      return new URL('./pda.html', window.location.href).href;
+      return new URL(rel, window.location.href).href;
     } catch (e) {
-      return './pda.html';
+      return rel;
     }
   }
 
@@ -1300,7 +1317,7 @@
     const [zones, overrides, uiRows] = await Promise.all([
       window.sceFetch('ptl_zones?order=zone_id.asc').catch(() => []),
       window.sceFetch('ptl_country_overrides?order=num_code.asc').catch(() => []),
-      window.sceFetch('oso_ui_configs?config_key=in.(PTL_LABEL_CONFIG,PTL_ALLOC_DEFAULT,PTL_ALLOC_CONFIG,OSO_BREAK_TIMES)').catch(() => [])
+      window.sceFetch('oso_ui_configs?config_key=in.(PTL_LABEL_CONFIG,PTL_ALLOC_DEFAULT,PTL_ALLOC_CONFIG,PTL_GAME_CONFIG,OSO_BREAK_TIMES)').catch(() => [])
     ]);
 
     P.zonesMap = {};
@@ -1323,6 +1340,9 @@
       }
       if (u.config_key === 'PTL_ALLOC_CONFIG' && u.config_value) {
         loadedCurrentAlloc = u.config_value;
+      }
+      if (u.config_key === 'PTL_GAME_CONFIG' && u.config_value) {
+        P.gameCfg = Object.assign({}, DEFAULT_GAME_CFG, u.config_value);
       }
       if (u.config_key === 'OSO_BREAK_TIMES' && Array.isArray(u.config_value)) {
         P.breakTimes = u.config_value;
@@ -1389,9 +1409,7 @@
   function syncWorkerModeBodyClass() {
     const active = !!(P.mounted && P.workerMode);
     document.body.classList.toggle('ptl-worker-mode', active);
-    const z = P.zonesMap[P.currentZoneId];
-    const pcScanShown = active && P.currentTab === 'BOARD' && !!P.activeBatch && P.activeBatch.status === 'ACTIVE' && !!(z && z.pc_scan_enabled);
-    document.body.classList.toggle('ptl-pc-scan-active', pcScanShown);
+    document.body.classList.remove('ptl-pc-scan-active');
   }
 
   function updateFullscreenBtnUI() {
@@ -1455,16 +1473,21 @@
     P.storerkey = (!activeSt || activeSt === 'ALL') ? 'HMOMNI' : activeSt;
     P.fixedZoneId = window.PTL_CORE ? window.PTL_CORE.detectFixedZoneId(u.login_id) : null;
 
+    const today = todayYMD();
+    P.workerStatsDate = today;
+    P.statsStartDate = today;
+    P.statsEndDate = today;
+
     if (P.fixedZoneId) {
       P.currentZoneId = P.fixedZoneId;
-      P.workerMode = true; // PTL1~PTL8 고정 동 계정은 로그인 즉시 대형 작업자 모드 진입
+      P.workerMode = true;   // PTL1~PTL8 고정 동 계정은 로그인 즉시 해당 동 작업자 모드(현황) 진입
+      P.currentTab = 'BOARD';
     } else {
       const savedZone = localStorage.getItem('DC11_PTL_LAST_ZONE');
       P.currentZoneId = (savedZone && ZONE_IDS.includes(savedZone)) ? savedZone : 'PTL1';
       P.workerMode = false;
+      P.currentTab = 'STATUS'; // 그 외 모든 계정(ADMIN/MANAGER/작업자)은 전체 현황(8개 동)이 첫 화면
     }
-    P.currentTab = 'BOARD';
-    P.workerStatsDate = todayYMD();
 
     await loadPtlConfigs();
     syncWorkerModeBodyClass();
@@ -1472,7 +1495,11 @@
     document.addEventListener('keydown', onGlobalBarcodeKeydown);
     document.addEventListener('fullscreenchange', updateFullscreenBtnUI);
 
-    await Promise.all([checkBridgeStatus(), loadZoneBoardData(true)]);
+    if (P.currentTab === 'BOARD') {
+      await Promise.all([checkBridgeStatus(), loadZoneBoardData(true)]);
+    } else {
+      await Promise.all([checkBridgeStatus(), loadStatusTab(false)]);
+    }
     P.fallbackPollTimer = setInterval(fallbackIncrementalSync, 5000);
   }
   window.renderPtlPage = renderPtlPage;
@@ -1853,10 +1880,7 @@
             `}
           </div>
           <div class="ptl-wm-sub-right">
-            <label class="ptl-switch-label ${isPcScan ? 'on' : ''}" style="padding:3px 8px;font-size:11.5px;" title="PC 유선 스캐너로 직접 분류 투입">
-              <input type="checkbox" ${isPcScan ? 'checked' : ''} onchange="window._ptl.togglePcScan(this.checked)">
-              <span>${isPcScan ? 'PC 스캔 허용' : '현황 전용'}</span>
-            </label>
+            <a class="btn btn-primary btn-sm" style="background:#0284C7;text-decoration:none;" href="${esc(getPdaAccessUrl(P.currentZoneId))}" target="_blank" rel="noopener" title="PC에서 작업자 ID로 별도 로그인하여 스캔 (좌/우 4카트 레이아웃 포함)">PDA 스캔 열기</a>
             ${hasBatch ? `
               <button class="btn btn-navy btn-sm" onclick="window._ptl.openPrintModal()">라벨 출력</button>
               <button class="btn btn-outline btn-sm" onclick="window._ptl.openShortageModal()">잔여 미투입</button>
@@ -1875,10 +1899,7 @@
             <label for="ptl-lk-input" style="font-size:12px;font-weight:800;color:var(--ms-navy);">Loadkey</label>
             <input type="text" id="ptl-lk-input" class="ptl-lk-input" placeholder="Loadkey 입력/스캔" onkeydown="if(event.key==='Enter') window._ptl.requestLoadQuery()">
             <button id="ptl-btn-load" class="btn btn-primary" onclick="window._ptl.requestLoadQuery()">조회</button>
-            <label class="ptl-switch-label ${isPcScan ? 'on' : ''}" title="PC 유선 스캐너로 직접 분류 투입 (PDA와 동시 협업 가능)">
-              <input type="checkbox" ${isPcScan ? 'checked' : ''} onchange="window._ptl.togglePcScan(this.checked)">
-              <span>${isPcScan ? 'PC 스캔 허용' : '현황 전용 (스캔 잠금)'}</span>
-            </label>
+            <a class="btn btn-primary" style="background:#0284C7;text-decoration:none;" href="${esc(getPdaAccessUrl(P.currentZoneId))}" target="_blank" rel="noopener" title="PC에서 작업자 ID로 별도 로그인하여 스캔 (좌/우 4카트 레이아웃 포함)">PDA 스캔 열기</a>
           </div>
           <div class="ptl-ctrl-right">
             ${hasBatch ? `
@@ -1934,7 +1955,7 @@
     wrap.innerHTML = `
       ${topControlsHtml}
 
-      ${hasBatch && isPcScan && b.status === 'ACTIVE' ? renderPcScanPanelHtml() : ''}
+
 
       <div class="ptl-board-card">
         <div class="ptl-board-legend">
@@ -2118,10 +2139,17 @@
 
     let cellsHtml = '';
     let mappedCount = 0;
+    const rowCounts = [0, 0, 0, 0, 0];
+    let maxRowOffset = -1;
     for (let r = opts.rowStart; r < opts.rowStart + 5; r++) {
+      const rowOff = r - opts.rowStart;
       opts.tiers.forEach((tier) => {
         const slotNo = opts.baseSlot + (6 - tier) * 10 + r;
-        if (P.totesMap.has(slotNo)) mappedCount++;
+        if (P.totesMap.has(slotNo)) {
+          mappedCount++;
+          rowCounts[rowOff]++;
+          if (rowOff > maxRowOffset) maxRowOffset = rowOff;
+        }
         cellsHtml += renderSingleSlotCellHtml(slotNo);
       });
     }
@@ -2129,8 +2157,16 @@
     const hasBatch = !!P.activeBatch;
     const isUnused = hasBatch && mappedCount === 0;
     const unusedCls = isUnused ? ' unused-cart' : '';
+    const isDollyCart = hasBatch && opts.dockPos >= 2 && mappedCount >= 1 && mappedCount <= 12
+      && maxRowOffset <= 1
+      && (rowCounts[1] === 0 || rowCounts[0] === 6);
+    const dollyCnt = isDollyCart ? Math.ceil(mappedCount / 6) : 0;
     const hbarText = hasBatch
-      ? (isUnused ? `${th.cartLabel} (미사용)` : `${th.cartLabel} · ${mappedCount}토트`)
+      ? (isUnused
+          ? `${th.cartLabel} (미사용)`
+          : (isDollyCart
+              ? `${th.cartLabel} · 돌리 ${dollyCnt}대 (${mappedCount}토트)`
+              : `${th.cartLabel} · ${mappedCount}토트`))
       : `${th.cartLabel} (${opts.slotRangeText})`;
 
     const labelHtml = `
@@ -2213,8 +2249,8 @@
           <div class="ptl-work-aisle">
             <div class="ptl-aisle-top">
               <span class="ptl-aisle-front">▲ PC 정면</span>
-              <a class="ptl-pda-qr-card" href="${esc(getPdaAccessUrl())}" target="_blank" rel="noopener" title="PDA 접속: ${esc(getPdaAccessUrl())}">
-                ${renderQrSvgHtml(getPdaAccessUrl())}
+              <a class="ptl-pda-qr-card" href="${esc(getPdaAccessUrl(P.currentZoneId))}" target="_blank" rel="noopener" title="PDA 접속: ${esc(getPdaAccessUrl(P.currentZoneId))}">
+                ${renderQrSvgHtml(getPdaAccessUrl(P.currentZoneId))}
                 <span class="ptl-pda-qr-lbl">PDA링크</span>
               </a>
             </div>
@@ -2478,6 +2514,8 @@
     if (btn) btn.disabled = true;
 
     try {
+      // 조회 직전 최신 토트 배치 설정을 다시 읽어 payload에 직접 실어 보냄 (삭제 후 재조회 시 새 설정 100% 반영)
+      await loadPtlConfigs().catch(() => {});
       const u = getUser();
       const created = await window.sceFetch('bridge_jobs', {
         method: 'POST',
@@ -2490,6 +2528,7 @@
             storerkey: P.storerkey,
             loadkey: lk,
             overwrite,
+            alloc_cfg: Object.assign({}, DEFAULT_ALLOC_CFG, P.allocCfg || {}),
             requested_by: u.login_id || ''
           },
           status: 'PENDING',
@@ -2517,7 +2556,8 @@
             if (btn) btn.disabled = false;
             if (inp) inp.value = '';
             const r = j.result || {};
-            setJobBanner('done', `<span>Loadkey <strong>${esc(lk)}</strong> 조회 완료 · <strong>${r.total_totes || 0}토트 / ${(r.total_qty || 0).toLocaleString()}개</strong></span><button class="btn btn-outline btn-sm" onclick="document.getElementById('ptl-job-banner').className='ptl-job-banner'">닫기</button>`);
+            const allocTag = r.alloc_summary ? ` · <span style="color:#0369A1;">[${esc(r.alloc_summary)}]</span>` : '';
+            setJobBanner('done', `<span>Loadkey <strong>${esc(lk)}</strong> 조회 완료 · <strong>${r.total_totes || 0}토트 / ${(r.total_qty || 0).toLocaleString()}개</strong>${allocTag}</span><button class="btn btn-outline btn-sm" onclick="document.getElementById('ptl-job-banner').className='ptl-job-banner'">닫기</button>`);
             toast(`Loadkey ${lk} 조회 완료 (${r.total_totes || 0}토트 / ${r.total_qty || 0}개)`);
 
             P.lastPcResult = null;
@@ -2798,6 +2838,12 @@
         headers: { 'Prefer': 'return=minimal' }
       });
 
+      // 2-2. 생산성 장기 아카이브에서도 삭제된 배치 기록 정리
+      await window.sceFetch(
+        `mwms_prod_group_archive?module=eq.PTL&source_batch_id=eq.${encodeURIComponent(batchId)}`,
+        { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } }
+      ).catch(() => {});
+
       if (document.getElementById('modal-ptl-shortage')?.classList.contains('open')) {
         window.closeModal('modal-ptl-shortage');
       }
@@ -2824,10 +2870,13 @@
         P.lastPcResult = null;
       }
 
-      toast(`[${target.zone_id}] Loadkey ${target.loadkey} 배치가 삭제되었습니다.`);
+      const deletedLoadkey = String(target.loadkey || '');
+      toast(`[${target.zone_id}] Loadkey ${deletedLoadkey} 배치 삭제 완료 — 설정 변경 후 [조회] 시 새 배치로 적용됩니다.`);
 
       if (P.currentTab === 'BOARD') {
         await loadZoneBoardData(true);
+        const lkInp = document.getElementById('ptl-lk-input');
+        if (lkInp && deletedLoadkey) lkInp.value = deletedLoadkey;
       } else if (P.currentTab === 'HISTORY') {
         await loadHistoryTab();
       } else if (P.currentTab === 'STATUS') {
@@ -3385,32 +3434,193 @@
     printWin.document.close();
   }
 
-  // ================= 탭 2: 공용 작업 현황 (8개 동 관제 + UPH) =================
+  // ================= 탭 2: 공용 작업 현황 (8개 동 관제 + 3계층 생산성 · 장기 아카이브 · 엑셀) =================
+  function shiftDateYMD(daysDelta) {
+    const d = new Date();
+    d.setDate(d.getDate() + daysDelta);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  function firstOfMonthYMD() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-01`;
+  }
+
+  function calcBatchProductivityMetrics(bs) {
+    const workers = Array.isArray(bs.workers) ? bs.workers : [];
+    const actualWorkers = workers.filter((w) => (Number(w.net_qty) || 0) > 0);
+    const workerCount = actualWorkers.length;
+    const scannedQty = Number(bs.actual_scanned_qty != null ? bs.actual_scanned_qty : bs.scanned_qty) || 0;
+
+    const elapsedRawMin = (bs.first_scan_at && bs.last_scan_at)
+      ? Math.max(1, Math.round((new Date(bs.last_scan_at) - new Date(bs.first_scan_at)) / 60000))
+      : 0;
+    const elapsedBreak = calcBreakOverlapMinutes(bs.first_scan_at, bs.last_scan_at);
+    const pureElapsedMin = elapsedRawMin > 0 ? Math.max(1, elapsedRawMin - elapsedBreak) : 0;
+
+    let totalManMin = 0;
+    actualWorkers.forEach((w) => {
+      if (w.first_at && w.last_at) {
+        const wTotal = Math.max(1, Math.round((new Date(w.last_at) - new Date(w.first_at)) / 60000));
+        const wBreak = calcBreakOverlapMinutes(w.first_at, w.last_at);
+        totalManMin += Math.max(1, wTotal - wBreak);
+      }
+    });
+
+    const lineUph = pureElapsedMin > 0 ? Math.round((scannedQty / pureElapsedMin) * 60) : 0;
+    const perWorkerUph = totalManMin > 0 ? Math.round((scannedQty / totalManMin) * 60) : 0;
+    const pct = bs.total_qty > 0 ? Math.min(100, Math.round(((bs.scanned_qty + bs.shortage_qty) / bs.total_qty) * 100)) : 0;
+    const workDate = bs.work_date || (bs.first_scan_at ? formatDT(bs.first_scan_at).slice(0, 10) : (bs.started_at ? formatDT(bs.started_at).slice(0, 10) : P.statsStartDate));
+
+    return {
+      workDate,
+      workerCount,
+      workerNames: actualWorkers.map((w) => `${w.worker_name}(${w.net_qty})`).join(', '),
+      scannedQty,
+      pureElapsedMin,
+      totalManMin,
+      lineUph,
+      perWorkerUph,
+      pct
+    };
+  }
+
+  function calcWorkerRowMetrics(s) {
+    const totalMin = (s.start_at && s.end_at)
+      ? Math.max(1, Math.round((new Date(s.end_at) - new Date(s.start_at)) / 60000))
+      : 0;
+    const breakMin = calcBreakOverlapMinutes(s.start_at, s.end_at);
+    const pureMin = totalMin > 0 ? Math.max(1, totalMin - breakMin) : 0;
+    const netQty = Number(s.net_qty) || 0;
+    const uph = pureMin > 0 ? Math.round((netQty / pureMin) * 60) : 0;
+    const workDate = s.work_date || P.statsStartDate;
+    return { workDate, totalMin, breakMin, pureMin, netQty, uph };
+  }
+
+  function buildDailyOverallStats() {
+    const dayMap = new Map();
+
+    const ensureDay = (d) => {
+      if (!dayMap.has(d)) {
+        dayMap.set(d, {
+          work_date: d,
+          batch_count: 0,
+          done_batch_count: 0,
+          total_qty: 0,
+          scanned_qty: 0,
+          shortage_qty: 0,
+          workerIds: new Set(),
+          total_man_min: 0,
+          batch_uph_sum: 0,
+          batch_uph_cnt: 0
+        });
+      }
+      return dayMap.get(d);
+    };
+
+    (P.batchStats || []).forEach((bs) => {
+      const m = calcBatchProductivityMetrics(bs);
+      const rec = ensureDay(m.workDate);
+      rec.batch_count += 1;
+      if (bs.status === 'DONE' || bs.status === 'SHORTAGE_DONE') rec.done_batch_count += 1;
+      rec.total_qty += Number(bs.total_qty) || 0;
+      rec.shortage_qty += Number(bs.shortage_qty) || 0;
+      if (m.lineUph > 0) {
+        rec.batch_uph_sum += m.lineUph;
+        rec.batch_uph_cnt += 1;
+      }
+      if (!P.workerStats || !P.workerStats.length) {
+        rec.scanned_qty += m.scannedQty;
+        rec.total_man_min += m.totalManMin;
+        (bs.workers || []).forEach((w) => {
+          if ((Number(w.net_qty) || 0) > 0) rec.workerIds.add(String(w.worker_id || w.worker_name));
+        });
+      }
+    });
+
+    (P.workerStats || []).forEach((s) => {
+      const m = calcWorkerRowMetrics(s);
+      if (m.netQty <= 0) return;
+      const rec = ensureDay(m.workDate);
+      rec.scanned_qty += m.netQty;
+      rec.total_man_min += m.pureMin;
+      rec.workerIds.add(String(s.worker_id || s.worker_name));
+    });
+
+    const list = Array.from(dayMap.values()).map((r) => {
+      const overallUph = r.total_man_min > 0 ? Math.round((r.scanned_qty / r.total_man_min) * 60) : 0;
+      const avgBatchUph = r.batch_uph_cnt > 0 ? Math.round(r.batch_uph_sum / r.batch_uph_cnt) : 0;
+      return {
+        work_date: r.work_date,
+        batch_count: r.batch_count,
+        done_batch_count: r.done_batch_count,
+        total_qty: r.total_qty,
+        scanned_qty: r.scanned_qty,
+        shortage_qty: r.shortage_qty,
+        worker_count: r.workerIds.size,
+        total_man_min: r.total_man_min,
+        overall_uph: overallUph,
+        avg_batch_uph: avgBatchUph
+      };
+    });
+
+    list.sort((a, b) => String(b.work_date).localeCompare(String(a.work_date)));
+    P.dailyStats = list;
+    return list;
+  }
+
   async function loadStatusTab(silent) {
     const wrap = document.getElementById('ptl-body-STATUS');
     if (!wrap) return;
     if (!silent) {
-      wrap.innerHTML = '<div class="table-card" style="padding:28px;text-align:center;color:var(--text-muted);">8개 동 현황과 작업자 실적을 집계하는 중입니다...</div>';
+      wrap.innerHTML = '<div class="table-card" style="padding:28px;text-align:center;color:var(--text-muted);">8개 동 현황과 3계층 생산성을 집계하는 중입니다...</div>';
     }
 
+    const startD = P.statsStartDate || todayYMD();
+    const endD = P.statsEndDate || startD;
+    P.statsStartDate = startD;
+    P.statsEndDate = endD;
+
     try {
-      const [zonesDash, workerStats, batchStats] = await Promise.all([
+      const [zonesDash, reportRes] = await Promise.all([
         window.sceFetch('rpc/ptl_get_zone_dashboard', {
           method: 'POST',
           body: JSON.stringify({ p_storerkey: P.storerkey })
         }),
-        window.sceFetch('rpc/ptl_get_worker_stats', {
+        window.sceFetch('rpc/ptl_get_productivity_report', {
           method: 'POST',
-          body: JSON.stringify({ p_storerkey: P.storerkey, p_work_date: P.workerStatsDate })
-        }),
-        window.sceFetch('rpc/ptl_get_batch_productivity', {
-          method: 'POST',
-          body: JSON.stringify({ p_storerkey: P.storerkey, p_work_date: P.workerStatsDate, p_limit: 60 })
-        }).catch(() => [])
+          body: JSON.stringify({
+            p_storerkey: P.storerkey,
+            p_start_date: startD,
+            p_end_date: endD
+          })
+        }).catch(() => null)
       ]);
+
       P.dashboardZones = Array.isArray(zonesDash) ? zonesDash : [];
-      P.workerStats = Array.isArray(workerStats) ? workerStats : [];
-      P.batchStats = Array.isArray(batchStats) ? batchStats : [];
+
+      if (reportRes && (Array.isArray(reportRes.batches) || Array.isArray(reportRes.workers))) {
+        P.batchStats = Array.isArray(reportRes.batches) ? reportRes.batches : [];
+        P.workerStats = Array.isArray(reportRes.workers) ? reportRes.workers : [];
+      } else {
+        // SQL v3 패치 이전 환경 호환 폴백
+        const [wStats, bStats] = await Promise.all([
+          window.sceFetch('rpc/ptl_get_worker_stats', {
+            method: 'POST',
+            body: JSON.stringify({ p_storerkey: P.storerkey, p_work_date: endD })
+          }).catch(() => []),
+          window.sceFetch('rpc/ptl_get_batch_productivity', {
+            method: 'POST',
+            body: JSON.stringify({ p_storerkey: P.storerkey, p_work_date: endD, p_limit: 100 })
+          }).catch(() => [])
+        ]);
+        P.workerStats = Array.isArray(wStats) ? wStats : [];
+        P.batchStats = Array.isArray(bStats) ? bStats : [];
+      }
+
+      buildDailyOverallStats();
       renderStatusTabUI();
     } catch (err) {
       wrap.innerHTML = `<div class="table-card" style="padding:24px;text-align:center;color:var(--danger);">현황 조회 실패: ${esc(err.message)}</div>`;
@@ -3461,129 +3671,214 @@
       </div>`;
     }).join('');
 
-    const statsRowsHtml = P.workerStats.map((s) => {
-      const totalMin = (s.start_at && s.end_at)
-        ? Math.max(1, Math.round((new Date(s.end_at) - new Date(s.start_at)) / 60000))
-        : 0;
-      const breakMin = calcBreakOverlapMinutes(s.start_at, s.end_at);
-      const pureMin = totalMin > 0 ? Math.max(1, totalMin - breakMin) : 0;
-      const netQty = Number(s.net_qty) || 0;
-      const uph = pureMin > 0 ? Math.round((netQty / pureMin) * 60) : 0;
-
-      return `<tr>
-        <td><strong>${esc(s.worker_name)}</strong> <span style="font-size:11px;color:var(--text-muted);">(${esc(s.worker_id)})</span></td>
-        <td>${(s.zones || []).join(', ') || '-'}</td>
-        <td>${(s.loadkeys || []).length}건</td>
-        <td><strong>${netQty.toLocaleString()}개</strong>${s.undo_qty > 0 ? ` <span style="color:var(--text-muted);font-size:11px;">(취소 ${s.undo_qty})</span>` : ''}</td>
-        <td>${formatHM(s.start_at)}</td>
-        <td>${formatHM(s.end_at)}</td>
-        <td>${fmtMins(totalMin)}</td>
-        <td style="color:var(--text-sub);">${breakMin > 0 ? `-${breakMin}분` : '0분'}</td>
-        <td><strong>${fmtMins(pureMin)}</strong></td>
-        <td><span class="ptl-uph-pill">${uph.toLocaleString()} /h</span></td>
-      </tr>`;
-    }).join('') || '<tr><td colspan="10" class="empty-row">해당 일자의 분류 실적이 없습니다.</td></tr>';
-
-    function calcBatchProductivityMetrics(bs) {
-      const workers = Array.isArray(bs.workers) ? bs.workers : [];
-      const actualWorkers = workers.filter((w) => (Number(w.net_qty) || 0) > 0);
-      const workerCount = actualWorkers.length;
-      const scannedQty = Number(bs.actual_scanned_qty != null ? bs.actual_scanned_qty : bs.scanned_qty) || 0;
-
-      const elapsedRawMin = (bs.first_scan_at && bs.last_scan_at)
-        ? Math.max(1, Math.round((new Date(bs.last_scan_at) - new Date(bs.first_scan_at)) / 60000))
-        : 0;
-      const elapsedBreak = calcBreakOverlapMinutes(bs.first_scan_at, bs.last_scan_at);
-      const pureElapsedMin = elapsedRawMin > 0 ? Math.max(1, elapsedRawMin - elapsedBreak) : 0;
-
-      let totalManMin = 0;
-      actualWorkers.forEach((w) => {
-        if (w.first_at && w.last_at) {
-          const wTotal = Math.max(1, Math.round((new Date(w.last_at) - new Date(w.first_at)) / 60000));
-          const wBreak = calcBreakOverlapMinutes(w.first_at, w.last_at);
-          totalManMin += Math.max(1, wTotal - wBreak);
-        }
-      });
-
-      const lineUph = pureElapsedMin > 0 ? Math.round((scannedQty / pureElapsedMin) * 60) : 0;
-      const perWorkerUph = totalManMin > 0 ? Math.round((scannedQty / totalManMin) * 60) : 0;
-      return {
-        workerCount,
-        workerNames: actualWorkers.map((w) => `${w.worker_name}(${w.net_qty})`).join(', '),
-        scannedQty,
-        pureElapsedMin,
-        totalManMin,
-        lineUph,
-        perWorkerUph
-      };
-    }
-
-    const batchRowsHtml = P.batchStats.map((bs) => {
-      const m = calcBatchProductivityMetrics(bs);
-      const pct = bs.total_qty > 0 ? Math.min(100, Math.round(((bs.scanned_qty + bs.shortage_qty) / bs.total_qty) * 100)) : 0;
-      return `<tr>
-        <td><strong>${esc(bs.zone_id)}</strong></td>
-        <td style="font-family:Consolas,monospace;font-weight:800;">${esc(bs.loadkey)}</td>
-        <td>${renderBatchStatusBadge(bs.status)}</td>
-        <td><strong>${bs.scanned_qty.toLocaleString()}</strong> / ${bs.total_qty.toLocaleString()} (${pct}%)</td>
-        <td title="${esc(m.workerNames || '실스캔 인원 없음')}">
-          <strong>${m.workerCount}명</strong>
-          ${m.workerNames ? `<div style="font-size:10.5px;color:var(--text-muted);max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.workerNames)}</div>` : ''}
-        </td>
-        <td>${formatHM(bs.first_scan_at)} ~ ${formatHM(bs.last_scan_at)}</td>
-        <td>${m.pureElapsedMin > 0 ? fmtMins(m.pureElapsedMin) : '-'}</td>
-        <td>${m.totalManMin > 0 ? fmtMins(m.totalManMin) : '-'}</td>
-        <td><span class="ptl-uph-pill" style="background:#ECFDF5;color:#047857;">${m.lineUph.toLocaleString()} /h</span></td>
-        <td><span class="ptl-uph-pill">${m.perWorkerUph.toLocaleString()} /h</span></td>
-      </tr>`;
-    }).join('') || '<tr><td colspan="10" class="empty-row">해당 일자의 배치 생산성 이력이 없습니다.</td></tr>';
+    // 기간 전체 요약 KPI
+    const sumScanned = P.dailyStats.reduce((a, d) => a + d.scanned_qty, 0);
+    const sumBatches = P.dailyStats.reduce((a, d) => a + d.batch_count, 0);
+    const sumManMin = P.dailyStats.reduce((a, d) => a + d.total_man_min, 0);
+    const uniqueWorkers = new Set((P.workerStats || []).map((w) => String(w.worker_id || w.worker_name))).size;
+    const periodOverallUph = sumManMin > 0 ? Math.round((sumScanned / sumManMin) * 60) : 0;
 
     wrap.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-        <strong style="font-size:13.5px;color:var(--ms-navy);">PTL 1~8동 현황</strong>
+        <strong style="font-size:13.5px;color:var(--ms-navy);">PTL 1~8동 실시간 현황</strong>
         <button class="btn btn-outline btn-sm" onclick="window._ptl.refreshStatus()">새로고침</button>
       </div>
       <div class="ptl-dash-grid">${cardsHtml}</div>
 
-      <div class="table-card" style="margin-bottom:14px;">
-        <div class="table-toolbar" style="flex-wrap:wrap;gap:8px;">
-          <div style="display:flex;align-items:center;gap:8px;">
-            <strong>Loadkey 배치별 전체 생산성</strong>
-            <input type="date" value="${esc(P.workerStatsDate)}" style="height:28px;padding:0 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;" onchange="window._ptl.changeStatsDate(this.value)">
-          </div>
-          <span style="font-size:11.5px;color:var(--text-muted);">※ 실제 스캔한 인원만 집계 (단순 로그인 제외) · 휴게 시간 자동 차감</span>
+      <!-- 생산성 기간 조회 & 엑셀 다운로드 바 -->
+      <div class="ptl-control-bar" style="margin-bottom:12px;">
+        <div class="ptl-ctrl-left">
+          <strong style="font-size:13px;color:var(--ms-navy);">생산성 조회 기간</strong>
+          <input type="date" id="ptl-st-from" value="${esc(P.statsStartDate)}" style="height:30px;padding:0 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:700;">
+          <span style="color:var(--text-muted);font-weight:700;">~</span>
+          <input type="date" id="ptl-st-to" value="${esc(P.statsEndDate)}" style="height:30px;padding:0 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:700;">
+          <button class="btn btn-primary btn-sm" onclick="window._ptl.applyStatsRange()">조회</button>
+          <button class="btn btn-outline btn-sm" onclick="window._ptl.setStatsPreset('TODAY')">오늘</button>
+          <button class="btn btn-outline btn-sm" onclick="window._ptl.setStatsPreset('WEEK')">최근 7일</button>
+          <button class="btn btn-outline btn-sm" onclick="window._ptl.setStatsPreset('MONTH')">이번 달</button>
         </div>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>동</th><th>Loadkey</th><th>상태</th><th>분류 수량</th><th>실투입 인원</th>
-                <th>스캔 시간대</th><th>순수 경과</th><th>총 투입 공수</th><th>배치 전체 UPH</th><th>인당 평균 UPH</th>
-              </tr>
-            </thead>
-            <tbody>${batchRowsHtml}</tbody>
-          </table>
+        <div class="ptl-ctrl-right">
+          <span style="font-size:11.5px;color:var(--text-muted);">
+            기간 합계: <strong style="color:var(--ms-navy);">${sumScanned.toLocaleString()}개</strong> ·
+            ${sumBatches}배치 · 실투입 ${uniqueWorkers}명 ·
+            <strong style="color:#047857;">전체 ${periodOverallUph.toLocaleString()} /h</strong>
+          </span>
+          <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._ptl.exportProductivityExcel()">생산성 엑셀(.xlsx)</button>
         </div>
       </div>
 
-      <div class="table-card">
-        <div class="table-toolbar">
-          <strong>작업자별 분류 생산성 (UPH · ${esc(P.workerStatsDate)})</strong>
-          <span style="font-size:11.5px;color:var(--text-muted);">※ OSO 설정의 휴게/점심 시간이 자동 차감됩니다.</span>
-        </div>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>작업자</th><th>작업 동</th><th>Loadkey 수</th><th>분류 수량</th>
-                <th>시작</th><th>종료</th><th>총 경과</th><th>휴게 차감</th><th>순수 작업시간</th><th>생산성 (UPH)</th>
-              </tr>
-            </thead>
-            <tbody>${statsRowsHtml}</tbody>
-          </table>
-        </div>
-      </div>
+      <!-- 1계층: 일별 전체 생산성 -->
+      <div id="ptl-tbl-daily-wrap" style="margin-bottom:14px;"></div>
+
+      <!-- 2계층: 그룹별 생산성 (Loadkey 배치별) -->
+      <div id="ptl-tbl-batch-wrap" style="margin-bottom:14px;"></div>
+
+      <!-- 3계층: 개별 생산성 (작업자별) -->
+      <div id="ptl-tbl-worker-wrap"></div>
     `;
+
+    renderProductivityTables();
+  }
+
+  function renderProductivityTables() {
+    if (!window.MWMS_TABLE) return;
+
+    // 1계층: 일별 전체 생산성
+    window.MWMS_TABLE.render('ptl-tbl-daily-wrap', {
+      tableId: 'ptl_prod_daily',
+      maxHeight: '280px',
+      emptyText: '해당 기간의 일별 전체 생산성 기록이 없습니다.',
+      toolbarLeftHtml: '<strong style="color:var(--ms-navy);">1. 일별 전체 생산성</strong>',
+      toolbarRightHtml: '<span style="font-size:11px;color:var(--text-muted);">※ 실제 스캔 참여 인원만 집계 · 휴게 차감 · 장기 아카이브 자동 병합</span>',
+      rows: P.dailyStats,
+      columns: [
+        { key: 'work_date', label: '작업일자', width: 112, renderHtml: (r) => `<strong>${esc(r.work_date)}</strong>` },
+        { key: 'batch_count', label: '배치 수', width: 92, sortType: 'num', renderHtml: (r) => `<strong>${r.batch_count}건</strong> <span style="font-size:11px;color:var(--text-muted);">(완료 ${r.done_batch_count})</span>` },
+        { key: 'scanned_qty', label: '총 분류 수량', width: 120, sortType: 'num', renderHtml: (r) => `<strong style="color:#0369A1;">${r.scanned_qty.toLocaleString()}개</strong>` },
+        { key: 'shortage_qty', label: '결품 수량', width: 88, sortType: 'num', renderHtml: (r) => `<span style="color:${r.shortage_qty > 0 ? '#EA580C' : 'var(--text-muted)'};font-weight:700;">${r.shortage_qty}</span>` },
+        { key: 'worker_count', label: '실투입 인원', width: 96, sortType: 'num', renderHtml: (r) => `<strong>${r.worker_count}명</strong>` },
+        { key: 'total_man_min', label: '총 투입 공수', width: 115, sortType: 'num', getValue: (r) => r.total_man_min, renderHtml: (r) => r.total_man_min > 0 ? fmtMins(r.total_man_min) : '-' },
+        { key: 'overall_uph', label: '일별 전체 UPH (인당)', width: 145, sortType: 'num', renderHtml: (r) => `<span class="ptl-uph-pill" style="background:#ECFDF5;color:#047857;">${r.overall_uph.toLocaleString()} /h</span>` },
+        { key: 'avg_batch_uph', label: '배치 평균 UPH', width: 125, sortType: 'num', renderHtml: (r) => `<span class="ptl-uph-pill">${r.avg_batch_uph.toLocaleString()} /h</span>` }
+      ]
+    });
+
+    // 2계층: 그룹별 생산성 (Loadkey 배치별)
+    const batchRows = (P.batchStats || []).map((bs) => {
+      const m = calcBatchProductivityMetrics(bs);
+      return Object.assign({}, bs, {
+        _workDate: m.workDate,
+        _workerCount: m.workerCount,
+        _workerNames: m.workerNames,
+        _scannedQty: m.scannedQty,
+        _pureElapsedMin: m.pureElapsedMin,
+        _totalManMin: m.totalManMin,
+        _lineUph: m.lineUph,
+        _perWorkerUph: m.perWorkerUph,
+        _pct: m.pct,
+        _timeRange: `${formatHM(bs.first_scan_at)} ~ ${formatHM(bs.last_scan_at)}`
+      });
+    });
+
+    window.MWMS_TABLE.render('ptl-tbl-batch-wrap', {
+      tableId: 'ptl_prod_batch',
+      maxHeight: '340px',
+      emptyText: '해당 기간의 Loadkey 배치 생산성 기록이 없습니다.',
+      toolbarLeftHtml: '<strong style="color:var(--ms-navy);">2. Loadkey 배치별 생산성 (그룹별)</strong>',
+      toolbarRightHtml: '<span style="font-size:11px;color:var(--text-muted);">※ 헤더 클릭: 필터·정렬 / 경계 드래그: 너비 조정</span>',
+      rows: batchRows,
+      columns: [
+        { key: '_workDate', label: '일자', width: 102 },
+        { key: 'zone_id', label: '동', width: 72, renderHtml: (r) => `<strong>${esc(r.zone_id)}</strong>` },
+        { key: 'loadkey', label: 'Loadkey', width: 120, renderHtml: (r) => `<span style="font-family:Consolas,monospace;font-weight:800;">${esc(r.loadkey)}</span>` },
+        { key: 'status', label: '상태', width: 88, renderHtml: (r) => renderBatchStatusBadge(r.status) },
+        { key: '_scannedQty', label: '분류 / 지시', width: 135, sortType: 'num', renderHtml: (r) => `<strong>${Number(r.scanned_qty).toLocaleString()}</strong> / ${Number(r.total_qty).toLocaleString()} (${r._pct}%)` },
+        { key: '_workerCount', label: '실투입 인원', width: 165, sortType: 'num', getTitle: (r) => r._workerNames || '실스캔 없음', renderHtml: (r) => `<strong>${r._workerCount}명</strong>${r._workerNames ? ` <span style="font-size:10.5px;color:var(--text-muted);">${esc(r._workerNames)}</span>` : ''}` },
+        { key: '_timeRange', label: '스캔 시간대', width: 112 },
+        { key: '_pureElapsedMin', label: '순수 경과', width: 92, sortType: 'num', renderHtml: (r) => r._pureElapsedMin > 0 ? fmtMins(r._pureElapsedMin) : '-' },
+        { key: '_totalManMin', label: '총 공수', width: 92, sortType: 'num', renderHtml: (r) => r._totalManMin > 0 ? fmtMins(r._totalManMin) : '-' },
+        { key: '_lineUph', label: '배치 전체 UPH', width: 112, sortType: 'num', renderHtml: (r) => `<span class="ptl-uph-pill" style="background:#ECFDF5;color:#047857;">${r._lineUph.toLocaleString()} /h</span>` },
+        { key: '_perWorkerUph', label: '인당 평균 UPH', width: 112, sortType: 'num', renderHtml: (r) => `<span class="ptl-uph-pill">${r._perWorkerUph.toLocaleString()} /h</span>` }
+      ]
+    });
+
+    // 3계층: 개별 생산성 (작업자별)
+    const workerRows = (P.workerStats || []).map((s) => {
+      const m = calcWorkerRowMetrics(s);
+      return Object.assign({}, s, {
+        _workDate: m.workDate,
+        _zonesTxt: (s.zones || []).join(', ') || '-',
+        _lkCnt: (s.loadkeys || []).length,
+        _netQty: m.netQty,
+        _startHM: formatHM(s.start_at),
+        _endHM: formatHM(s.end_at),
+        _totalMin: m.totalMin,
+        _breakMin: m.breakMin,
+        _pureMin: m.pureMin,
+        _uph: m.uph
+      });
+    });
+
+    window.MWMS_TABLE.render('ptl-tbl-worker-wrap', {
+      tableId: 'ptl_prod_worker',
+      maxHeight: '360px',
+      emptyText: '해당 기간의 작업자별 분류 실적이 없습니다.',
+      toolbarLeftHtml: '<strong style="color:var(--ms-navy);">3. 작업자별 분류 생산성 (개별)</strong>',
+      toolbarRightHtml: '<span style="font-size:11px;color:var(--text-muted);">※ OSO 설정 휴게/점심 시간 자동 차감</span>',
+      rows: workerRows,
+      columns: [
+        { key: '_workDate', label: '일자', width: 102 },
+        { key: 'worker_name', label: '작업자', width: 150, getValue: (r) => `${r.worker_name} (${r.worker_id})`, renderHtml: (r) => `<strong>${esc(r.worker_name)}</strong> <span style="font-size:11px;color:var(--text-muted);">(${esc(r.worker_id)})</span>` },
+        { key: '_zonesTxt', label: '작업 동', width: 110 },
+        { key: '_lkCnt', label: 'Loadkey 수', width: 90, sortType: 'num', renderHtml: (r) => `${r._lkCnt}건` },
+        { key: '_netQty', label: '분류 수량', width: 120, sortType: 'num', renderHtml: (r) => `<strong>${r._netQty.toLocaleString()}개</strong>${r.undo_qty > 0 ? ` <span style="color:var(--text-muted);font-size:11px;">(취소 ${r.undo_qty})</span>` : ''}` },
+        { key: '_startHM', label: '시작', width: 72 },
+        { key: '_endHM', label: '종료', width: 72 },
+        { key: '_totalMin', label: '총 경과', width: 88, sortType: 'num', renderHtml: (r) => fmtMins(r._totalMin) },
+        { key: '_breakMin', label: '휴게 차감', width: 86, sortType: 'num', renderHtml: (r) => `<span style="color:var(--text-sub);">${r._breakMin > 0 ? `-${r._breakMin}분` : '0분'}</span>` },
+        { key: '_pureMin', label: '순수 작업시간', width: 102, sortType: 'num', renderHtml: (r) => `<strong>${fmtMins(r._pureMin)}</strong>` },
+        { key: '_uph', label: '개인 UPH', width: 105, sortType: 'num', renderHtml: (r) => `<span class="ptl-uph-pill">${r._uph.toLocaleString()} /h</span>` }
+      ]
+    });
+  }
+
+  function exportProductivityExcel() {
+    if (!window.MWMS_TABLE) return;
+    if (!P.dailyStats.length && !P.batchStats.length && !P.workerStats.length) {
+      toast('다운로드할 생산성 데이터가 없습니다.', 'err');
+      return;
+    }
+
+    const sh1Rows = P.dailyStats.map((d) => [
+      d.work_date, d.batch_count, d.done_batch_count, d.total_qty, d.scanned_qty,
+      d.shortage_qty, d.worker_count, d.total_man_min, d.overall_uph, d.avg_batch_uph
+    ]);
+
+    const sh2Rows = (P.batchStats || []).map((bs) => {
+      const m = calcBatchProductivityMetrics(bs);
+      return [
+        m.workDate, bs.zone_id, String(bs.loadkey || ''), bs.status,
+        Number(bs.total_qty) || 0, Number(bs.scanned_qty) || 0, Number(bs.shortage_qty) || 0,
+        m.pct, m.workerCount, m.workerNames,
+        formatHM(bs.first_scan_at), formatHM(bs.last_scan_at),
+        m.pureElapsedMin, m.totalManMin, m.lineUph, m.perWorkerUph
+      ];
+    });
+
+    const sh3Rows = (P.workerStats || []).map((s) => {
+      const m = calcWorkerRowMetrics(s);
+      return [
+        m.workDate, String(s.worker_id || ''), String(s.worker_name || ''),
+        (s.zones || []).join(', '), (s.loadkeys || []).length, m.netQty, Number(s.undo_qty) || 0,
+        formatHM(s.start_at), formatHM(s.end_at), m.totalMin, m.breakMin, m.pureMin, m.uph
+      ];
+    });
+
+    const fname = `PTL_생산성_${P.statsStartDate}_${P.statsEndDate}.xlsx`;
+    const ok = window.MWMS_TABLE.exportSheetsXlsx(fname, [
+      {
+        name: '1_일별_전체생산성',
+        headers: ['작업일자', '배치 수', '완료 배치', '총 지시수량', '총 분류수량', '결품수량', '실투입 인원', '총 투입공수(분)', '일별 전체 UPH(인당)', '배치 평균 UPH'],
+        rows: sh1Rows,
+        textCols: [0],
+        colWidths: [13, 10, 10, 12, 12, 10, 11, 14, 18, 14]
+      },
+      {
+        name: '2_배치별_생산성',
+        headers: ['작업일자', '동', 'Loadkey', '상태', '지시수량', '분류수량', '결품수량', '진행률(%)', '실투입 인원', '참여 작업자', '시작시각', '종료시각', '순수경과(분)', '총공수(분)', '배치 전체 UPH', '인당 평균 UPH'],
+        rows: sh2Rows,
+        textCols: [0, 1, 2],
+        colWidths: [12, 8, 14, 13, 10, 10, 10, 10, 11, 28, 10, 10, 12, 12, 14, 14]
+      },
+      {
+        name: '3_작업자별_생산성',
+        headers: ['작업일자', '작업자ID', '작업자명', '작업 동', 'Loadkey 수', '분류수량', '취소건수', '시작시각', '종료시각', '총경과(분)', '휴게차감(분)', '순수시간(분)', '개인 UPH'],
+        rows: sh3Rows,
+        textCols: [0, 1],
+        colWidths: [12, 12, 12, 16, 11, 10, 10, 10, 10, 11, 12, 12, 12]
+      }
+    ]);
+    if (ok) toast(`${fname} 다운로드 완료`);
   }
 
   // ================= 탭 3: 배치 이력 (목록 · Loadkey 상세 이력 · Orderkey/SKU 추적) =================
@@ -3615,63 +3910,59 @@
     const q = (P.historyQuery || '').trim().toLowerCase();
     const list = P.historyRows.filter((b) => !q || `${b.zone_id} ${b.loadkey} ${b.created_by || ''}`.toLowerCase().includes(q));
     const canDelete = canDeleteBatchRole();
-
-    const tbodyHtml = list.map((b) => {
-      const pct = b.total_qty > 0 ? Math.min(100, Math.round(((b.scanned_qty + b.shortage_qty) / b.total_qty) * 100)) : 0;
-      return `<tr>
-        <td><strong>${esc(b.zone_id)}</strong></td>
-        <td>
-          <button class="ptl-lk-link" onclick="window._ptl.openHistoryDetail('${esc(b.id)}')" title="클릭하여 토트·품목·스캔 상세 이력 보기">${esc(b.loadkey)}</button>
-        </td>
-        <td>${renderBatchStatusBadge(b.status)}</td>
-        <td>${b.completed_totes} / ${b.total_totes}</td>
-        <td><strong>${b.scanned_qty.toLocaleString()}</strong> / ${b.total_qty.toLocaleString()} (${pct}%)</td>
-        <td style="color:${b.shortage_qty > 0 ? '#EA580C' : 'var(--text-muted)'};font-weight:700;">${b.shortage_qty}</td>
-        <td>${esc(b.created_by || '-')}</td>
-        <td style="color:var(--text-sub);">${formatDT(b.started_at)}</td>
-        <td style="color:var(--text-sub);">${formatDT(b.completed_at)}</td>
-        <td>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            <button class="btn btn-navy btn-sm" onclick="window._ptl.openHistoryDetail('${esc(b.id)}')">상세</button>
-            <button class="btn btn-outline btn-sm" onclick="window._ptl.printHistoryBatch('${esc(b.id)}')">라벨</button>
-            <button class="btn btn-outline btn-sm" onclick="window._ptl.inspectHistoryShortage('${esc(b.id)}')">미투입/결품</button>
-            ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">롤백</button>` : ''}
-            ${canDelete ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.deleteBatch('${esc(b.id)}')">삭제</button>` : ''}
-          </div>
-        </td>
-      </tr>`;
-    }).join('') || '<tr><td colspan="10" class="empty-row">배치 이력이 없습니다.</td></tr>';
-
     const traceHtml = renderHistoryTraceBoxHtml();
 
     wrap.innerHTML = `
       ${traceHtml}
-      <div class="table-card">
-        <div class="table-toolbar" style="flex-wrap:wrap;gap:8px;">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong>최근 Loadkey 배치 이력 (${list.length}건)</strong>
-            <input type="text" value="${esc(P.historyQuery)}" placeholder="동 / Loadkey 필터" style="height:28px;width:165px;padding:0 9px;border:1px solid var(--border);border-radius:4px;font-size:12px;" oninput="window._ptl.filterHistory(this.value)">
-            <span style="font-size:11px;color:var(--text-muted);">※ Loadkey 클릭 시 상세 이력 이동</span>
-          </div>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <input type="text" id="ptl-trace-input" value="${esc(P.historyTraceQuery)}" placeholder="Orderkey 또는 SKU 바로 추적" style="height:28px;width:210px;padding:0 9px;border:1.5px solid #38BDF8;border-radius:4px;font-size:12px;font-weight:700;" onkeydown="if(event.key==='Enter') window._ptl.runHistoryTrace()">
-            <button class="btn btn-primary btn-sm" onclick="window._ptl.runHistoryTrace()">추적 조회</button>
-            <button class="btn btn-outline btn-sm" onclick="window._ptl.refreshHistory()">새로고침</button>
-          </div>
-        </div>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>동</th><th>Loadkey</th><th>상태</th><th>토트</th><th>수량</th>
-                <th>결품</th><th>조회자</th><th>시작 일시</th><th>완료 일시</th><th style="width:265px;">관리</th>
-              </tr>
-            </thead>
-            <tbody>${tbodyHtml}</tbody>
-          </table>
-        </div>
-      </div>
+      <div id="ptl-history-list-mt"></div>
     `;
+
+    if (window.MWMS_TABLE) {
+      window.MWMS_TABLE.render('ptl-history-list-mt', {
+        tableId: 'ptl_history_list',
+        maxHeight: '64vh',
+        emptyText: '배치 이력이 없습니다.',
+        toolbarLeftHtml: `
+          <strong style="color:var(--ms-navy);">최근 Loadkey 배치 이력</strong>
+          <input type="text" value="${esc(P.historyQuery)}" placeholder="동 / Loadkey 검색" style="height:28px;width:155px;padding:0 9px;border:1px solid var(--border);border-radius:4px;font-size:12px;" oninput="window._ptl.filterHistory(this.value)">
+          <span style="font-size:11px;color:var(--text-muted);">※ Loadkey 클릭 시 상세 이동</span>
+        `,
+        toolbarRightHtml: `
+          <input type="text" id="ptl-trace-input" value="${esc(P.historyTraceQuery)}" placeholder="Orderkey 또는 SKU 바로 추적" style="height:28px;width:205px;padding:0 9px;border:1.5px solid #38BDF8;border-radius:4px;font-size:12px;font-weight:700;" onkeydown="if(event.key==='Enter') window._ptl.runHistoryTrace()">
+          <button class="btn btn-primary btn-sm" onclick="window._ptl.runHistoryTrace()">추적 조회</button>
+          <button class="btn btn-outline btn-sm" onclick="window._ptl.refreshHistory()">새로고침</button>
+        `,
+        rows: list,
+        columns: [
+          { key: 'zone_id', label: '동', width: 72, renderHtml: (b) => `<strong>${esc(b.zone_id)}</strong>` },
+          { key: 'loadkey', label: 'Loadkey', width: 125, renderHtml: (b) => `<button class="ptl-lk-link" onclick="window._ptl.openHistoryDetail('${esc(b.id)}')" title="클릭하여 토트·품목·스캔 상세 이력 보기">${esc(b.loadkey)}</button>` },
+          { key: 'status', label: '상태', width: 92, renderHtml: (b) => renderBatchStatusBadge(b.status) },
+          { key: 'total_totes', label: '토트', width: 90, sortType: 'num', getValue: (b) => `${b.completed_totes}/${b.total_totes}`, renderHtml: (b) => `${b.completed_totes} / ${b.total_totes}` },
+          {
+            key: 'scanned_qty', label: '수량', width: 145, sortType: 'num',
+            renderHtml: (b) => {
+              const pct = b.total_qty > 0 ? Math.min(100, Math.round(((b.scanned_qty + b.shortage_qty) / b.total_qty) * 100)) : 0;
+              return `<strong>${b.scanned_qty.toLocaleString()}</strong> / ${b.total_qty.toLocaleString()} (${pct}%)`;
+            }
+          },
+          { key: 'shortage_qty', label: '결품', width: 68, sortType: 'num', renderHtml: (b) => `<span style="color:${b.shortage_qty > 0 ? '#EA580C' : 'var(--text-muted)'};font-weight:700;">${b.shortage_qty}</span>` },
+          { key: 'created_by', label: '조회자', width: 95, getValue: (b) => b.created_by || '-' },
+          { key: 'started_at', label: '시작 일시', width: 138, getValue: (b) => formatDT(b.started_at), renderHtml: (b) => `<span style="color:var(--text-sub);">${formatDT(b.started_at)}</span>` },
+          { key: 'completed_at', label: '완료 일시', width: 138, getValue: (b) => formatDT(b.completed_at), renderHtml: (b) => `<span style="color:var(--text-sub);">${formatDT(b.completed_at)}</span>` },
+          {
+            key: '_actions', label: '관리', width: 268, filterable: false,
+            getValue: () => '',
+            renderHtml: (b) => `<div style="display:flex;gap:4px;flex-wrap:wrap;">
+              <button class="btn btn-navy btn-sm" onclick="window._ptl.openHistoryDetail('${esc(b.id)}')">상세</button>
+              <button class="btn btn-outline btn-sm" onclick="window._ptl.printHistoryBatch('${esc(b.id)}')">라벨</button>
+              <button class="btn btn-outline btn-sm" onclick="window._ptl.inspectHistoryShortage('${esc(b.id)}')">미투입/결품</button>
+              ${(b.status === 'SHORTAGE_DONE' || b.shortage_qty > 0) ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.confirmShortageRollback('${esc(b.id)}')">롤백</button>` : ''}
+              ${canDelete ? `<button class="btn btn-danger-outline btn-sm" onclick="window._ptl.deleteBatch('${esc(b.id)}')">삭제</button>` : ''}
+            </div>`
+          }
+        ]
+      });
+    }
   }
 
   function renderHistoryTraceBoxHtml() {
@@ -3936,7 +4227,7 @@
         </div>
       </div>
 
-      <div class="table-card" id="ptl-hd-table-wrap"></div>
+      <div id="ptl-hd-table-wrap"></div>
     `;
 
     renderHistoryDetailTableOnly();
@@ -3944,121 +4235,115 @@
 
   function renderHistoryDetailTableOnly() {
     const box = document.getElementById('ptl-hd-table-wrap');
-    if (!box) return;
+    if (!box || !window.MWMS_TABLE) return;
     const q = (P.historyDetailFilter || '').trim().toLowerCase();
 
     if (P.historyDetailTab === 'TOTES') {
-      const list = P.historyDetailTotes.filter((t) => !q || `${t.slot_no} ${t.slot_no}번 ${t.orderkey} ${t.userdefine02 || ''} ${t.last_worker_name || ''}`.toLowerCase().includes(q));
-      const rowsHtml = list.map((t) => {
-        const loc = window.PTL_CORE.getSlotLocationInfo(t.slot_no);
-        const stBadge = (t.shortage_qty > 0 && t.is_done)
-          ? '<span class="badge" style="background:#FFEDD5;color:#9A3412;">결품</span>'
-          : (t.is_done ? '<span class="badge" style="background:#475569;color:#FFFFFF;">완료</span>' : '<span class="badge badge-manager">미완료</span>');
-        return `<tr>
-          <td><strong>${t.slot_no}번</strong></td>
-          <td>${esc(loc.side + ' ' + loc.cartLabel + ' ' + loc.tierLabel)}</td>
-          <td style="font-family:Consolas,monospace;font-weight:800;">
-            <button class="ptl-lk-link" onclick="window._ptl.jumpToToteLogs('${esc(t.orderkey)}')" title="이 Orderkey 스캔 로그 보기">${esc(t.orderkey)}</button>
-          </td>
-          <td>${esc(t.userdefine02 || '-')}</td>
-          <td>${esc(t.orderdate || '-')}</td>
-          <td>${stBadge}</td>
-          <td><strong>${t.scanned_qty}</strong> / ${t.total_qty}</td>
-          <td style="color:${t.shortage_qty > 0 ? '#EA580C' : 'var(--text-muted)'};font-weight:700;">${t.shortage_qty}</td>
-          <td>${esc(t.last_worker_name || '-')}</td>
-          <td style="color:var(--text-sub);">${formatDT(t.last_scanned_at)}</td>
-          <td>
-            <button class="btn btn-outline btn-sm" onclick="window._ptl.jumpToToteLogs('${esc(t.orderkey)}')">스캔 로그</button>
-          </td>
-        </tr>`;
-      }).join('') || '<tr><td colspan="11" class="empty-row">조건에 맞는 토트가 없습니다.</td></tr>';
+      const list = P.historyDetailTotes
+        .filter((t) => !q || `${t.slot_no} ${t.slot_no}번 ${t.orderkey} ${t.userdefine02 || ''} ${t.last_worker_name || ''}`.toLowerCase().includes(q))
+        .map((t) => {
+          const loc = window.PTL_CORE.getSlotLocationInfo(t.slot_no);
+          return Object.assign({}, t, {
+            _locTxt: `${loc.side} ${loc.cartLabel} ${loc.tierLabel}`,
+            _stTxt: (t.shortage_qty > 0 && t.is_done) ? '결품' : (t.is_done ? '완료' : '미완료')
+          });
+        });
 
-      box.innerHTML = `
-        <div class="table-scroll" style="max-height:62vh;">
-          <table>
-            <thead>
-              <tr>
-                <th>순번</th><th>위치</th><th>Orderkey</th><th>브랜드</th><th>주문일</th>
-                <th>상태</th><th>투입/지시</th><th>결품</th><th>최종 작업자</th><th>최종 스캔</th><th style="width:92px;">추적</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-        </div>
-      `;
+      window.MWMS_TABLE.render(box, {
+        tableId: 'ptl_hd_totes',
+        maxHeight: '62vh',
+        emptyText: '조건에 맞는 토트가 없습니다.',
+        toolbarLeftHtml: '<strong style="color:var(--ms-navy);">토트별 현황</strong>',
+        rows: list,
+        columns: [
+          { key: 'slot_no', label: '순번', width: 74, sortType: 'num', renderHtml: (t) => `<strong>${t.slot_no}번</strong>` },
+          { key: '_locTxt', label: '위치', width: 135 },
+          { key: 'orderkey', label: 'Orderkey', width: 132, renderHtml: (t) => `<button class="ptl-lk-link" onclick="window._ptl.jumpToToteLogs('${esc(t.orderkey)}')" title="이 Orderkey 스캔 로그 보기">${esc(t.orderkey)}</button>` },
+          { key: 'userdefine02', label: '브랜드', width: 88, getValue: (t) => t.userdefine02 || '-' },
+          { key: 'orderdate', label: '주문일', width: 100, getValue: (t) => t.orderdate || '-' },
+          {
+            key: '_stTxt', label: '상태', width: 78,
+            renderHtml: (t) => (t.shortage_qty > 0 && t.is_done)
+              ? '<span class="badge" style="background:#FFEDD5;color:#9A3412;">결품</span>'
+              : (t.is_done ? '<span class="badge" style="background:#475569;color:#FFFFFF;">완료</span>' : '<span class="badge badge-manager">미완료</span>')
+          },
+          { key: 'scanned_qty', label: '투입/지시', width: 95, sortType: 'num', renderHtml: (t) => `<strong>${t.scanned_qty}</strong> / ${t.total_qty}` },
+          { key: 'shortage_qty', label: '결품', width: 68, sortType: 'num', renderHtml: (t) => `<span style="color:${t.shortage_qty > 0 ? '#EA580C' : 'var(--text-muted)'};font-weight:700;">${t.shortage_qty}</span>` },
+          { key: 'last_worker_name', label: '최종 작업자', width: 105, getValue: (t) => t.last_worker_name || '-' },
+          { key: 'last_scanned_at', label: '최종 스캔', width: 136, getValue: (t) => formatDT(t.last_scanned_at), renderHtml: (t) => `<span style="color:var(--text-sub);">${formatDT(t.last_scanned_at)}</span>` },
+          { key: '_trace', label: '추적', width: 92, filterable: false, getValue: () => '', renderHtml: (t) => `<button class="btn btn-outline btn-sm" onclick="window._ptl.jumpToToteLogs('${esc(t.orderkey)}')">스캔 로그</button>` }
+        ]
+      });
     } else if (P.historyDetailTab === 'ITEMS') {
       const u = getUser();
       const canEdit = (u.role === 'ADMIN' || u.role === 'MANAGER');
-      const list = P.historyDetailItems.filter((it) => !q || `${it.slot_no} ${it.slot_no}번 ${it.orderkey} ${it.sku} ${it.lot} ${it.lottable12 || ''} ${it.lottable06 || ''}`.toLowerCase().includes(q));
-      const colSpan = canEdit ? 12 : 11;
-      const rowsHtml = list.map((it) => {
-        const rem = Math.max(0, it.qty - it.scanned_qty - it.shortage_qty);
-        return `<tr>
-          <td><strong>${it.slot_no}번</strong></td>
-          <td style="font-family:Consolas,monospace;">
-            <button class="ptl-lk-link" onclick="window._ptl.jumpToToteLogs('${esc(it.orderkey)}')">${esc(it.orderkey)}</button>
-          </td>
-          <td style="font-family:Consolas,monospace;font-weight:700;">${esc(it.sku)}</td>
-          <td style="font-family:Consolas,monospace;font-size:11.5px;">${esc(it.lot)}</td>
-          <td>${esc(it.season || '-')}</td>
-          <td>${esc(it.lottable12 || '-')}</td>
-          <td><strong>${esc(it.lottable06 || '-')}</strong></td>
-          <td><strong>${it.qty}</strong></td>
-          <td style="color:#0369A1;font-weight:800;">${it.scanned_qty}</td>
-          <td style="color:${it.shortage_qty > 0 ? '#EA580C' : 'var(--text-muted)'};font-weight:700;">${it.shortage_qty}</td>
-          <td style="color:${rem > 0 ? '#B91C1C' : '#64748B'};font-weight:800;">${rem}</td>
-          ${canEdit ? `<td><button class="btn btn-outline btn-sm" onclick="window._ptl.openEditItemModal(${it.id})">편집</button></td>` : ''}
-        </tr>`;
-      }).join('') || `<tr><td colspan="${colSpan}" class="empty-row">조건에 맞는 품목이 없습니다.</td></tr>`;
+      const list = P.historyDetailItems
+        .filter((it) => !q || `${it.slot_no} ${it.slot_no}번 ${it.orderkey} ${it.sku} ${it.lot} ${it.lottable12 || ''} ${it.lottable06 || ''}`.toLowerCase().includes(q))
+        .map((it) => Object.assign({}, it, { _rem: Math.max(0, it.qty - it.scanned_qty - it.shortage_qty) }));
 
-      box.innerHTML = `
-        <div class="table-scroll" style="max-height:62vh;">
-          <table>
-            <thead>
-              <tr>
-                <th>순번</th><th>Orderkey</th><th>SKU</th><th>LOT</th><th>Season</th>
-                <th>O/N</th><th>원산지</th><th>지시</th><th>투입</th><th>결품</th><th>미투입</th>
-                ${canEdit ? '<th style="width:68px;">수정</th>' : ''}
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-        </div>
-      `;
+      const cols = [
+        { key: 'slot_no', label: '순번', width: 72, sortType: 'num', renderHtml: (it) => `<strong>${it.slot_no}번</strong>` },
+        { key: 'orderkey', label: 'Orderkey', width: 128, renderHtml: (it) => `<button class="ptl-lk-link" onclick="window._ptl.jumpToToteLogs('${esc(it.orderkey)}')">${esc(it.orderkey)}</button>` },
+        { key: 'sku', label: 'SKU', width: 138, renderHtml: (it) => `<span style="font-family:Consolas,monospace;font-weight:700;">${esc(it.sku)}</span>` },
+        { key: 'lot', label: 'LOT', width: 112, renderHtml: (it) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(it.lot)}</span>` },
+        { key: 'season', label: 'Season', width: 82, getValue: (it) => it.season || '-' },
+        { key: 'lottable12', label: 'O/N', width: 90, getValue: (it) => it.lottable12 || '-' },
+        { key: 'lottable06', label: '원산지', width: 74, getValue: (it) => it.lottable06 || '-', renderHtml: (it) => `<strong>${esc(it.lottable06 || '-')}</strong>` },
+        { key: 'qty', label: '지시', width: 68, sortType: 'num', renderHtml: (it) => `<strong>${it.qty}</strong>` },
+        { key: 'scanned_qty', label: '투입', width: 68, sortType: 'num', renderHtml: (it) => `<span style="color:#0369A1;font-weight:800;">${it.scanned_qty}</span>` },
+        { key: 'shortage_qty', label: '결품', width: 68, sortType: 'num', renderHtml: (it) => `<span style="color:${it.shortage_qty > 0 ? '#EA580C' : 'var(--text-muted)'};font-weight:700;">${it.shortage_qty}</span>` },
+        { key: '_rem', label: '미투입', width: 72, sortType: 'num', renderHtml: (it) => `<span style="color:${it._rem > 0 ? '#B91C1C' : '#64748B'};font-weight:800;">${it._rem}</span>` }
+      ];
+      if (canEdit) {
+        cols.push({ key: '_edit', label: '수정', width: 72, filterable: false, getValue: () => '', renderHtml: (it) => `<button class="btn btn-outline btn-sm" onclick="window._ptl.openEditItemModal(${it.id})">편집</button>` });
+      }
+
+      window.MWMS_TABLE.render(box, {
+        tableId: 'ptl_hd_items',
+        maxHeight: '62vh',
+        emptyText: '조건에 맞는 품목이 없습니다.',
+        toolbarLeftHtml: '<strong style="color:var(--ms-navy);">품목 상세</strong>',
+        rows: list,
+        columns: cols
+      });
     } else {
-      const list = P.historyDetailLogs.filter((l) => !q || `${l.slot_no} ${l.slot_no}번 ${l.orderkey} ${l.sku} ${l.lot} ${l.worker_name} ${l.worker_id} ${l.raw_barcode || ''}`.toLowerCase().includes(q));
-      const rowsHtml = list.map((l) => {
-        const isUndo = l.delta < 0 || l.is_undone;
-        const wColor = window.PTL_CORE.getWorkerColor(l.worker_name);
-        const badge = l.delta < 0
-          ? '<span class="badge badge-inactive">-1 취소</span>'
-          : (l.is_undone ? '<span class="badge badge-inactive">취소됨</span>' : '<span class="badge badge-active">+1</span>');
-        return `<tr style="${isUndo ? 'opacity:0.6;background:#FEF2F2;' : ''}">
-          <td style="color:var(--text-sub);white-space:nowrap;">${formatDT(l.created_at).slice(5)}:${String(new Date(l.created_at).getSeconds()).padStart(2, '0')}</td>
-          <td><strong>${l.slot_no}번</strong></td>
-          <td style="font-family:Consolas,monospace;">${esc(l.orderkey)}</td>
-          <td style="font-family:Consolas,monospace;font-weight:700;">${esc(l.sku)}</td>
-          <td style="font-family:Consolas,monospace;font-size:11px;">${esc(l.lot)}</td>
-          <td>${esc(l.barcode_type || '-')}</td>
-          <td><span style="display:inline-flex;align-items:center;gap:4px;"><span class="ptl-worker-dot" style="background:${wColor};"></span><strong>${esc(l.worker_name)}</strong></span></td>
-          <td>${badge}</td>
-          <td style="font-family:Consolas,monospace;font-size:10.5px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(l.raw_barcode || '')}">${esc(l.raw_barcode || '-')}</td>
-        </tr>`;
-      }).join('') || '<tr><td colspan="9" class="empty-row">조건에 맞는 스캔 로그가 없습니다.</td></tr>';
+      const list = P.historyDetailLogs
+        .filter((l) => !q || `${l.slot_no} ${l.slot_no}번 ${l.orderkey} ${l.sku} ${l.lot} ${l.worker_name} ${l.worker_id} ${l.raw_barcode || ''}`.toLowerCase().includes(q))
+        .map((l) => Object.assign({}, l, {
+          _timeTxt: `${formatDT(l.created_at).slice(5)}:${String(new Date(l.created_at).getSeconds()).padStart(2, '0')}`,
+          _kindTxt: l.delta < 0 ? '-1 취소' : (l.is_undone ? '취소됨' : '+1')
+        }));
 
-      box.innerHTML = `
-        <div class="table-scroll" style="max-height:62vh;">
-          <table>
-            <thead>
-              <tr>
-                <th>스캔 시각</th><th>순번</th><th>Orderkey</th><th>SKU</th><th>LOT</th>
-                <th>유형</th><th>작업자</th><th>구분</th><th>원본 바코드</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-        </div>
-      `;
+      window.MWMS_TABLE.render(box, {
+        tableId: 'ptl_hd_logs',
+        maxHeight: '62vh',
+        emptyText: '조건에 맞는 스캔 로그가 없습니다.',
+        toolbarLeftHtml: '<strong style="color:var(--ms-navy);">스캔 · 취소 로그</strong>',
+        getRowStyle: (l) => (l.delta < 0 || l.is_undone) ? 'opacity:0.6;background:#FEF2F2;' : '',
+        rows: list,
+        columns: [
+          { key: '_timeTxt', label: '스캔 시각', width: 122, renderHtml: (l) => `<span style="color:var(--text-sub);">${esc(l._timeTxt)}</span>` },
+          { key: 'slot_no', label: '순번', width: 70, sortType: 'num', renderHtml: (l) => `<strong>${l.slot_no}번</strong>` },
+          { key: 'orderkey', label: 'Orderkey', width: 122, renderHtml: (l) => `<span style="font-family:Consolas,monospace;">${esc(l.orderkey)}</span>` },
+          { key: 'sku', label: 'SKU', width: 136, renderHtml: (l) => `<span style="font-family:Consolas,monospace;font-weight:700;">${esc(l.sku)}</span>` },
+          { key: 'lot', label: 'LOT', width: 108, renderHtml: (l) => `<span style="font-family:Consolas,monospace;font-size:11px;">${esc(l.lot)}</span>` },
+          { key: 'barcode_type', label: '유형', width: 88, getValue: (l) => l.barcode_type || '-' },
+          {
+            key: 'worker_name', label: '작업자', width: 108,
+            renderHtml: (l) => {
+              const wColor = window.PTL_CORE.getWorkerColor(l.worker_name);
+              return `<span style="display:inline-flex;align-items:center;gap:4px;"><span class="ptl-worker-dot" style="background:${wColor};"></span><strong>${esc(l.worker_name)}</strong></span>`;
+            }
+          },
+          {
+            key: '_kindTxt', label: '구분', width: 78,
+            renderHtml: (l) => l.delta < 0
+              ? '<span class="badge badge-inactive">-1 취소</span>'
+              : (l.is_undone ? '<span class="badge badge-inactive">취소됨</span>' : '<span class="badge badge-active">+1</span>')
+          },
+          { key: 'raw_barcode', label: '원본 바코드', width: 205, getValue: (l) => l.raw_barcode || '-', renderHtml: (l) => `<span style="font-family:Consolas,monospace;font-size:10.5px;">${esc(l.raw_barcode || '-')}</span>` }
+        ]
+      });
     }
   }
 
@@ -4188,6 +4473,7 @@
           <div class="ptl-set-tabs">
             <button id="ptl-st-zones" class="ptl-set-tab" onclick="window._ptl.switchSettingsTab('zones')">동별 운영 설정</button>
             <button id="ptl-st-alloc" class="ptl-set-tab" onclick="window._ptl.switchSettingsTab('alloc')">토트 배치 설정</button>
+            <button id="ptl-st-game" class="ptl-set-tab" onclick="window._ptl.switchSettingsTab('game')">게임 모드</button>
             <button id="ptl-st-label" class="ptl-set-tab" onclick="window._ptl.switchSettingsTab('label')">라벨 인쇄 설정</button>
             <button id="ptl-st-country" class="ptl-set-tab" onclick="window._ptl.switchSettingsTab('country')">국가코드 매핑</button>
           </div>
@@ -4204,17 +4490,24 @@
   async function openSettings(tab) {
     ensureSettingsModal();
     await loadPtlConfigs();
+    const isAdmin = getUser().role === 'ADMIN';
+    const gmTabBtn = document.getElementById('ptl-st-game');
+    if (gmTabBtn) gmTabBtn.style.display = isAdmin ? '' : 'none';
     window.openModal('modal-ptl-settings');
-    switchSettingsTab(tab || 'zones');
+    const targetTab = (tab === 'game' && !isAdmin) ? 'zones' : (tab || 'zones');
+    switchSettingsTab(targetTab);
   }
 
   function switchSettingsTab(tab) {
-    ['zones', 'alloc', 'label', 'country'].forEach((t) => {
+    const isAdmin = getUser().role === 'ADMIN';
+    if (tab === 'game' && !isAdmin) tab = 'zones';
+    ['zones', 'alloc', 'game', 'label', 'country'].forEach((t) => {
       const btn = document.getElementById('ptl-st-' + t);
       if (btn) btn.className = 'ptl-set-tab' + (t === tab ? ' active' : '');
     });
     if (tab === 'zones') renderSettingsZones();
     else if (tab === 'alloc') renderSettingsAlloc();
+    else if (tab === 'game') renderSettingsGame();
     else if (tab === 'label') renderSettingsLabel();
     else renderSettingsCountry();
   }
@@ -4222,12 +4515,9 @@
   function renderSettingsZones() {
     const body = document.getElementById('ptl-settings-body');
     const rowsHtml = ZONE_IDS.map((zId) => {
-      const z = P.zonesMap[zId] || { zone_id: zId, zone_name: zId, pc_scan_enabled: false, auto_print_label: false, labelless_mode: false };
+      const z = P.zonesMap[zId] || { zone_id: zId, zone_name: zId, auto_print_label: false, labelless_mode: false };
       return `<tr>
         <td><strong>${esc(z.zone_name)}</strong> (${esc(z.zone_id)})</td>
-        <td style="text-align:center;">
-          <input type="checkbox" ${z.pc_scan_enabled ? 'checked' : ''} onchange="window._ptl.saveZoneFlag('${zId}','pc_scan_enabled',this.checked)">
-        </td>
         <td style="text-align:center;">
           <input type="checkbox" ${z.auto_print_label ? 'checked' : ''} onchange="window._ptl.saveZoneFlag('${zId}','auto_print_label',this.checked)">
         </td>
@@ -4239,7 +4529,8 @@
 
     body.innerHTML = `
       <p style="font-size:12px;color:var(--text-sub);margin-bottom:10px;line-height:1.5;">
-        • <strong>Loadkey 조회 직후 라벨 자동 출력</strong>은 공용 프린터 1대 환경에서의 혼선을 막기 위해 기본 OFF입니다. 추후 동별 프린터 도입 시 켜서 사용하세요.
+        • <strong>PC 유선 스캔</strong>은 작업자 본인 실적 집계를 위해 상단 <strong>[PDA 스캔 열기]</strong> 화면에서 개인 ID로 로그인해 사용합니다.<br>
+        • <strong>Loadkey 조회 직후 라벨 자동 출력</strong>은 공용 프린터 1대 환경에서의 혼선을 막기 위해 기본 OFF입니다.
       </p>
       <div class="table-card">
         <div class="table-scroll">
@@ -4247,7 +4538,6 @@
             <thead>
               <tr>
                 <th>PTL 동</th>
-                <th style="text-align:center;">PC 스캔 허용</th>
                 <th style="text-align:center;">조회 직후 라벨 자동 출력</th>
                 <th style="text-align:center;">무라벨 도킹 모드</th>
               </tr>
@@ -4257,6 +4547,108 @@
         </div>
       </div>
     `;
+  }
+
+  function renderSettingsGame() {
+    const body = document.getElementById('ptl-settings-body');
+    const g = P.gameCfg;
+    body.innerHTML = `
+      <div>
+        <div class="ptl-alloc-summary">
+          <strong>게임 모드 안내 (ADMIN 전용 · 기본 비활성):</strong> 관리자가 활성화하여 저장하기 전까지 작업자 PDA에는 게임 UI가 전혀 표시되지 않습니다.<br>
+          콤보 카운터와 테두리 이글이글 효과는 브라우저(CSS/메모리)에서만 동작하므로 <strong>Supabase DB 용량·트래픽을 추가로 사용하지 않습니다.</strong>
+        </div>
+
+        <div class="ptl-alloc-group">
+          <div class="ptl-alloc-group-title">1. 기본 동작 및 이펙트</div>
+          <label class="ptl-alloc-opt">
+            <input type="checkbox" id="ptl-gm-en" ${g.enabled === true ? 'checked' : ''}>
+            <div>
+              <strong>게임 모드 활성화 (콤보 · 마감 점수 · 별점 ★★★)</strong>
+              <span>스캔 시 콤보 카운트와 배치 완료 시 점수·별점 리포트를 표시합니다.</span>
+            </div>
+          </label>
+          <label class="ptl-alloc-opt">
+            <input type="checkbox" id="ptl-gm-fire" ${g.fire_effect !== false ? 'checked' : ''}>
+            <div>
+              <strong>고콤보 테두리 이글이글 효과 (5 / 15 / 30 콤보 단계별 강화)</strong>
+              <span>연속 콤보를 이어갈수록 PDA 스캔 카드 테두리에 불꽃 글로우 애니메이션이 단계적으로 강화됩니다.</span>
+            </div>
+          </label>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px;">
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:var(--ms-navy);margin-bottom:4px;">콤보 유지 시간 (초)</label>
+              <input type="number" id="ptl-gm-sec" class="form-control" value="${Number(g.combo_sec) || 6}" min="2" max="30">
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:var(--ms-navy);margin-bottom:4px;">★★☆ 기준 UPH</label>
+              <input type="number" id="ptl-gm-s2" class="form-control" value="${Number(g.star2_uph) || 120}" min="20" max="1000">
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:var(--ms-navy);margin-bottom:4px;">★★★ 기준 UPH</label>
+              <input type="number" id="ptl-gm-s3" class="form-control" value="${Number(g.star3_uph) || 180}" min="30" max="1500">
+            </div>
+          </div>
+        </div>
+
+        <div class="ptl-alloc-group">
+          <div class="ptl-alloc-group-title">2. 마감 점수 · 별점 집계 기준</div>
+          <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-gm-mode" value="PERSONAL" ${g.score_mode !== 'TEAM' ? 'checked' : ''}>
+            <div>
+              <strong>개인 기준 (기본)</strong>
+              <span>해당 Loadkey에서 본인 작업자 ID로 스캔한 수량·정확도·UPH·최고 콤보를 기준으로 개인 점수와 별점을 표시합니다.</span>
+            </div>
+          </label>
+          <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-gm-mode" value="TEAM" ${g.score_mode === 'TEAM' ? 'checked' : ''}>
+            <div>
+              <strong>배치 공동 기준</strong>
+              <span>해당 Loadkey 전체 참여 인원의 합산 수량·정확도·UPH를 기준으로 공동 점수와 별점을 표시합니다.</span>
+            </div>
+          </label>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button class="btn btn-outline" onclick="window._ptl.resetGameConfig()">기본값 복원</button>
+          <button class="btn btn-primary" onclick="window._ptl.saveGameConfig()">게임 설정 저장</button>
+        </div>
+      </div>
+    `;
+  }
+
+  async function saveGameConfig(overrideCfg) {
+    if (getUser().role !== 'ADMIN') {
+      toast('게임 모드 설정은 ADMIN 계정만 변경할 수 있습니다.', 'err');
+      return;
+    }
+    const modeEl = document.querySelector('input[name="ptl-gm-mode"]:checked');
+    const nextCfg = overrideCfg || {
+      enabled: !!document.getElementById('ptl-gm-en')?.checked,
+      fire_effect: !!document.getElementById('ptl-gm-fire')?.checked,
+      combo_sec: Math.max(2, Math.min(30, parseInt(document.getElementById('ptl-gm-sec')?.value, 10) || 6)),
+      star2_uph: Math.max(20, parseInt(document.getElementById('ptl-gm-s2')?.value, 10) || 120),
+      star3_uph: Math.max(30, parseInt(document.getElementById('ptl-gm-s3')?.value, 10) || 180),
+      score_mode: (modeEl && modeEl.value === 'TEAM') ? 'TEAM' : 'PERSONAL'
+    };
+    try {
+      const u = getUser();
+      await window.sceFetch('oso_ui_configs?on_conflict=config_key', {
+        method: 'POST',
+        headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          config_key: 'PTL_GAME_CONFIG',
+          config_value: nextCfg,
+          updated_by: u.login_id || '',
+          updated_at: new Date().toISOString()
+        })
+      });
+      P.gameCfg = Object.assign({}, DEFAULT_GAME_CFG, nextCfg);
+      renderSettingsGame();
+      toast('게임 모드 설정이 저장되었습니다.');
+    } catch (err) {
+      toast('저장 실패: ' + err.message, 'err');
+    }
   }
 
   async function saveZoneFlag(zoneId, field, val) {
@@ -4278,49 +4670,46 @@
 
   function renderSettingsAlloc() {
     const body = document.getElementById('ptl-settings-body');
-    const c = P.allocCfg;
+    const c = Object.assign({}, DEFAULT_ALLOC_CFG, P.allocCfg || {});
     const u = getUser();
     const isAdmin = (u.role === 'ADMIN');
+    const sideBal = (c.side_balance === 'BALANCED' || c.side_balance === 'RIGHT_FIRST' || c.side_balance === 'RIGHT_FULL')
+      ? c.side_balance
+      : 'RIGHT_FULL';
+    const dollyScope = (c.dolly_scope === 'OFF' || c.dolly_scope === 'ALL_CARTS' || c.dolly_scope === 'CART1_ONLY')
+      ? c.dolly_scope
+      : 'CART1_ONLY';
+    const dollyMax = Number(c.dolly_max_count) === 1 ? 1 : 2;
+    const dollyLim = dollyScope === 'OFF' ? 0 : dollyMax * 6;
 
     body.innerHTML = `
       <div>
         <div class="ptl-alloc-summary">
-          <strong>기본 배치 원칙 (고정):</strong> 주문 총 수량이 많은 순서대로 <strong>6단 → 1단</strong> 순으로 배치합니다.<br>
-          • <strong>30건 이하:</strong> L카트1 (1대) 단독 사용 &nbsp;|&nbsp;
-          • <strong>31~60건:</strong> 전방 2대 (L카트1 · L카트3)<br>
-          • <strong>61~90건:</strong> 3대 (L카트1 · L카트3 · L카트2) &nbsp;|&nbsp;
-          • <strong>91~120건:</strong> 4대 전체 (121건 초과분은 소량 주문부터 보조 토트 배정)
+          <strong>기본 배치 원칙:</strong> 주문 총 수량이 많은 순서대로 <strong>6단 → 1단</strong> 순으로 배치하며, 기본값은 <strong>우측 완전 우선 + 31~42건 개별 돌리 세로 배치</strong>입니다.<br>
+          • <strong>1~30건:</strong> L카트1 단독 &nbsp;|&nbsp;
+          • <strong>${dollyLim > 0 ? `31~${30 + dollyLim}건: L카트1 + L카트2 돌리 ${dollyMax}대(6,16,26,36,46,56…)` : '31~60건: 우측 2대(L카트1·2)'}</strong><br>
+          • <strong>${dollyLim > 0 ? `${31 + dollyLim}~60건:` : '31~60건:'}</strong> 우측 2대(L카트1·2) 우선 사용 &nbsp;|&nbsp;
+          • <strong>61건~:</strong> 좌측 카트(L카트3·4) 확장 (121건 초과분은 보조 토트)
         </div>
 
         <div class="ptl-alloc-group">
-          <div class="ptl-alloc-group-title">1. 다중 카트 채움 순서 (61건 이상)</div>
+          <div class="ptl-alloc-group-title">1. 좌·우 물량 배분</div>
           <label class="ptl-alloc-opt">
-            <input type="radio" name="ptl-ac-fill" value="FRONT_FIRST" ${c.cart_fill_order !== 'TIER_FIRST' ? 'checked' : ''}>
+            <input type="radio" name="ptl-ac-side" value="RIGHT_FULL" ${sideBal === 'RIGHT_FULL' ? 'checked' : ''}>
             <div>
-              <strong>전방·상단 우선 (권장 · 기본)</strong>
-              <span>같은 단에서도 PC와 가까운 앞쪽 카트(L카트1·3)를 먼저 채운 뒤 뒤쪽 카트(L카트2·4)로 확장해 이동 동선을 줄입니다.</span>
+              <strong>우측 완전 우선 (기본 · 권장)</strong>
+              <span>우측 카트(L카트1 → L카트2, 최대 60토트)를 먼저 채운 뒤 초과 시에만 좌측 카트(L카트3 → L카트4)를 사용합니다.</span>
             </div>
           </label>
           <label class="ptl-alloc-opt">
-            <input type="radio" name="ptl-ac-fill" value="TIER_FIRST" ${c.cart_fill_order === 'TIER_FIRST' ? 'checked' : ''}>
+            <input type="radio" name="ptl-ac-side" value="RIGHT_FIRST" ${sideBal === 'RIGHT_FIRST' ? 'checked' : ''}>
             <div>
-              <strong>단(높이) 일괄 우선</strong>
-              <span>앞/뒤 구분 없이 6단 전체를 모두 채운 뒤 5단으로 내려가 상단 배치를 극대화합니다.</span>
-            </div>
-          </label>
-        </div>
-
-        <div class="ptl-alloc-group">
-          <div class="ptl-alloc-group-title">2. 좌·우 물량 배분</div>
-          <label class="ptl-alloc-opt">
-            <input type="radio" name="ptl-ac-side" value="RIGHT_FIRST" ${c.side_balance !== 'BALANCED' ? 'checked' : ''}>
-            <div>
-              <strong>우측 우선 순차 (기본)</strong>
-              <span>우측 카트를 먼저 채운 뒤 좌측 카트로 순차 배정합니다.</span>
+              <strong>단별 우측 → 좌측</strong>
+              <span>같은 단(6→1단) 안에서 우측을 먼저 채운 뒤 바로 좌측으로 넘어갑니다. (31~60건은 전방 L카트1·3 사용)</span>
             </div>
           </label>
           <label class="ptl-alloc-opt">
-            <input type="radio" name="ptl-ac-side" value="BALANCED" ${c.side_balance === 'BALANCED' ? 'checked' : ''}>
+            <input type="radio" name="ptl-ac-side" value="BALANCED" ${sideBal === 'BALANCED' ? 'checked' : ''}>
             <div>
               <strong>좌·우 균등 교차</strong>
               <span>다량 주문을 좌·우 카트에 번갈아 배정해 양쪽 총 수량을 균등하게 맞춥니다. (2인 협업 시 유용)</span>
@@ -4329,12 +4718,60 @@
         </div>
 
         <div class="ptl-alloc-group">
-          <div class="ptl-alloc-group-title">3. 동선 최적화</div>
+          <div class="ptl-alloc-group-title">2. 소량 초과 시 개별 돌리 세로 배치 (바닥 1단부터 적재 · 다량 주문 상단 배정)</div>
           <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-ac-dolly" value="CART1_ONLY" ${dollyScope === 'CART1_ONLY' ? 'checked' : ''}>
+            <div>
+              <strong>31~42건 구간만 돌리 사용 (기본 · 권장)</strong>
+              <span>L카트1(30칸) 초과분이 1~${dollyMax * 6}개일 때 L카트2 1~${dollyMax}열에 1단(바닥)부터 쌓고, 그중 수량이 많은 주문이 위 단에 오도록 배치합니다. (예: 39건 → 6~56 + 37,47,57)</span>
+            </div>
+          </label>
+          <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-ac-dolly" value="ALL_CARTS" ${dollyScope === 'ALL_CARTS' ? 'checked' : ''}>
+            <div>
+              <strong>모든 카트 초과 구간 적용 (31~42 / 61~72 / 91~102건)</strong>
+              <span>카트 1·2·3대 만차 후 1~${dollyMax * 6}개 초과 시마다 다음 카트 앞줄에 돌리 세로 스택으로 배치합니다.</span>
+            </div>
+          </label>
+          <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-ac-dolly" value="OFF" ${dollyScope === 'OFF' ? 'checked' : ''}>
+            <div>
+              <strong>돌리 배치 사용 안 함</strong>
+              <span>31건부터 일반 카트 배치 순서로 배정합니다.</span>
+            </div>
+          </label>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:8px;padding:6px 10px;background:#fff;border:1px solid #CBD5E1;border-radius:5px;">
+            <span style="font-size:12px;font-weight:800;color:var(--ms-navy);">돌리 최대 허용 수량:</span>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;cursor:pointer;">
+              <input type="radio" name="ptl-ac-dolly-cnt" value="1" ${dollyMax === 1 ? 'checked' : ''}> 1돌리 (6토트)
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;cursor:pointer;">
+              <input type="radio" name="ptl-ac-dolly-cnt" value="2" ${dollyMax !== 1 ? 'checked' : ''}> 2돌리 (12토트 · 기본)
+            </label>
+          </div>
+        </div>
+
+        <div class="ptl-alloc-group">
+          <div class="ptl-alloc-group-title">3. 카트 내부 채움 순서 &amp; 동선 최적화</div>
+          <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-ac-fill" value="FRONT_FIRST" ${c.cart_fill_order !== 'TIER_FIRST' ? 'checked' : ''}>
+            <div>
+              <strong>전방 카트 우선 (기본)</strong>
+              <span>같은 쪽에서도 PC와 가까운 앞쪽 카트(L카트1 / L카트3)를 6→1단까지 먼저 채운 뒤 뒤쪽 카트(L카트2 / L카트4)로 확장합니다.</span>
+            </div>
+          </label>
+          <label class="ptl-alloc-opt">
+            <input type="radio" name="ptl-ac-fill" value="TIER_FIRST" ${c.cart_fill_order === 'TIER_FIRST' ? 'checked' : ''}>
+            <div>
+              <strong>단(높이) 일괄 우선</strong>
+              <span>앞/뒤 카트 구분 없이 같은 쪽의 6단 전체(예: 1~10번)를 먼저 채운 뒤 5단으로 내려가 상단 배치를 극대화합니다.</span>
+            </div>
+          </label>
+          <label class="ptl-alloc-opt" style="margin-top:8px;">
             <input type="checkbox" id="ptl-ac-sku" ${c.sku_grouping !== false ? 'checked' : ''}>
             <div>
               <strong>공통 SKU 인접 배치 (권장 · 기본 ON)</strong>
-              <span>동일 수량대 주문 중 겹치는 SKU가 많은 주문끼리 같은 쪽 인접 토트에 묶어 연속 스캔 동선을 단축합니다.</span>
+              <span>동일 수량대 주문 중 겹치는 SKU가 많은 주문끼리 인접 토트에 묶어 연속 스캔 동선을 단축합니다.</span>
             </div>
           </label>
         </div>
@@ -4354,10 +4791,14 @@
   function readAllocFormValues() {
     const fillEl = document.querySelector('input[name="ptl-ac-fill"]:checked');
     const sideEl = document.querySelector('input[name="ptl-ac-side"]:checked');
+    const dollyEl = document.querySelector('input[name="ptl-ac-dolly"]:checked');
+    const dollyCntEl = document.querySelector('input[name="ptl-ac-dolly-cnt"]:checked');
     const skuEl = document.getElementById('ptl-ac-sku');
     return {
       cart_fill_order: (fillEl && fillEl.value === 'TIER_FIRST') ? 'TIER_FIRST' : 'FRONT_FIRST',
-      side_balance: (sideEl && sideEl.value === 'BALANCED') ? 'BALANCED' : 'RIGHT_FIRST',
+      side_balance: (sideEl && ['RIGHT_FULL', 'RIGHT_FIRST', 'BALANCED'].includes(sideEl.value)) ? sideEl.value : 'RIGHT_FULL',
+      dolly_scope: (dollyEl && ['CART1_ONLY', 'ALL_CARTS', 'OFF'].includes(dollyEl.value)) ? dollyEl.value : 'CART1_ONLY',
+      dolly_max_count: (dollyCntEl && dollyCntEl.value === '1') ? 1 : 2,
       sku_grouping: skuEl ? !!skuEl.checked : true
     };
   }
@@ -4366,7 +4807,7 @@
     const nextCfg = overrideCfg || readAllocFormValues();
     try {
       const u = getUser();
-      await window.sceFetch('oso_ui_configs', {
+      await window.sceFetch('oso_ui_configs?on_conflict=config_key', {
         method: 'POST',
         headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify({
@@ -4394,7 +4835,7 @@
     try {
       const nowIso = new Date().toISOString();
       await Promise.all([
-        window.sceFetch('oso_ui_configs', {
+        window.sceFetch('oso_ui_configs?on_conflict=config_key', {
           method: 'POST',
           headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
           body: JSON.stringify({
@@ -4404,7 +4845,7 @@
             updated_at: nowIso
           })
         }),
-        window.sceFetch('oso_ui_configs', {
+        window.sceFetch('oso_ui_configs?on_conflict=config_key', {
           method: 'POST',
           headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
           body: JSON.stringify({
@@ -4475,7 +4916,7 @@
     };
     try {
       const u = getUser();
-      await window.sceFetch('oso_ui_configs', {
+      await window.sceFetch('oso_ui_configs?on_conflict=config_key', {
         method: 'POST',
         headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify({
@@ -4609,7 +5050,24 @@
     openPrintModal: () => openPrintModal(P.activeBatch, null),
     confirmPrintModal,
     refreshStatus: () => loadStatusTab(false),
-    changeStatsDate: (ymd) => { if (!ymd) return; P.workerStatsDate = ymd; loadStatusTab(false); },
+    applyStatsRange: () => {
+      const s = document.getElementById('ptl-st-from')?.value || todayYMD();
+      const e = document.getElementById('ptl-st-to')?.value || s;
+      P.statsStartDate = s <= e ? s : e;
+      P.statsEndDate = s <= e ? e : s;
+      P.workerStatsDate = P.statsEndDate;
+      loadStatusTab(false);
+    },
+    setStatsPreset: (preset) => {
+      const today = todayYMD();
+      if (preset === 'WEEK') { P.statsStartDate = shiftDateYMD(-6); P.statsEndDate = today; }
+      else if (preset === 'MONTH') { P.statsStartDate = firstOfMonthYMD(); P.statsEndDate = today; }
+      else { P.statsStartDate = today; P.statsEndDate = today; }
+      P.workerStatsDate = P.statsEndDate;
+      loadStatusTab(false);
+    },
+    exportProductivityExcel,
+    changeStatsDate: (ymd) => { if (!ymd) return; P.statsStartDate = ymd; P.statsEndDate = ymd; P.workerStatsDate = ymd; loadStatusTab(false); },
     refreshHistory: () => loadHistoryTab(),
     filterHistory: (q) => { P.historyQuery = q; renderHistoryTabUI(); },
     runHistoryTrace,
@@ -4639,6 +5097,8 @@
     saveAllocConfig,
     saveAllocDefault,
     resetAllocDefault: () => saveAllocConfig(Object.assign({}, P.allocDefaultCfg)),
+    saveGameConfig,
+    resetGameConfig: () => saveGameConfig(Object.assign({}, DEFAULT_GAME_CFG)),
     saveLabelConfig,
     addCountryOverride,
     delCountryOverride,

@@ -541,6 +541,217 @@
       margin-bottom: 16px; white-space: pre-wrap; word-break: break-all;
     }
 
+    /* ========================================================= */
+    /* Manual PTL — 게임 모드 (콤보 · 이글이글 테두리 · 마감 점수) */
+    /* ========================================================= */
+    @keyframes ptlFireLv1 {
+      0%, 100% { box-shadow: 0 0 0 2px #FDBA74, 0 0 14px rgba(249, 115, 22, 0.55); border-color: #F97316; }
+      50% { box-shadow: 0 0 0 4px #FB923C, 0 0 22px rgba(234, 88, 12, 0.78); border-color: #EA580C; }
+    }
+    @keyframes ptlFireLv2 {
+      0%, 100% { box-shadow: 0 0 0 3px #FDE047, 0 0 18px rgba(239, 68, 68, 0.75), 0 0 30px rgba(249, 115, 22, 0.55); border-color: #EF4444; }
+      50% { box-shadow: 0 0 0 5px #FB923C, 0 0 28px rgba(220, 38, 38, 0.95), 0 0 42px rgba(250, 204, 21, 0.7); border-color: #FACC15; }
+    }
+    @keyframes ptlFireLv3 {
+      0%, 100% { box-shadow: 0 0 0 3px #38BDF8, 0 0 22px rgba(14, 165, 233, 0.9), 0 0 38px rgba(250, 204, 21, 0.8), 0 0 50px rgba(239, 68, 68, 0.55); border-color: #0284C7; }
+      50% { box-shadow: 0 0 0 6px #FDE047, 0 0 32px rgba(234, 88, 12, 0.95), 0 0 48px rgba(56, 189, 248, 0.9); border-color: #F59E0B; }
+    }
+    .ptl-card.ptl-fire-lv1 { animation: ptlFireLv1 1.15s ease-in-out infinite; }
+    .ptl-card.ptl-fire-lv2 { animation: ptlFireLv2 0.72s ease-in-out infinite; }
+    .ptl-card.ptl-fire-lv3 { animation: ptlFireLv3 0.52s ease-in-out infinite; }
+
+    .ptl-combo-bar-wrap {
+      display: none;
+      width: 100%;
+      margin-top: 6px;
+      align-items: center;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .ptl-combo-bar-wrap.show { display: flex; }
+    .ptl-combo-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 10px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 900;
+      background: #111827;
+      color: #FDE047;
+      border: 1.5px solid rgba(255,255,255,0.85);
+      box-shadow: 0 2px 5px rgba(0,0,0,0.22);
+      letter-spacing: 0.3px;
+    }
+    .ptl-combo-pill.lv2 { background: linear-gradient(90deg, #DC2626, #EA580C); color: #FEF08A; }
+    .ptl-combo-pill.lv3 { background: linear-gradient(90deg, #0284C7, #7C3AED, #EA580C); color: #FFFFFF; }
+    .ptl-combo-track {
+      width: 78%;
+      max-width: 240px;
+      height: 5px;
+      background: rgba(0, 0, 0, 0.16);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .ptl-combo-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #EF4444, #F59E0B, #FACC15);
+      transform-origin: left center;
+    }
+
+    /* 마감 게임 결과 카드 */
+    .ptl-score-card {
+      background: linear-gradient(135deg, #00243D 0%, #0C4A6E 100%);
+      color: #FFFFFF;
+      border: 2px solid #42B0D5;
+      border-radius: 12px;
+      padding: 14px 12px;
+      margin: 12px 0 18px;
+      text-align: center;
+      box-shadow: 0 8px 20px rgba(0, 36, 61, 0.22);
+    }
+    .ptl-score-stars {
+      font-size: 36px;
+      letter-spacing: 4px;
+      line-height: 1.1;
+      margin-bottom: 4px;
+      text-shadow: 0 2px 8px rgba(250, 204, 21, 0.55);
+    }
+    .ptl-score-pts {
+      font-size: 28px;
+      font-weight: 900;
+      color: #FDE047;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 8px;
+    }
+    .ptl-score-meta {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .ptl-score-kpi {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 7px;
+      padding: 6px 4px;
+    }
+    .ptl-score-kpi .k { font-size: 10px; color: #BAE6FD; font-weight: 700; }
+    .ptl-score-kpi .v { font-size: 13.5px; color: #FFFFFF; font-weight: 900; margin-top: 2px; }
+
+    /* ========================================================= */
+    /* PC 와이드 화면(>=1120px) PTL 3단 레이아웃 (좌측카트 | 중앙PDA | 우측카트) */
+    /* ========================================================= */
+    .ptl-pc-wing { display: none; }
+    .ptl-pc-only-btn { display: none; }
+
+    @media (min-width: 1120px) {
+      body.ptl-pc-wide-active .pda-panel {
+        max-width: 1520px;
+      }
+      body.ptl-pc-wide-active .ptl-pc-only-btn {
+        display: inline-block;
+      }
+      body.ptl-pc-wide-active:not(.ptl-pc-wings-hidden) .ptl-pc-3col {
+        display: grid;
+        grid-template-columns: minmax(320px, 1fr) 440px minmax(320px, 1fr);
+        gap: 12px;
+        align-items: start;
+      }
+      body.ptl-pc-wide-active.ptl-pc-wings-hidden .ptl-pc-3col {
+        max-width: 480px;
+        margin: 0 auto;
+      }
+      body.ptl-pc-wide-active:not(.ptl-pc-wings-hidden) .ptl-pc-wing {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: #FFFFFF;
+        border: 1.5px solid #D9E1E8;
+        border-radius: 12px;
+        padding: 8px;
+        box-shadow: 0 2px 8px rgba(0, 36, 61, 0.06);
+      }
+      .ptl-pw-hd {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 3px;
+        text-align: center;
+        font-size: 11px;
+        font-weight: 900;
+        color: #00243D;
+      }
+      .ptl-pw-hd span {
+        background: #EEF2F6;
+        border: 1px solid #D9E1E8;
+        border-radius: 4px;
+        padding: 3px 0;
+      }
+      .ptl-pw-cart {
+        border-radius: 6px;
+        overflow: hidden;
+        border: 2px solid var(--pw-frame, #0284C7);
+        background: #E2E8F0;
+      }
+      .ptl-pw-cart.unused { opacity: 0.32; }
+      .ptl-pw-cart-bar {
+        background: var(--pw-frame, #0284C7);
+        color: var(--pw-bar-txt, #FFFFFF);
+        font-size: 11px;
+        font-weight: 900;
+        text-align: center;
+        padding: 3px 6px;
+      }
+      .ptl-pw-grid {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 3px;
+        padding: 3px;
+      }
+      .ptl-pw-cell {
+        height: 52px;
+        border-radius: 4px;
+        border: 1.5px solid #94A3B8;
+        background: #FFFFFF;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        font-variant-numeric: tabular-nums;
+        transition: transform 0.14s, box-shadow 0.15s;
+      }
+      .ptl-pw-cell.empty {
+        background: #F1F5F9;
+        border: 1px dashed #E2E8F0;
+      }
+      .ptl-pw-cell.in-prog {
+        background: #E0F2FE;
+        border-color: #0284C7;
+      }
+      .ptl-pw-cell.done {
+        background: #475569;
+        border-color: #1E293B;
+        color: #F8FAFC;
+      }
+      .ptl-pw-cell.shortage {
+        background: #FFEDD5;
+        border-color: #EA580C;
+      }
+      .ptl-pw-cell.last-hit {
+        border: 3px solid #DC2626 !important;
+        box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 5px #EF4444, 0 0 14px rgba(239, 68, 68, 0.75) !important;
+        transform: scale(1.06);
+        z-index: 4;
+      }
+      .ptl-pw-num { font-size: 16px; font-weight: 900; line-height: 1; color: #0F172A; }
+      .ptl-pw-cell.done .ptl-pw-num { color: #F8FAFC; }
+      .ptl-pw-qty { font-size: 10px; font-weight: 800; line-height: 1; color: #475569; }
+      .ptl-pw-cell.in-prog .ptl-pw-qty { color: #0369A1; }
+      .ptl-pw-cell.done .ptl-pw-qty { color: #CBD5E1; }
+    }
+
     /* 공통 모달 */
     .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(15, 23, 42, 0.82); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 12px; opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
     .modal-overlay.active { opacity: 1; pointer-events: auto; }
@@ -604,7 +815,8 @@
         <span style="font-size:11px;color:#cbd5e1;">현장 작업 단말</span>
       </div>
       <div class="card" style="padding:18px 16px;">
-        <h3 style="margin:0 0 12px 0;text-align:center;color:#fff;font-size:18px;">작업자 로그인</h3>
+        <h3 style="margin:0 0 8px 0;text-align:center;color:#fff;font-size:18px;">작업자 로그인</h3>
+        <div id="pdaZoneParamBanner" style="display:none;margin-bottom:10px;padding:7px 10px;border-radius:6px;background:#0C4A6E;border:1px solid #38BDF8;color:#E0F2FE;font-size:12px;font-weight:800;text-align:center;"></div>
         <form onsubmit="handlePdaLogin(event)">
           <div style="font-size:12px;color:#94a3b8;font-weight:bold;margin-top:4px;">아이디 (ID / 사번)</div>
           <input type="text" id="pdaLoginId" class="auth-input" placeholder="아이디 입력" autocomplete="username" required>
@@ -815,70 +1027,87 @@
       </div>
     </div>
 
-    <!-- [3-B] Manual PTL 분류 스캔 화면 (화이트톤 + 카트별 컬러 번호판) -->
+    <!-- [3-B] Manual PTL 분류 스캔 화면 (화이트톤 + PC 3단 레이아웃 + 게임 모드) -->
     <div id="ptlSortView">
-      <div id="ptlMainContent">
-        <div class="ptl-card" id="ptlSortCard">
-          <div class="ptl-toolbar">
-            <button class="ptl-tb-btn blue" onclick="goBackToPtlZones()">◀ 동선택</button>
-            <button id="ptlTtsBtn" class="ptl-tb-btn tts-on" onclick="togglePtlTts()">🔊 ON</button>
-            <button class="ptl-tb-btn" onclick="openPtlTtsModal()">설정</button>
-            <button class="ptl-tb-btn purple" onclick="openPtlToteStatusModal()">현황</button>
-            <button class="ptl-tb-btn green" onclick="refreshPtlActiveZone()">새로고침</button>
-          </div>
+      <div class="ptl-pc-3col">
+        <!-- PC 전용 좌측 레이아웃 (L카트 3·4) -->
+        <div id="ptlPcLeftWing" class="ptl-pc-wing"></div>
 
-          <div class="ptl-meta-row">
-            <span class="ptl-zone-pill" id="ptlZoneBatchLabel">PTL 1동 · -</span>
-            <button id="ptlDirToggleBtn" class="ptl-dir-btn" onclick="togglePtlDirection()">정방향 (1→120)</button>
-          </div>
+        <!-- 중앙 메인 PDA 스캔 패널 -->
+        <div class="ptl-pc-center">
+          <div id="ptlMainContent">
+            <div class="ptl-card" id="ptlSortCard">
+              <div class="ptl-toolbar">
+                <button class="ptl-tb-btn blue" onclick="goBackToPtlZones()">◀ 동선택</button>
+                <button id="ptlTtsBtn" class="ptl-tb-btn tts-on" onclick="togglePtlTts()">🔊 ON</button>
+                <button class="ptl-tb-btn" onclick="openPtlTtsModal()">설정</button>
+                <button class="ptl-tb-btn purple" onclick="openPtlToteStatusModal()">현황</button>
+                <button id="ptlPcWingsBtn" class="ptl-tb-btn ptl-pc-only-btn" onclick="togglePtlPcWings()">배치도</button>
+                <button class="ptl-tb-btn green" onclick="refreshPtlActiveZone()">새로고침</button>
+              </div>
 
-          <div class="ptl-coworker-strip">
-            <span id="ptlWorkerInfoText">작업자: -</span>
-            <span id="ptlCoworkersText" style="color:#0284C7;">단독 작업</span>
-          </div>
+              <div class="ptl-meta-row">
+                <span class="ptl-zone-pill" id="ptlZoneBatchLabel">PTL 1동 · -</span>
+                <button id="ptlDirToggleBtn" class="ptl-dir-btn" onclick="togglePtlDirection()">정방향 (1→120)</button>
+              </div>
 
-          <div class="ptl-summary-bar">
-            <span id="ptlProgressText">전체 0 / 0개 [0%]</span>
-            <span id="ptlToteCountText" style="color:#475569;">토트 0 / 0</span>
-          </div>
-          <div class="ptl-prog-track"><div id="ptlProgressBar" class="ptl-prog-fill"></div></div>
+              <div class="ptl-coworker-strip">
+                <span id="ptlWorkerInfoText">작업자: -</span>
+                <span id="ptlCoworkersText" style="color:#0284C7;">단독 작업</span>
+              </div>
 
-          <!-- 카트별 컬러 번호판 (파랑/초록/노랑/보라/오렌지) -->
-          <div id="ptlHeroBox" class="ptl-hero-box">
-            <div class="ptl-hero-top-row">
-              <span id="ptlHeroLocPill" class="ptl-hero-loc-pill">대기 중</span>
-              <span id="ptlHeroRepeatBadge" class="ptl-hero-repeat-badge">×2</span>
+              <div class="ptl-summary-bar">
+                <span id="ptlProgressText">전체 0 / 0개 [0%]</span>
+                <span id="ptlToteCountText" style="color:#475569;">토트 0 / 0</span>
+              </div>
+              <div class="ptl-prog-track"><div id="ptlProgressBar" class="ptl-prog-fill"></div></div>
+
+              <!-- 카트별 컬러 번호판 (파랑/초록/노랑/보라/오렌지) -->
+              <div id="ptlHeroBox" class="ptl-hero-box">
+                <div class="ptl-hero-top-row">
+                  <span id="ptlHeroLocPill" class="ptl-hero-loc-pill">대기 중</span>
+                  <span id="ptlHeroRepeatBadge" class="ptl-hero-repeat-badge">×2</span>
+                </div>
+                <div id="ptlHeroNum" class="ptl-hero-num msg-mode">스캔 대기</div>
+                <div id="ptlHeroSub" class="ptl-hero-sub">상품 택(IT69 또는 Pricetag)을 스캔하세요</div>
+                <div id="ptlComboWrap" class="ptl-combo-bar-wrap">
+                  <span id="ptlComboPill" class="ptl-combo-pill">🔥 2 COMBO</span>
+                  <div class="ptl-combo-track"><div id="ptlComboFill" class="ptl-combo-fill"></div></div>
+                </div>
+              </div>
+
+              <div class="ptl-tote-remain-bar">
+                <span style="color:#64748B;font-size:11px;">이 토트 잔여</span>
+                <span id="ptlToteDetailText" style="color:#0369A1;">- / -</span>
+              </div>
+
+              <div id="ptlSkuStrip" class="ptl-sku-strip">SKU: -</div>
             </div>
-            <div id="ptlHeroNum" class="ptl-hero-num msg-mode">스캔 대기</div>
-            <div id="ptlHeroSub" class="ptl-hero-sub">상품 택(IT69 또는 Pricetag)을 스캔하세요</div>
+
+            <div style="display:flex; gap:5px; margin-top:4px;">
+              <input type="text" id="ptlBarcode" class="ptl-scan-input" placeholder="상품 바코드 스캔 (IT69 / Pricetag)" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" translate="no" autofocus style="flex:1; margin-top:0;">
+              <button id="kbPtlBtn" onclick="toggleKeyboard('ptlBarcode', this)" style="width:44px; margin-top:0; background-color:#475569; padding:0; font-size:18px;">⌨</button>
+            </div>
+
+            <div id="ptlStatus">스캔 대기 중</div>
           </div>
 
-          <div class="ptl-tote-remain-bar">
-            <span style="color:#64748B;font-size:11px;">이 토트 잔여</span>
-            <span id="ptlToteDetailText" style="color:#0369A1;">- / -</span>
+          <div id="ptlDoneContent" style="display:none;">
+            <div class="ptl-card" style="padding:24px 16px;text-align:center;">
+              <div style="font-size:40px;margin-bottom:6px;">✅</div>
+              <h2 style="margin:0 0 6px 0;color:#15803D;">Loadkey 분류 완료</h2>
+              <p id="ptlDoneDesc" style="color:#475569;font-size:13.5px;margin-bottom:10px;line-height:1.5;">
+                현재 동의 모든 상품 분류가 100% 완료되었습니다.
+              </p>
+              <div id="ptlDoneScoreWrap"></div>
+              <button onclick="refreshPtlActiveZone()" style="background-color:#0284C7;margin-bottom:8px;">새 Loadkey 확인 (새로고침)</button>
+              <button onclick="goBackToPtlZones()" style="background-color:#475569;">동 선택 화면으로 이동</button>
+            </div>
           </div>
-
-          <div id="ptlSkuStrip" class="ptl-sku-strip">SKU: -</div>
         </div>
 
-        <div style="display:flex; gap:5px; margin-top:4px;">
-          <input type="text" id="ptlBarcode" class="ptl-scan-input" placeholder="상품 바코드 스캔 (IT69 / Pricetag)" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" translate="no" autofocus style="flex:1; margin-top:0;">
-          <button id="kbPtlBtn" onclick="toggleKeyboard('ptlBarcode', this)" style="width:44px; margin-top:0; background-color:#475569; padding:0; font-size:18px;">⌨</button>
-        </div>
-
-        <div id="ptlStatus">스캔 대기 중</div>
-      </div>
-
-      <div id="ptlDoneContent" style="display:none;">
-        <div class="ptl-card" style="padding:28px 16px;text-align:center;">
-          <div style="font-size:44px;margin-bottom:8px;">✅</div>
-          <h2 style="margin:0 0 8px 0;color:#15803D;">Loadkey 분류 완료</h2>
-          <p id="ptlDoneDesc" style="color:#475569;font-size:14px;margin-bottom:22px;line-height:1.5;">
-            현재 동의 모든 상품 분류가 100% 완료되었습니다.
-          </p>
-          <button onclick="refreshPtlActiveZone()" style="background-color:#0284C7;margin-bottom:8px;">새 Loadkey 확인 (새로고침)</button>
-          <button onclick="goBackToPtlZones()" style="background-color:#475569;">동 선택 화면으로 이동</button>
-        </div>
+        <!-- PC 전용 우측 레이아웃 (L카트 1·2) -->
+        <div id="ptlPcRightWing" class="ptl-pc-wing"></div>
       </div>
     </div>
 
@@ -1114,8 +1343,53 @@
       toteListCache: [],
       toteFilter: 'REMAIN',
       lastSlotNo: null,
-      repeatCount: 0
+      repeatCount: 0,
+      // PC 와이드 3단 레이아웃용
+      pcWingsVisible: true,
+      pcTotesMap: {},
+      pcLastHitSlot: null,
+      // 게임 모드 (기본 비활성 — ADMIN이 활성화해야 표시, 클라이언트 메모리 전용)
+      gameCfg: {
+        enabled: false,
+        combo_sec: 6,
+        fire_effect: true,
+        score_mode: 'PERSONAL', // 'PERSONAL' | 'TEAM'
+        star2_uph: 120,
+        star3_uph: 180
+      },
+      game: {
+        combo: 0,
+        maxCombo: 0,
+        lastOkAt: 0,
+        okCount: 0,
+        errCount: 0,
+        undoCount: 0,
+        sessionStartAt: 0,
+        comboTimer: null
+      }
     };
+
+    var URL_TARGET_ZONE = (function() {
+      try {
+        var z = new URLSearchParams(window.location.search).get('zone');
+        return (z && /^PTL[1-8]$/i.test(z.trim())) ? z.trim().toUpperCase() : '';
+      } catch (e) { return ''; }
+    })();
+
+    // PC(index.html)와 완전히 분리된 PDA 전용 세션 저장소 (PC PTL1 로그인과 충돌 방지)
+    var PDA_SESSION_KEY = 'DC11_MWMS_PDA_SESSION_V1';
+    function savePdaSession(obj) {
+      try { localStorage.setItem(PDA_SESSION_KEY, JSON.stringify(obj)); } catch (e) {}
+    }
+    function loadPdaSession() {
+      try {
+        var raw = localStorage.getItem(PDA_SESSION_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) { return null; }
+    }
+    function clearPdaSession() {
+      try { localStorage.removeItem(PDA_SESSION_KEY); } catch (e) {}
+    }
 
     // Retail > Shipping Check PDA 상태
     var b2bStoreInput = document.getElementById('b2bStoreInput');
@@ -1164,6 +1438,8 @@
       );
       document.documentElement.classList.toggle('ptl-light-mode', isLight);
       document.body.classList.toggle('ptl-light-mode', isLight);
+      document.body.classList.toggle('ptl-pc-wide-active', viewId === 'ptlSortView');
+      document.body.classList.toggle('ptl-pc-wings-hidden', !ptlState.pcWingsVisible);
     }
 
     function showAuthAlert(msg) {
@@ -1372,13 +1648,26 @@
         return;
       }
 
-      var saved = window.loadSceSession();
+      if (URL_TARGET_ZONE) {
+        var zb = document.getElementById('pdaZoneParamBanner');
+        if (zb) {
+          zb.textContent = URL_TARGET_ZONE + ' 동 연결 대기 — 본인 작업자 아이디로 로그인하세요';
+          zb.style.display = 'block';
+        }
+      }
+
+      var saved = loadPdaSession();
       if (saved && saved.login_id) {
-        try {
-          await hydratePdaSession(saved.login_id);
-          return;
-        } catch (e) {
-          window.clearSceSession();
+        // PC 공용 동 계정(PTL1~8)으로 남아 있는 경우 작업자 ID 재로그인 유도
+        if (window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(saved.login_id)) {
+          clearPdaSession();
+        } else {
+          try {
+            await hydratePdaSession(saved.login_id);
+            return;
+          } catch (e) {
+            clearPdaSession();
+          }
         }
       }
       showOnlyView('authView');
@@ -1407,7 +1696,10 @@
           body: JSON.stringify({ last_login_at: new Date().toISOString() })
         }).catch(function(){});
 
-        window.saveSceSession({ login_id: u.login_id, activeStorer: u.default_storerkey || 'HMOMNI' }, true);
+        if (window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(u.login_id)) {
+          throw new Error('PTL1~8은 전광판 전용 공용 계정입니다. 작업자 본인 아이디로 로그인해 주세요.');
+        }
+        savePdaSession({ login_id: u.login_id, activeStorer: u.default_storerkey || 'HMOMNI' });
         document.getElementById('pdaLoginPw').value = '';
         await hydratePdaSession(u.login_id);
       } catch (err) {
@@ -1433,6 +1725,24 @@
       var activeMasters = storers.filter(function(s) { return s.is_active; });
       allowedStorers = activeMasters.filter(function(s) { return allowedKeys.includes(s.storerkey); });
       if (!allowedStorers.length && authUser.role === 'ADMIN') allowedStorers = activeMasters;
+
+      // ?zone=PTL1 링크로 들어온 경우 작업자 로그인 직후 해당 동으로 자동 진입
+      if (URL_TARGET_ZONE && window.PTL_CORE && allowedStorers.some(function(s) { return s.storerkey === 'HMOMNI'; })) {
+        document.getElementById('ptlSelectWorkerLabel').textContent = worker + ' (' + authUser.login_id + ')';
+        await Promise.all([loadPtlCountryOverrides(), loadPtlGameConfig()]);
+        try {
+          var zData = await rpcCall('ptl_get_zone_dashboard', { p_storerkey: ptlState.storerkey });
+          ptlState.zonesDash = Array.isArray(zData) ? zData : [];
+          var tz = ptlState.zonesDash.find(function(item) { return item.zone_id === URL_TARGET_ZONE; });
+          if (tz && tz.batch) {
+            await enterPtlZone(URL_TARGET_ZONE);
+            return;
+          }
+        } catch (e) {}
+        showOnlyView('ptlZoneSelectView');
+        renderPtlZoneGrid();
+        return;
+      }
 
       var restored = await tryRestorePdaWorkState();
       if (!restored) renderPdaHome();
@@ -1474,7 +1784,7 @@
     function pdaLogout() {
       clearPdaWorkState();
       leavePtlZonePresence();
-      window.clearSceSession();
+      clearPdaSession();
       authUser = null;
       worker = '';
       showOnlyView('authView');
@@ -3294,6 +3604,245 @@
     // =========================================================
     // [3] Manual PTL PDA 모듈 (화이트톤 + 카트별 컬러 번호판)
     // =========================================================
+    async function loadPtlGameConfig() {
+      try {
+        var rows = await window.sceFetch("oso_ui_configs?config_key=eq.PTL_GAME_CONFIG&limit=1");
+        if (rows && rows.length && rows[0].config_value) {
+          ptlState.gameCfg = Object.assign({
+            enabled: false, combo_sec: 6, fire_effect: true,
+            score_mode: 'PERSONAL', star2_uph: 120, star3_uph: 180
+          }, rows[0].config_value);
+        } else {
+          ptlState.gameCfg.enabled = false;
+        }
+      } catch (e) {
+        ptlState.gameCfg.enabled = false;
+      }
+    }
+
+    function resetPtlGameSession() {
+      if (ptlState.game.comboTimer) { clearTimeout(ptlState.game.comboTimer); ptlState.game.comboTimer = null; }
+      ptlState.game.combo = 0;
+      ptlState.game.maxCombo = 0;
+      ptlState.game.lastOkAt = 0;
+      ptlState.game.okCount = 0;
+      ptlState.game.errCount = 0;
+      ptlState.game.undoCount = 0;
+      ptlState.game.sessionStartAt = 0;
+      updatePtlComboUI(0);
+    }
+
+    function breakPtlCombo(isError) {
+      if (ptlState.game.comboTimer) { clearTimeout(ptlState.game.comboTimer); ptlState.game.comboTimer = null; }
+      ptlState.game.combo = 0;
+      ptlState.game.lastOkAt = 0;
+      if (isError) ptlState.game.errCount = (ptlState.game.errCount || 0) + 1;
+      updatePtlComboUI(0);
+    }
+
+    function beepComboMilestone() {
+      try {
+        var c = new (window.AudioContext || window.webkitAudioContext)();
+        [880, 1174.66, 1567.98].forEach(function(freq, idx) {
+          var o = c.createOscillator(), g = c.createGain();
+          o.connect(g); g.connect(c.destination);
+          o.type = 'triangle';
+          o.frequency.value = freq;
+          g.gain.value = 0.28;
+          var t = c.currentTime + idx * 0.065;
+          o.start(t);
+          o.stop(t + 0.08);
+        });
+      } catch (e) {}
+    }
+
+    function recordPtlGameScanSuccess() {
+      var cfg = ptlState.gameCfg || {};
+      var now = Date.now();
+      if (!ptlState.game.sessionStartAt) ptlState.game.sessionStartAt = now;
+      ptlState.game.okCount = (ptlState.game.okCount || 0) + 1;
+
+      if (!cfg.enabled) {
+        updatePtlComboUI(0);
+        return;
+      }
+
+      var winMs = Math.max(2, Number(cfg.combo_sec) || 6) * 1000;
+      if (ptlState.game.lastOkAt > 0 && (now - ptlState.game.lastOkAt) <= winMs) {
+        ptlState.game.combo = (ptlState.game.combo || 1) + 1;
+      } else {
+        ptlState.game.combo = 1;
+      }
+      ptlState.game.lastOkAt = now;
+      if (ptlState.game.combo > ptlState.game.maxCombo) {
+        ptlState.game.maxCombo = ptlState.game.combo;
+      }
+
+      if ([10, 20, 30, 50, 100].indexOf(ptlState.game.combo) !== -1) {
+        beepComboMilestone();
+      }
+
+      updatePtlComboUI(ptlState.game.combo, winMs);
+
+      if (ptlState.game.comboTimer) clearTimeout(ptlState.game.comboTimer);
+      ptlState.game.comboTimer = setTimeout(function() {
+        ptlState.game.combo = 0;
+        ptlState.game.lastOkAt = 0;
+        ptlState.game.comboTimer = null;
+        updatePtlComboUI(0);
+      }, winMs);
+    }
+
+    function updatePtlComboUI(combo, winMs) {
+      var card = document.getElementById('ptlSortCard');
+      var wrap = document.getElementById('ptlComboWrap');
+      var pill = document.getElementById('ptlComboPill');
+      var fill = document.getElementById('ptlComboFill');
+      var cfg = ptlState.gameCfg || {};
+
+      if (card) {
+        card.classList.remove('ptl-fire-lv1', 'ptl-fire-lv2', 'ptl-fire-lv3');
+        if (cfg.enabled && cfg.fire_effect !== false && combo >= 5) {
+          if (combo >= 30) card.classList.add('ptl-fire-lv3');
+          else if (combo >= 15) card.classList.add('ptl-fire-lv2');
+          else card.classList.add('ptl-fire-lv1');
+        }
+      }
+
+      if (!wrap || !pill || !fill) return;
+      if (!cfg.enabled || combo < 2) {
+        wrap.classList.remove('show');
+        return;
+      }
+
+      wrap.classList.add('show');
+      pill.className = 'ptl-combo-pill' + (combo >= 30 ? ' lv3' : (combo >= 15 ? ' lv2' : ''));
+      pill.textContent = combo >= 30
+        ? ('🔥🔥 ' + combo + ' COMBO · FEVER!')
+        : (combo >= 15 ? ('🔥 ' + combo + ' COMBO!') : ('🔥 ' + combo + ' COMBO'));
+
+      // Smooth CSS drain bar
+      fill.style.transition = 'none';
+      fill.style.transform = 'scaleX(1)';
+      void fill.offsetWidth;
+      fill.style.transition = 'transform ' + ((winMs || 6000) / 1000) + 's linear';
+      fill.style.transform = 'scaleX(0)';
+    }
+
+    // PC 와이드 화면(>=1120px) 좌/우 4카트 실시간 미니 배치도
+    function isPcWideViewport() {
+      return window.innerWidth >= 1120;
+    }
+
+    function togglePtlPcWings() {
+      ptlState.pcWingsVisible = !ptlState.pcWingsVisible;
+      document.body.classList.toggle('ptl-pc-wings-hidden', !ptlState.pcWingsVisible);
+      var btn = document.getElementById('ptlPcWingsBtn');
+      if (btn) btn.textContent = ptlState.pcWingsVisible ? '배치도 숨김' : '배치도 보기';
+      if (ptlState.pcWingsVisible && ptlState.batch && !Object.keys(ptlState.pcTotesMap).length) {
+        loadPtlPcWingTotes();
+      }
+      keepPtlFocus();
+    }
+
+    async function loadPtlPcWingTotes() {
+      if (!ptlState.batch || !isPcWideViewport()) return;
+      try {
+        var rows = await window.sceFetch(
+          'ptl_totes?batch_id=eq.' + encodeURIComponent(ptlState.batch.id) + '&order=slot_no.asc&limit=500'
+        );
+        ptlState.pcTotesMap = {};
+        (rows || []).forEach(function(t) {
+          ptlState.pcTotesMap[Number(t.slot_no)] = t;
+        });
+        renderPtlPcWings();
+      } catch (e) {}
+    }
+
+    function renderPtlPcSingleCart(opts) {
+      var th = window.PTL_CORE.CART_THEMES[opts.dockPos];
+      var frame = th.frame || th.bgStrong;
+      var barTxt = opts.dockPos === 3 ? '#713F12' : '#FFFFFF';
+      var cells = '';
+      var mapped = 0;
+
+      for (var r = opts.rowStart; r < opts.rowStart + 5; r++) {
+        for (var ti = 0; ti < opts.tiers.length; ti++) {
+          var tier = opts.tiers[ti];
+          var slotNo = opts.baseSlot + (6 - tier) * 10 + r;
+          var tote = ptlState.pcTotesMap[slotNo] || null;
+          if (!tote) {
+            cells += '<div id="ptl-pw-slot-' + slotNo + '" class="ptl-pw-cell empty"></div>';
+          } else {
+            mapped++;
+            var cls = (tote.shortage_qty > 0 && tote.is_done)
+              ? 'shortage'
+              : (tote.is_done ? 'done' : (tote.scanned_qty > 0 ? 'in-prog' : ''));
+            var hitCls = (Number(ptlState.pcLastHitSlot) === slotNo) ? ' last-hit' : '';
+            var qTxt = tote.is_done ? (tote.scanned_qty + '/' + tote.total_qty + '✓') : (tote.scanned_qty + '/' + tote.total_qty);
+            cells += '<div id="ptl-pw-slot-' + slotNo + '" class="ptl-pw-cell ' + cls + hitCls + '">'
+              + '<span class="ptl-pw-num">' + slotNo + '</span>'
+              + '<span class="ptl-pw-qty">' + qTxt + '</span>'
+              + '</div>';
+          }
+        }
+      }
+
+      var unusedCls = mapped === 0 ? ' unused' : '';
+      var barLabel = mapped === 0 ? (th.cartLabel + ' (미사용)') : (th.cartLabel + ' · ' + mapped + '토트');
+      return '<div class="ptl-pw-cart' + unusedCls + '" style="--pw-frame:' + frame + ';--pw-bar-txt:' + barTxt + ';">'
+        + '<div class="ptl-pw-cart-bar">' + esc(barLabel) + '</div>'
+        + '<div class="ptl-pw-grid">' + cells + '</div>'
+        + '</div>';
+    }
+
+    function renderPtlPcWings() {
+      var leftEl = document.getElementById('ptlPcLeftWing');
+      var rightEl = document.getElementById('ptlPcRightWing');
+      if (!leftEl || !rightEl || !isPcWideViewport()) return;
+
+      var leftTiers = [6, 5, 4, 3, 2, 1];
+      var rightTiers = [1, 2, 3, 4, 5, 6];
+
+      leftEl.innerHTML =
+        '<div style="font-size:12px;font-weight:900;color:#854D0E;background:#FEF9C3;border:1px solid #FDE047;border-radius:5px;padding:4px 8px;text-align:center;">◀ 좌측 카트 (61~120)</div>'
+        + '<div class="ptl-pw-hd">' + leftTiers.map(function(t) { return '<span>' + t + '단</span>'; }).join('') + '</div>'
+        + renderPtlPcSingleCart({ dockPos: 3, tiers: leftTiers, baseSlot: 61, rowStart: 0 })
+        + renderPtlPcSingleCart({ dockPos: 4, tiers: leftTiers, baseSlot: 61, rowStart: 5 });
+
+      rightEl.innerHTML =
+        '<div style="font-size:12px;font-weight:900;color:#0369A1;background:#E0F2FE;border:1px solid #7DD3FC;border-radius:5px;padding:4px 8px;text-align:center;">우측 카트 (1~60) ▶</div>'
+        + '<div class="ptl-pw-hd">' + rightTiers.map(function(t) { return '<span>' + t + '단</span>'; }).join('') + '</div>'
+        + renderPtlPcSingleCart({ dockPos: 1, tiers: rightTiers, baseSlot: 1, rowStart: 0 })
+        + renderPtlPcSingleCart({ dockPos: 2, tiers: rightTiers, baseSlot: 1, rowStart: 5 });
+    }
+
+    function patchPtlPcWingSlot(res) {
+      if (!isPcWideViewport() || !res || !res.slot_no) return;
+      var slotNo = Number(res.slot_no);
+      var prevHit = ptlState.pcLastHitSlot;
+      ptlState.pcLastHitSlot = slotNo;
+
+      if (prevHit && prevHit !== slotNo) {
+        var prevEl = document.getElementById('ptl-pw-slot-' + prevHit);
+        if (prevEl) prevEl.classList.remove('last-hit');
+      }
+
+      var tote = ptlState.pcTotesMap[slotNo] || { slot_no: slotNo, total_qty: res.tote_total || 0, scanned_qty: 0, shortage_qty: 0, is_done: false };
+      tote.scanned_qty = res.tote_scanned;
+      tote.total_qty = res.tote_total;
+      tote.is_done = !!res.tote_done;
+      ptlState.pcTotesMap[slotNo] = tote;
+
+      var el = document.getElementById('ptl-pw-slot-' + slotNo);
+      if (el) {
+        var cls = tote.is_done ? 'done' : (tote.scanned_qty > 0 ? 'in-prog' : '');
+        var qTxt = tote.is_done ? (tote.scanned_qty + '/' + tote.total_qty + '✓') : (tote.scanned_qty + '/' + tote.total_qty);
+        el.className = 'ptl-pw-cell ' + cls + ' last-hit';
+        el.innerHTML = '<span class="ptl-pw-num">' + slotNo + '</span><span class="ptl-pw-qty">' + qTxt + '</span>';
+      }
+    }
+
     async function openPtlModule() {
       if (!window.PTL_CORE) {
         showModal('alert', '오류', 'ptl_core.js 파일이 로드되지 않았습니다.');
@@ -3301,7 +3850,7 @@
       }
       document.getElementById('ptlSelectWorkerLabel').textContent = worker + ' (' + authUser.login_id + ')';
       showOnlyView('ptlZoneSelectView');
-      await loadPtlCountryOverrides();
+      await Promise.all([loadPtlCountryOverrides(), loadPtlGameConfig()]);
       await refreshPtlZones();
     }
 
@@ -3407,8 +3956,16 @@
       renderPtlCoworkers(z.active_workers || []);
       resetPtlHeroUI(autoNote || '상품 택(IT69 또는 53자리 Pricetag)을 스캔해 주세요.');
 
-      // 작업자 투입 등록
+      resetPtlGameSession();
+      ptlState.pcTotesMap = {};
+      ptlState.pcLastHitSlot = null;
+      var wBtn = document.getElementById('ptlPcWingsBtn');
+      if (wBtn) wBtn.textContent = ptlState.pcWingsVisible ? '배치도 숨김' : '배치도 보기';
+
+      // 작업자 투입 등록 + PC 와이드 배치도 로드
       upsertPtlWorkerPresence();
+      loadPtlGameConfig();
+      if (isPcWideViewport()) loadPtlPcWingTotes();
 
       if (ptlState.batch.status !== 'ACTIVE') {
         showPtlDoneView();
@@ -3722,14 +4279,94 @@
       }, 100);
     }
 
+    async function renderPtlDoneScoreCard() {
+      var wrap = document.getElementById('ptlDoneScoreWrap');
+      if (!wrap) return;
+      var cfg = ptlState.gameCfg || {};
+      if (!cfg.enabled || !ptlState.batch) {
+        wrap.innerHTML = '';
+        return;
+      }
+
+      var isTeam = (cfg.score_mode === 'TEAM');
+      var okCnt = ptlState.game.okCount || 0;
+      var errCnt = ptlState.game.errCount || 0;
+      var undoCnt = ptlState.game.undoCount || 0;
+      var maxCombo = ptlState.game.maxCombo || 0;
+      var durMin = ptlState.game.sessionStartAt
+        ? Math.max(1, (Date.now() - ptlState.game.sessionStartAt) / 60000)
+        : 1;
+
+      // 서버 배치 로그에서 정확한 개인/공동 스캔 수·시간 보정
+      try {
+        var logs = await window.sceFetch(
+          'ptl_scan_logs?batch_id=eq.' + encodeURIComponent(ptlState.batch.id)
+          + '&select=worker_id,delta,is_undone,barcode_type,created_at&order=id.asc&limit=2000'
+        );
+        if (Array.isArray(logs) && logs.length) {
+          var myId = String(authUser ? authUser.login_id : '').toUpperCase();
+          var targetLogs = isTeam
+            ? logs
+            : logs.filter(function(l) { return String(l.worker_id || '').toUpperCase() === myId; });
+          var valid = targetLogs.filter(function(l) {
+            return l.delta === 1 && !l.is_undone && (l.barcode_type === 'IT69' || l.barcode_type === 'PRICETAG');
+          });
+          var undos = targetLogs.filter(function(l) { return l.delta === -1; });
+          if (valid.length > 0) {
+            okCnt = valid.length;
+            undoCnt = Math.max(undoCnt, undos.length);
+            var t0 = new Date(valid[0].created_at).getTime();
+            var t1 = new Date(valid[valid.length - 1].created_at).getTime();
+            durMin = Math.max(1, (t1 - t0) / 60000);
+          }
+        }
+      } catch (e) {}
+
+      if (okCnt <= 0) {
+        wrap.innerHTML = '';
+        return;
+      }
+
+      var uph = Math.round((okCnt / durMin) * 60);
+      var totalAttempts = okCnt + errCnt + undoCnt;
+      var accPct = totalAttempts > 0 ? Math.round((okCnt / totalAttempts) * 1000) / 10 : 100;
+      var hasShort = (Number(ptlState.batch.shortage_qty) || 0) > 0;
+
+      var s2 = Number(cfg.star2_uph) || 120;
+      var s3 = Number(cfg.star3_uph) || 180;
+      var stars = 1;
+      if (uph >= s2 && accPct >= 98) stars = 2;
+      if (uph >= s3 && accPct >= 99.5 && !hasShort) stars = 3;
+
+      var uphBonus = Math.max(0, Math.round((uph - s2) * 2));
+      var score = Math.max(0, (okCnt * 10) + (maxCombo * 5) + uphBonus - ((errCnt + undoCnt) * 15));
+      var starStr = (stars >= 1 ? '★' : '☆') + (stars >= 2 ? '★' : '☆') + (stars >= 3 ? '★' : '☆');
+      var modeLabel = isTeam ? '배치 공동 점수' : ('개인 점수 · ' + worker);
+
+      wrap.innerHTML =
+        '<div class="ptl-score-card">'
+        + '<div style="font-size:11px;font-weight:800;color:#7DD3FC;margin-bottom:4px;">' + esc(modeLabel) + '</div>'
+        + '<div class="ptl-score-stars" style="color:#FACC15;">' + starStr + '</div>'
+        + '<div class="ptl-score-pts">' + score.toLocaleString() + ' 점</div>'
+        + '<div class="ptl-score-meta">'
+        +   '<div class="ptl-score-kpi"><div class="k">처리 / UPH</div><div class="v">' + okCnt + '개 · ' + uph + '/h</div></div>'
+        +   '<div class="ptl-score-kpi"><div class="k">최고 콤보</div><div class="v">🔥 ' + maxCombo + '</div></div>'
+        +   '<div class="ptl-score-kpi"><div class="k">정확도</div><div class="v">' + accPct.toFixed(1) + '%</div></div>'
+        + '</div>'
+        + '</div>';
+    }
+
     function showPtlDoneView() {
       stopTTS();
+      if (ptlState.game.comboTimer) { clearTimeout(ptlState.game.comboTimer); ptlState.game.comboTimer = null; }
+      updatePtlComboUI(0);
       ptlInput.disabled = true;
       var lk = ptlState.batch ? ptlState.batch.loadkey : '-';
       document.getElementById('ptlDoneDesc').innerHTML =
         '<strong>' + esc(ptlState.zoneName) + '</strong> · Loadkey <strong>' + esc(lk) + '</strong>의 모든 상품 분류가 완료되었습니다.';
       document.getElementById('ptlMainContent').style.display = 'none';
       document.getElementById('ptlDoneContent').style.display = 'block';
+      renderPtlDoneScoreCard();
     }
 
     async function refreshPtlActiveZone() {
@@ -3757,10 +4394,13 @@
           document.getElementById('ptlDoneContent').style.display = 'none';
           ptlInput.disabled = false;
           if (prevBatchId !== ptlState.batch.id) {
+            resetPtlGameSession();
+            ptlState.pcLastHitSlot = null;
             resetPtlHeroUI('새 Loadkey(' + ptlState.batch.loadkey + ')가 불러와졌습니다.');
           } else {
             document.getElementById('ptlStatus').innerHTML = '<span style="color:#15803D;">최신 현황이 반영되었습니다.</span>';
           }
+          if (isPcWideViewport()) loadPtlPcWingTotes();
           ptlInput.focus();
         }
       } catch (err) {
@@ -3807,6 +4447,7 @@
         vibratePattern('err');
         triggerPtlCardFlash(false);
         var shortTitle = parsed.code === 'RAW_SKU_BLOCKED' ? 'SKU 불가' : (parsed.code === 'UNKNOWN_COUNTRY' ? '국가코드 오류' : '바코드 오류');
+        breakPtlCombo(true);
         renderPtlScanErrorHero(shortTitle, parsed.message);
         document.getElementById('ptlStatus').innerHTML = '<span style="color:#DC2626;">' + esc(parsed.message) + '</span>';
         keepPtlFocus();
@@ -3855,6 +4496,8 @@
 
           ptlState.batch.scanned_qty = res.batch_scanned;
           ptlState.batch.total_qty = res.batch_total;
+          recordPtlGameScanSuccess();
+          patchPtlPcWingSlot(res);
           renderPtlScanSuccessHero(res, ptlState.repeatCount);
           renderPtlHeaderAndProgress();
 
@@ -3881,6 +4524,7 @@
             : (errCode === 'BATCH_CLOSED' ? '마감된 배치'
             : (errCode === 'BATCH_NOT_FOUND' ? '삭제된 배치' : '미등록 상품')));
 
+          breakPtlCombo(true);
           renderPtlScanErrorHero(errTitle, errMsg);
           document.getElementById('ptlStatus').innerHTML = '<span style="color:#DC2626;">' + esc(errMsg) + '</span>';
 
@@ -3920,6 +4564,8 @@
           return;
         }
         beep(true);
+        ptlState.game.undoCount = (ptlState.game.undoCount || 0) + 1;
+        breakPtlCombo(false);
         resetPtlHeroUI('[' + res.slot_no + '번] ' + res.sku + ' 스캔 1건이 취소되었습니다.');
         await refreshPtlActiveZone();
       } catch (err) {
@@ -4611,6 +5257,13 @@
       if (document.getElementById('ptlMainContent').style.display !== 'none' && document.getElementById('ptlSortView').style.display === 'block' && !ptlState.isScanning && tg !== 'BUTTON' && tg !== 'INPUT') ptlInput.focus();
       if (document.getElementById('b2bStoreSelectView').style.display === 'block' && !b2bState.locked && tg !== 'BUTTON' && tg !== 'INPUT') b2bStoreInput.focus();
       if (document.getElementById('b2bScanView').style.display === 'block' && !b2bState.locked && !b2bState.isScanning && tg !== 'BUTTON' && tg !== 'INPUT') b2bScanInput.focus();
+    });
+
+    window.addEventListener('resize', function() {
+      if (document.getElementById('ptlSortView').style.display === 'block' && isPcWideViewport()) {
+        if (!Object.keys(ptlState.pcTotesMap).length && ptlState.batch) loadPtlPcWingTotes();
+        else renderPtlPcWings();
+      }
     });
 
     window.addEventListener('beforeunload', function() {
