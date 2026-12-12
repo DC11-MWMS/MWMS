@@ -4586,8 +4586,7 @@
     body.innerHTML = `
       <div>
         <div class="ptl-alloc-summary">
-          <strong>게임 모드 마스터 설정 (ADMIN 전용 · 기본 비활성):</strong> 여기서 활성화하면 각 PTL 동(1~8동) 현황 화면에 <strong>[게임모드] 체크박스</strong>가 나타나 동별로 자유롭게 켜고 끌 수 있습니다.<br>
-          콤보 카운터와 테두리 이글이글 효과는 브라우저(CSS/메모리)에서만 동작하므로 <strong>Supabase DB 용량·트래픽을 추가로 사용하지 않습니다.</strong>
+          <strong>게임 모드 마스터 설정 (ADMIN 전용 · 기본 비활성):</strong> 여기서 활성화하면 각 PTL 동(1~8동) 현황 화면에 <strong>[게임모드] 체크박스</strong>가 나타나 동별로 자유롭게 켜고 끌 수 있습니다.
         </div>
 
         <div class="ptl-alloc-group">
