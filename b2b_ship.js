@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.2.0 - OrderGroup 활성화/필터 · 생산성 피스 제거)
+// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.3.0 - 1차 지방/2차 수도권 차수 현황판 · 팀즈 이미지/텍스트 복사)
 // - TodayMbol 기준 당일 출고 매장별 Pack Confirm 토트 검수 현황
 // - 현황 갱신(원격 SQL 브릿지 B2B_SHIP_SYNC) / 인시던스 분리 / 검수 이력
 // - 송장 필수 매장 설정(기본 KR0060) / 고객 증빙용 4시트 엑셀(.xlsx) 다운로드
@@ -163,16 +163,43 @@
       .bs-job-banner.error { display: flex; background: #FEE2E2; border: 1px solid #FECACA; color: #991B1B; }
 
       .bs-kpi-grid {
-        display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        display: grid; grid-template-columns: repeat(3, minmax(250px, 1fr));
         gap: 10px; margin-bottom: 12px;
       }
-      .bs-kpi {
-        background: #fff; border: 1px solid var(--border); border-radius: 5px;
-        padding: 11px 14px; border-top: 3px solid var(--ms-topbar);
+      @media (max-width: 960px) {
+        .bs-kpi-grid { grid-template-columns: 1fr; }
       }
-      .bs-kpi .k { font-size: 11px; color: var(--text-sub); font-weight: 600; margin-bottom: 3px; }
-      .bs-kpi .v { font-size: 18px; font-weight: 800; color: var(--ms-navy); font-variant-numeric: tabular-nums; }
-      .bs-kpi .s { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+      .bs-wave-card {
+        background: #fff; border: 1px solid var(--border); border-radius: 6px;
+        padding: 12px 14px; border-top: 3.5px solid var(--ms-topbar);
+        cursor: pointer; transition: box-shadow 0.15s, border-color 0.15s, background-color 0.15s;
+        display: flex; flex-direction: column; gap: 7px;
+      }
+      .bs-wave-card:hover { box-shadow: 0 3px 10px rgba(0, 36, 61, 0.08); }
+      .bs-wave-card.active-filter { box-shadow: 0 0 0 2px #0284C7; }
+      .bs-wave-card.wave-done { border-top-color: #10B981; background: #F0FDF4; }
+      .bs-wave-card.wave-metro { border-top-color: #2563EB; }
+      .bs-wave-card.wave-all { border-top-color: #00243D; }
+      .bs-wc-hd { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+      .bs-wc-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; color: var(--ms-navy); }
+      .bs-wc-main { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+      .bs-wc-val { font-size: 19px; font-weight: 800; color: var(--ms-navy); font-variant-numeric: tabular-nums; }
+      .bs-wc-rem { font-size: 12px; font-weight: 800; }
+      .bs-wc-sub { font-size: 11.5px; color: var(--text-sub); display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+      .bs-wc-actions { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.25); }
+      .bs-wc-btn {
+        flex: 1; height: 27px; padding: 0 8px; font-size: 11.5px; font-weight: 700;
+        border-radius: 4px; border: 1px solid #CBD5E1; background: #fff; color: var(--ms-navy);
+        cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      }
+      .bs-wc-btn:hover { background: #F1F5F9; border-color: #94A3B8; }
+      .bs-wc-btn.primary { background: #00243D; border-color: #00243D; color: #fff; }
+      .bs-wc-btn.primary:hover { background: #0C3B5E; }
+      .bs-unreg-bar {
+        display: none; align-items: center; justify-content: space-between; gap: 8px;
+        background: #FEF3C7; border: 1px solid #F59E0B; border-radius: 5px;
+        padding: 7px 12px; margin-bottom: 10px; font-size: 12px; font-weight: 700; color: #92400E;
+      }
 
       .bs-tabs {
         display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 2px solid var(--border);
@@ -459,6 +486,7 @@
 
       <div id="bs-job-banner" class="bs-job-banner"></div>
       <div id="bs-kpis" class="bs-kpi-grid"></div>
+      <div id="bs-unreg-bar" class="bs-unreg-bar"></div>
       <div id="bs-tabs" class="bs-tabs"></div>
       <div id="bs-tab-body"></div>
     `;
@@ -593,7 +621,478 @@
     }
   }
 
-  // ================= 메타 / KPI / 탭 렌더링 =================
+  // ================= 차수(권역)별 집계 · 팀즈 보고(이미지/텍스트) =================
+  function matchesRegionFilter(reg, filterVal) {
+    if (!filterVal || filterVal === 'ALL') return true;
+    if (filterVal === 'LOCAL_GROUP') return reg === '지방' || reg === '제주도';
+    return reg === filterVal;
+  }
+
+  function makeWaveBucket() {
+    return {
+      stores: [],
+      storeTotal: 0,
+      storeDone: 0,
+      toteTotal: 0,
+      toteChecked: 0,
+      remain: 0,
+      pct: 0,
+      toteTypeTot: 0,
+      toteTypeChk: 0,
+      hangTypeTot: 0,
+      hangTypeChk: 0,
+      incidentCnt: 0,
+      mismatchCnt: 0,
+      isDone: false
+    };
+  }
+
+  function pushToBucket(bk, st, reg) {
+    const t = Number(st.total_totes) || 0;
+    const c = Number(st.checked_totes) || 0;
+    const done = (t > 0 && c >= t);
+    bk.stores.push(Object.assign({}, st, { _region: reg }));
+    bk.storeTotal += 1;
+    if (done) bk.storeDone += 1;
+    bk.toteTotal += t;
+    bk.toteChecked += c;
+    bk.toteTypeTot += Number(st.tote_total) || 0;
+    bk.toteTypeChk += Number(st.tote_checked) || 0;
+    bk.hangTypeTot += Number(st.hang_total) || 0;
+    bk.hangTypeChk += Number(st.hang_checked) || 0;
+    bk.incidentCnt += Number(st.incident_count) || 0;
+    bk.mismatchCnt += Number(st.mismatch_count) || 0;
+  }
+
+  function finalizeBucket(bk) {
+    bk.remain = Math.max(0, bk.toteTotal - bk.toteChecked);
+    bk.pct = bk.toteTotal > 0 ? Math.min(100, Math.round((bk.toteChecked / bk.toteTotal) * 100)) : 0;
+    bk.isDone = (bk.toteTotal > 0 && bk.remain === 0);
+    const regOrd = { '지방': 1, '제주도': 2, '수도권': 3, '미등록': 4 };
+    bk.stores.sort((a, b) => (regOrd[a._region] || 9) - (regOrd[b._region] || 9) || a.store_code.localeCompare(b.store_code));
+    return bk;
+  }
+
+  function computeWaveMetrics() {
+    const local = makeWaveBucket();
+    const metro = makeWaveBucket();
+    const all = makeWaveBucket();
+    const unreg = makeWaveBucket();
+    let jejuStoreCnt = 0;
+
+    S.storeSummaries.forEach((st) => {
+      const reg = getRegion(st.store_code);
+      pushToBucket(all, st, reg);
+      if (reg === '지방' || reg === '제주도') {
+        pushToBucket(local, st, reg);
+        if (reg === '제주도') jejuStoreCnt += 1;
+      } else if (reg === '수도권') {
+        pushToBucket(metro, st, reg);
+      } else {
+        pushToBucket(unreg, st, reg);
+      }
+    });
+
+    // 매장에 묶이지 않은 인시던스 보정
+    all.incidentCnt = S.incidents.length;
+    local.incidentCnt = S.incidents.filter((i) => {
+      const reg = getRegion(i.store_code);
+      return reg === '지방' || reg === '제주도';
+    }).length;
+    metro.incidentCnt = S.incidents.filter((i) => getRegion(i.store_code) === '수도권').length;
+
+    finalizeBucket(local);
+    finalizeBucket(metro);
+    finalizeBucket(all);
+    finalizeBucket(unreg);
+
+    return {
+      hasJeju: jejuStoreCnt > 0,
+      jejuStoreCnt,
+      localLabel: jejuStoreCnt > 0 ? '지방(제주 포함)' : '지방',
+      LOCAL: local,
+      METRO: metro,
+      ALL: all,
+      UNREG: unreg
+    };
+  }
+
+  function getScopeLabel(scope, wm) {
+    if (scope === 'LOCAL') return wm.localLabel;
+    if (scope === 'METRO') return '수도권';
+    return '전체';
+  }
+
+  function confirmReportIfIncomplete(scope, wm) {
+    const bk = wm[scope];
+    if (!bk || bk.toteTotal === 0) {
+      toast('복사할 출고 데이터가 없습니다.', 'err');
+      return false;
+    }
+    if (bk.remain > 0 || bk.incidentCnt > 0) {
+      const remList = bk.stores
+        .filter((st) => (Number(st.total_totes) || 0) > (Number(st.checked_totes) || 0))
+        .slice(0, 6)
+        .map((st) => `${st.store_code}(잔여 ${(Number(st.total_totes) || 0) - (Number(st.checked_totes) || 0)}건)`);
+      const parts = [];
+      if (bk.remain > 0) parts.push(`미스캔 ${bk.remain}건${remList.length ? ' [' + remList.join(', ') + (bk.stores.length > 6 ? ' 등' : '') + ']' : ''}`);
+      if (bk.incidentCnt > 0) parts.push(`인시던스 ${bk.incidentCnt}건`);
+      return confirm(`[${getScopeLabel(scope, wm)}] 아직 ${parts.join(' · ')}이(가) 남아 있습니다.\n그래도 팀즈 보고용으로 복사하시겠습니까?`);
+    }
+    return true;
+  }
+
+  async function copyPlainTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (e) {}
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function copyTeamsText(scope) {
+    const wm = computeWaveMetrics();
+    if (!confirmReportIfIncomplete(scope, wm)) return;
+    const bk = wm[scope];
+    const md = S.shipDate ? S.shipDate.slice(5).replace('-', '/') : '';
+    const lines = [];
+
+    if (scope === 'ALL') {
+      if (bk.isDone) {
+        lines.push(`[${md}] 금일 모든 매장 쉬핑체크 완료`);
+        const sub = [];
+        if (wm.LOCAL.toteTotal > 0) sub.push(`${wm.localLabel} ${wm.LOCAL.toteChecked}/${wm.LOCAL.toteTotal}`);
+        if (wm.METRO.toteTotal > 0) sub.push(`수도권 ${wm.METRO.toteChecked}/${wm.METRO.toteTotal}`);
+        lines.push(`총 ${bk.storeDone}/${bk.storeTotal} 매장 · ${bk.toteChecked}/${bk.toteTotal} 토트 일치 (${sub.join(' · ')})`);
+      } else {
+        lines.push(`[${md}] 전체 쉬핑체크 현황 (${bk.storeDone}/${bk.storeTotal} 매장 · ${bk.toteChecked}/${bk.toteTotal} 토트 · 잔여 ${bk.remain}건)`);
+        if (wm.LOCAL.toteTotal > 0) lines.push(`- ${wm.localLabel}: ${wm.LOCAL.toteChecked}/${wm.LOCAL.toteTotal} (${wm.LOCAL.isDone ? '완료' : '잔여 ' + wm.LOCAL.remain + '건'})`);
+        if (wm.METRO.toteTotal > 0) lines.push(`- 수도권: ${wm.METRO.toteChecked}/${wm.METRO.toteTotal} (${wm.METRO.isDone ? '완료' : '잔여 ' + wm.METRO.remain + '건'})`);
+      }
+      if (bk.incidentCnt > 0 || bk.mismatchCnt > 0) {
+        lines.push(`참고: 인시던스 ${bk.incidentCnt}건 · 불일치 ${bk.mismatchCnt}건`);
+      }
+    } else {
+      const lbl = getScopeLabel(scope, wm);
+      lines.push(`[${md}] ${lbl} 쉬핑체크 ${bk.isDone ? '완료' : '현황'} (${bk.storeDone}/${bk.storeTotal} 매장 · ${bk.toteChecked}/${bk.toteTotal} 토트${bk.isDone ? ' 일치' : ' · 잔여 ' + bk.remain + '건'})`);
+      bk.stores.forEach((st) => {
+        const t = Number(st.total_totes) || 0;
+        const c = Number(st.checked_totes) || 0;
+        const rem = Math.max(0, t - c);
+        const regTag = (scope === 'LOCAL' && st._region === '제주도') ? ' [제주]' : '';
+        lines.push(`- ${st.store_code}${regTag}: ${c}/${t} (${rem === 0 ? '일치' : '잔여 ' + rem})`);
+      });
+    }
+
+    const ok = await copyPlainTextToClipboard(lines.join('\n'));
+    toast(ok ? '팀즈 텍스트가 복사되었습니다. (Ctrl+V로 붙여넣기)' : '클립보드 복사에 실패했습니다.', ok ? 'ok' : 'err');
+  }
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function buildReportCanvas(scope, wm) {
+    const bk = wm[scope];
+    const stores = bk.stores || [];
+    const md = S.shipDate ? S.shipDate.slice(5).replace('-', '/') : '';
+    const lbl = getScopeLabel(scope, wm);
+    const title = scope === 'ALL'
+      ? (bk.isDone ? `[${md}] 금일 모든 매장 쉬핑체크 완료` : `[${md}] 전체 쉬핑체크 현황`)
+      : `[${md}] ${lbl} 쉬핑체크 ${bk.isDone ? '완료' : '현황'}`;
+
+    const now = new Date();
+    const p2 = (n) => String(n).padStart(2, '0');
+    const stampTxt = `${S.shipDate} ${p2(now.getHours())}:${p2(now.getMinutes())}`;
+
+    const useTwoCols = stores.length >= 6;
+    const colsCount = useTwoCols ? 2 : 1;
+    const rowsPerCol = Math.ceil(stores.length / colsCount);
+
+    const W = useTwoCols ? 880 : 540;
+    const PAD = 18;
+    const HDR_H = 54;
+    const SUM_H = 62;
+    const TBL_HDR_H = 30;
+    const ROW_H = 34;
+    const FOOT_H = 30;
+    const H = HDR_H + 14 + SUM_H + 14 + TBL_HDR_H + (Math.max(1, rowsPerCol) * ROW_H) + 12 + FOOT_H;
+
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = W * scale;
+    canvas.height = H * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+
+    // Background
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+
+    // Maersk Navy Header
+    ctx.fillStyle = '#00243D';
+    ctx.fillRect(0, 0, W, HDR_H - 4);
+    ctx.fillStyle = '#42B0D5';
+    ctx.fillRect(0, HDR_H - 4, W, 4);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 18px "Malgun Gothic", "Noto Sans KR", sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(title, PAD, (HDR_H - 4) / 2);
+
+    ctx.fillStyle = '#BAE6FD';
+    ctx.font = 'bold 12px "Malgun Gothic", "Noto Sans KR", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`기준 ${stampTxt}`, W - PAD, (HDR_H - 4) / 2);
+
+    // Summary Strip
+    const sumY = HDR_H + 14;
+    drawRoundedRect(ctx, PAD, sumY, W - PAD * 2, SUM_H, 8);
+    ctx.fillStyle = bk.isDone ? '#F0FDF4' : '#F8FAFC';
+    ctx.fill();
+    ctx.strokeStyle = bk.isDone ? '#86EFAC' : '#CBD5E1';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Summary left metrics
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#00243D';
+    ctx.font = 'bold 17px "Malgun Gothic", "Noto Sans KR", sans-serif';
+    ctx.fillText(
+      `토트 ${bk.toteChecked.toLocaleString()} / ${bk.toteTotal.toLocaleString()} (${bk.pct}%)`,
+      PAD + 16, sumY + 23
+    );
+
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 12px "Malgun Gothic", "Noto Sans KR", sans-serif';
+    const subParts = [
+      `매장 ${bk.storeDone}/${bk.storeTotal}`,
+      `TOTE ${bk.toteTypeChk}/${bk.toteTypeTot}`,
+      `Hang ${bk.hangTypeChk}/${bk.hangTypeTot}`
+    ];
+    if (scope === 'ALL') {
+      if (wm.LOCAL.toteTotal > 0) subParts.push(`${wm.localLabel} ${wm.LOCAL.toteChecked}/${wm.LOCAL.toteTotal}`);
+      if (wm.METRO.toteTotal > 0) subParts.push(`수도권 ${wm.METRO.toteChecked}/${wm.METRO.toteTotal}`);
+    }
+    ctx.fillText(subParts.join('  ·  '), PAD + 16, sumY + 45);
+
+    // Status pill on right of summary strip
+    const pillTxt = bk.isDone ? '전량 일치 ✓' : `미스캔 ${bk.remain}건`;
+    const pillW = 108;
+    const pillX = W - PAD - 14 - pillW;
+    drawRoundedRect(ctx, pillX, sumY + 15, pillW, 32, 16);
+    ctx.fillStyle = bk.isDone ? '#16A34A' : '#EA580C';
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 13px "Malgun Gothic", "Noto Sans KR", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(pillTxt, pillX + pillW / 2, sumY + 31);
+
+    // Store Table(s)
+    const tblY = sumY + SUM_H + 14;
+    const colGap = 14;
+    const colW = useTwoCols ? (W - PAD * 2 - colGap) / 2 : (W - PAD * 2);
+
+    for (let cIdx = 0; cIdx < colsCount; cIdx++) {
+      const cx = PAD + cIdx * (colW + colGap);
+      const slice = stores.slice(cIdx * rowsPerCol, (cIdx + 1) * rowsPerCol);
+
+      // Table border box
+      const boxH = TBL_HDR_H + Math.max(1, rowsPerCol) * ROW_H;
+      drawRoundedRect(ctx, cx, tblY, colW, boxH, 6);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Table header bg
+      ctx.fillStyle = '#F1F5F9';
+      ctx.fillRect(cx + 1, tblY + 1, colW - 2, TBL_HDR_H - 1);
+      ctx.beginPath();
+      ctx.moveTo(cx, tblY + TBL_HDR_H);
+      ctx.lineTo(cx + colW, tblY + TBL_HDR_H);
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.stroke();
+
+      ctx.fillStyle = '#475569';
+      ctx.font = 'bold 11.5px "Malgun Gothic", "Noto Sans KR", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('매장', cx + 12, tblY + TBL_HDR_H / 2);
+      ctx.textAlign = 'right';
+      ctx.fillText('스캔 / 지시', cx + colW - 144, tblY + TBL_HDR_H / 2);
+      ctx.textAlign = 'center';
+      ctx.fillText('진행', cx + colW - 96, tblY + TBL_HDR_H / 2);
+      ctx.fillText('상태', cx + colW - 34, tblY + TBL_HDR_H / 2);
+
+      // Rows
+      slice.forEach((st, rIdx) => {
+        const ry = tblY + TBL_HDR_H + rIdx * ROW_H;
+        const t = Number(st.total_totes) || 0;
+        const c = Number(st.checked_totes) || 0;
+        const rem = Math.max(0, t - c);
+        const pct = t > 0 ? Math.min(100, Math.round((c / t) * 100)) : 0;
+        const done = (t > 0 && rem === 0);
+
+        if (rIdx % 2 === 1) {
+          ctx.fillStyle = '#FAFBFD';
+          ctx.fillRect(cx + 1, ry, colW - 2, ROW_H);
+        }
+        if (rIdx > 0) {
+          ctx.beginPath();
+          ctx.moveTo(cx + 1, ry);
+          ctx.lineTo(cx + colW - 1, ry);
+          ctx.strokeStyle = '#E2E8F0';
+          ctx.stroke();
+        }
+
+        const midY = ry + ROW_H / 2;
+
+        // Store code
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#0F172A';
+        ctx.font = 'bold 13px Consolas, "Malgun Gothic", monospace';
+        ctx.fillText(st.store_code, cx + 12, midY);
+
+        // Optional region chip (Jeju tag in LOCAL, or region tag in ALL)
+        let tagTxt = '';
+        let tagBg = '#F1F5F9', tagFg = '#475569';
+        if (scope === 'LOCAL' && st._region === '제주도') {
+          tagTxt = '제주'; tagBg = '#FFF7ED'; tagFg = '#C2410C';
+        } else if (scope === 'ALL') {
+          tagTxt = st._region === '제주도' ? '제주' : st._region;
+          if (st._region === '수도권') { tagBg = '#EFF6FF'; tagFg = '#1D4ED8'; }
+          else if (st._region === '지방') { tagBg = '#F0FDF4'; tagFg = '#15803D'; }
+          else if (st._region === '제주도') { tagBg = '#FFF7ED'; tagFg = '#C2410C'; }
+        }
+        if (tagTxt) {
+          const tx = cx + 74;
+          const tw = tagTxt.length >= 3 ? 42 : 32;
+          drawRoundedRect(ctx, tx, midY - 9, tw, 18, 4);
+          ctx.fillStyle = tagBg;
+          ctx.fill();
+          ctx.fillStyle = tagFg;
+          ctx.font = 'bold 10px "Malgun Gothic", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(tagTxt, tx + tw / 2, midY);
+        }
+
+        // Checked / Total count
+        ctx.textAlign = 'right';
+        ctx.fillStyle = done ? '#047857' : '#0F172A';
+        ctx.font = 'bold 13px Consolas, "Malgun Gothic", monospace';
+        ctx.fillText(`${c} / ${t}`, cx + colW - 144, midY);
+
+        // Mini progress bar
+        const barW = 54;
+        const barX = cx + colW - 124;
+        drawRoundedRect(ctx, barX, midY - 4, barW, 8, 4);
+        ctx.fillStyle = '#E2E8F0';
+        ctx.fill();
+        if (pct > 0) {
+          drawRoundedRect(ctx, barX, midY - 4, Math.max(6, Math.round((barW * pct) / 100)), 8, 4);
+          ctx.fillStyle = done ? '#10B981' : '#0284C7';
+          ctx.fill();
+        }
+
+        // Match status badge
+        const bx = cx + colW - 60;
+        const bw = 50;
+        drawRoundedRect(ctx, bx, midY - 10, bw, 20, 4);
+        ctx.fillStyle = done ? '#DCFCE7' : (c > 0 ? '#FEF3C7' : '#FEE2E2');
+        ctx.fill();
+        ctx.fillStyle = done ? '#166534' : (c > 0 ? '#92400E' : '#B91C1C');
+        ctx.font = 'bold 11px "Malgun Gothic", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(done ? '일치 ✓' : `잔여 ${rem}`, bx + bw / 2, midY);
+      });
+    }
+
+    // Footer
+    ctx.fillStyle = '#64748B';
+    ctx.font = '11px "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`DC11 MWMS · Shipping Check (${S.storerkey}) · 활성 OG: ${S.activeOrderGroups.join(', ')}`, PAD, H - FOOT_H / 2);
+    ctx.textAlign = 'right';
+    ctx.fillText(`인시던스 ${bk.incidentCnt}건 · 불일치 ${bk.mismatchCnt}건`, W - PAD, H - FOOT_H / 2);
+
+    return canvas;
+  }
+
+  async function copyTeamsImage(scope) {
+    const wm = computeWaveMetrics();
+    if (!confirmReportIfIncomplete(scope, wm)) return;
+
+    try {
+      const canvas = buildReportCanvas(scope, wm);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('이미지 생성 실패');
+
+      if (navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== 'undefined') {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          toast('진행 현황 이미지가 복사되었습니다. 팀즈에 Ctrl+V로 붙여넣으세요!');
+          return;
+        } catch (clipErr) {}
+      }
+
+      // 클립보드 이미지 미지원/권한 차단 환경 -> PNG 자동 다운로드 폴백
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ShippingCheck_${scope}_${S.shipDate}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('이미지가 파일(.png)로 저장되었습니다.');
+    } catch (err) {
+      toast('이미지 복사 실패: ' + err.message, 'err');
+    }
+  }
+
+  function focusWaveFilter(filterVal) {
+    S.storeRegionFilter = filterVal;
+    S.toteRegionFilter = filterVal;
+    S.totePage = 1;
+    if (S.currentTab !== 'STORES' && S.currentTab !== 'TOTES') {
+      S.currentTab = 'STORES';
+    }
+    renderMetaAndKpis();
+    renderTabs();
+    renderCurrentTabBody();
+  }
+
+  function waveStatusChipHtml(bk) {
+    if (bk.toteTotal === 0) return '<span class="bs-chip bs-chip-wait">물량 없음</span>';
+    if (bk.isDone) return '<span class="bs-chip bs-chip-ok">완료 ✓</span>';
+    if (bk.toteChecked > 0) return '<span class="bs-chip bs-chip-tote">진행 중</span>';
+    return '<span class="bs-chip bs-chip-wait">대기</span>';
+  }
+
+  // ================= 메타 / 3단 차수 현황판 / 탭 렌더링 =================
   function renderMetaAndKpis() {
     const metaEl = document.getElementById('bs-sync-meta');
     if (metaEl) {
@@ -605,62 +1104,101 @@
       }
     }
 
-    const totalStores = S.storeSummaries.length;
-    let doneStores = 0;
-    let totalTotes = 0, checkedTotes = 0;
-    let toteTypeTot = 0, toteTypeChk = 0;
-    let hangTypeTot = 0, hangTypeChk = 0;
-    let mismatchCnt = 0;
-    const regStat = { '수도권': [0, 0], '지방': [0, 0], '제주도': [0, 0] };
+    const wm = computeWaveMetrics();
+    const curReg = S.currentTab === 'TOTES' ? S.toteRegionFilter : S.storeRegionFilter;
+    const isLocalActive = curReg === 'LOCAL_GROUP' || curReg === '지방' || curReg === '제주도';
+    const isMetroActive = curReg === '수도권';
+    const isAllActive = curReg === 'ALL';
 
-    S.storeSummaries.forEach((st) => {
-      const t = Number(st.total_totes) || 0;
-      const c = Number(st.checked_totes) || 0;
-      const isDone = (t > 0 && c >= t);
-      totalTotes += t;
-      checkedTotes += c;
-      toteTypeTot += Number(st.tote_total) || 0;
-      toteTypeChk += Number(st.tote_checked) || 0;
-      hangTypeTot += Number(st.hang_total) || 0;
-      hangTypeChk += Number(st.hang_checked) || 0;
-      mismatchCnt += Number(st.mismatch_count) || 0;
-      if (isDone) doneStores++;
-
-      const reg = getRegion(st.store_code);
-      if (regStat[reg]) {
-        regStat[reg][1] += 1;
-        if (isDone) regStat[reg][0] += 1;
-      }
-    });
-
-    const pct = totalTotes > 0 ? Math.min(100, Math.round((checkedTotes / totalTotes) * 100)) : 0;
-    const incCnt = S.incidents.length;
-    const regSummaryTxt = `수도권 ${regStat['수도권'][0]}/${regStat['수도권'][1]} · 지방 ${regStat['지방'][0]}/${regStat['지방'][1]} · 제주도 ${regStat['제주도'][0]}/${regStat['제주도'][1]}`;
+    const local = wm.LOCAL;
+    const metro = wm.METRO;
+    const all = wm.ALL;
 
     const kpiEl = document.getElementById('bs-kpis');
-    if (!kpiEl) return;
-    kpiEl.innerHTML = `
-      <div class="bs-kpi">
-        <div class="k">출고 매장 (완료 / 전체)</div>
-        <div class="v">${doneStores} / ${totalStores}</div>
-        <div class="s">${esc(regSummaryTxt)}</div>
-      </div>
-      <div class="bs-kpi" style="border-top-color:#10B981;">
-        <div class="k">검수 진행률</div>
-        <div class="v" style="color:#059669;">${checkedTotes.toLocaleString()} / ${totalTotes.toLocaleString()} (${pct}%)</div>
-        <div class="s">TOTE ${toteTypeChk}/${toteTypeTot} · Hang ${hangTypeChk}/${hangTypeTot}</div>
-      </div>
-      <div class="bs-kpi" style="border-top-color:#EA580C;">
-        <div class="k">인시던스 (DropID ≠ CaseID)</div>
-        <div class="v" style="color:${incCnt > 0 ? '#EA580C' : '#64748B'};">${incCnt.toLocaleString()}건</div>
-        <div class="s">${incCnt > 0 ? '별도 확인 필요' : '이상 없음'}</div>
-      </div>
-      <div class="bs-kpi" style="border-top-color:#DC2626;">
-        <div class="k">매장 불일치 적발</div>
-        <div class="v" style="color:${mismatchCnt > 0 ? '#DC2626' : '#64748B'};">${mismatchCnt.toLocaleString()}건</div>
-        <div class="s">타 매장 혼입 스캔</div>
-      </div>
-    `;
+    if (kpiEl) {
+      kpiEl.innerHTML = `
+        <div class="bs-wave-card ${local.isDone ? 'wave-done' : ''} ${isLocalActive ? 'active-filter' : ''}" onclick="window._b2bShip.focusWaveFilter('LOCAL_GROUP')">
+          <div class="bs-wc-hd">
+            <div class="bs-wc-title">
+              <span>1차 · 지방</span>
+              ${wm.hasJeju ? `<span class="bs-chip bs-chip-reg-jeju">제주 ${wm.jejuStoreCnt}포함</span>` : ''}
+            </div>
+            ${waveStatusChipHtml(local)}
+          </div>
+          <div class="bs-wc-main">
+            <span class="bs-wc-val" style="color:${local.isDone ? '#059669' : 'var(--ms-navy)'};">${local.toteChecked.toLocaleString()} / ${local.toteTotal.toLocaleString()} (${local.pct}%)</span>
+            <span class="bs-wc-rem" style="color:${local.remain > 0 ? '#EA580C' : '#059669'};">${local.toteTotal === 0 ? '-' : (local.remain > 0 ? `잔여 ${local.remain}` : '전량 일치')}</span>
+          </div>
+          <div class="bs-pbar"><div class="bs-pfill ${local.isDone ? 'done' : ''}" style="width:${local.pct}%"></div></div>
+          <div class="bs-wc-sub">
+            <span>매장 <strong>${local.storeDone}/${local.storeTotal}</strong></span>
+            <span>TOTE ${local.toteTypeChk}/${local.toteTypeTot} · Hang ${local.hangTypeChk}/${local.hangTypeTot}</span>
+          </div>
+          <div class="bs-wc-actions" onclick="event.stopPropagation()">
+            <button type="button" class="bs-wc-btn primary" onclick="window._b2bShip.copyTeamsImage('LOCAL')">이미지 복사</button>
+            <button type="button" class="bs-wc-btn" onclick="window._b2bShip.copyTeamsText('LOCAL')">텍스트 복사</button>
+          </div>
+        </div>
+
+        <div class="bs-wave-card wave-metro ${metro.isDone ? 'wave-done' : ''} ${isMetroActive ? 'active-filter' : ''}" onclick="window._b2bShip.focusWaveFilter('수도권')">
+          <div class="bs-wc-hd">
+            <div class="bs-wc-title"><span>2차 · 수도권</span></div>
+            ${waveStatusChipHtml(metro)}
+          </div>
+          <div class="bs-wc-main">
+            <span class="bs-wc-val" style="color:${metro.isDone ? '#059669' : 'var(--ms-navy)'};">${metro.toteChecked.toLocaleString()} / ${metro.toteTotal.toLocaleString()} (${metro.pct}%)</span>
+            <span class="bs-wc-rem" style="color:${metro.remain > 0 ? '#2563EB' : '#059669'};">${metro.toteTotal === 0 ? '-' : (metro.remain > 0 ? `잔여 ${metro.remain}` : '전량 일치')}</span>
+          </div>
+          <div class="bs-pbar"><div class="bs-pfill ${metro.isDone ? 'done' : ''}" style="width:${metro.pct}%"></div></div>
+          <div class="bs-wc-sub">
+            <span>매장 <strong>${metro.storeDone}/${metro.storeTotal}</strong></span>
+            <span>TOTE ${metro.toteTypeChk}/${metro.toteTypeTot} · Hang ${metro.hangTypeChk}/${metro.hangTypeTot}</span>
+          </div>
+          <div class="bs-wc-actions" onclick="event.stopPropagation()">
+            <button type="button" class="bs-wc-btn primary" onclick="window._b2bShip.copyTeamsImage('METRO')">이미지 복사</button>
+            <button type="button" class="bs-wc-btn" onclick="window._b2bShip.copyTeamsText('METRO')">텍스트 복사</button>
+          </div>
+        </div>
+
+        <div class="bs-wave-card wave-all ${all.isDone ? 'wave-done' : ''} ${isAllActive ? 'active-filter' : ''}" onclick="window._b2bShip.focusWaveFilter('ALL')">
+          <div class="bs-wc-hd">
+            <div class="bs-wc-title"><span>최종 · 전체 마감</span></div>
+            ${waveStatusChipHtml(all)}
+          </div>
+          <div class="bs-wc-main">
+            <span class="bs-wc-val" style="color:${all.isDone ? '#059669' : 'var(--ms-navy)'};">${all.toteChecked.toLocaleString()} / ${all.toteTotal.toLocaleString()} (${all.pct}%)</span>
+            <span class="bs-wc-rem" style="color:${all.remain > 0 ? '#0F172A' : '#059669'};">${all.toteTotal === 0 ? '-' : (all.remain > 0 ? `잔여 ${all.remain}` : '전체 완료')}</span>
+          </div>
+          <div class="bs-pbar"><div class="bs-pfill ${all.isDone ? 'done' : ''}" style="width:${all.pct}%"></div></div>
+          <div class="bs-wc-sub">
+            <span>매장 <strong>${all.storeDone}/${all.storeTotal}</strong></span>
+            <span>
+              인시던스 <strong style="color:${all.incidentCnt > 0 ? '#EA580C' : 'var(--text-muted)'};">${all.incidentCnt}</strong> ·
+              불일치 <strong style="color:${all.mismatchCnt > 0 ? '#DC2626' : 'var(--text-muted)'};">${all.mismatchCnt}</strong>
+            </span>
+          </div>
+          <div class="bs-wc-actions" onclick="event.stopPropagation()">
+            <button type="button" class="bs-wc-btn primary" onclick="window._b2bShip.copyTeamsText('ALL')">완료 문구 복사</button>
+            <button type="button" class="bs-wc-btn" onclick="window._b2bShip.copyTeamsImage('ALL')">전체 이미지</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const unregEl = document.getElementById('bs-unreg-bar');
+    if (unregEl) {
+      if (wm.UNREG.storeTotal > 0) {
+        const codes = wm.UNREG.stores.map((x) => x.store_code).join(', ');
+        unregEl.style.display = 'flex';
+        unregEl.innerHTML = `
+          <span>권역 미등록 매장 ${wm.UNREG.storeTotal}개 (${wm.UNREG.toteTotal}토트): ${esc(codes)} — 차수별 집계(지방/수도권)에 포함하려면 OSO 설정에서 권역을 등록하세요.</span>
+          <button type="button" class="btn btn-outline btn-sm" onclick="window._b2bShip.focusWaveFilter('미등록')">미등록만 보기</button>
+        `;
+      } else {
+        unregEl.style.display = 'none';
+        unregEl.innerHTML = '';
+      }
+    }
   }
 
   function renderTabs() {
@@ -704,11 +1242,12 @@
     const ogOpts = S.activeOrderGroups.map((og) =>
       `<option value="${esc(og)}" ${S.storeOgFilter === og ? 'selected' : ''}>${esc(og)}</option>`
     ).join('');
+    const wm = computeWaveMetrics();
     const filtered = S.storeSummaries.filter((st) => {
       const code = getStoreStatusCode(st);
       const reg = getRegion(st.store_code);
       if (S.storeStatusFilter !== 'ALL' && code !== S.storeStatusFilter) return false;
-      if (S.storeRegionFilter !== 'ALL' && reg !== S.storeRegionFilter) return false;
+      if (!matchesRegionFilter(reg, S.storeRegionFilter)) return false;
       if (S.storeOgFilter !== 'ALL' && !(st.og_list || []).includes(S.storeOgFilter)) return false;
       if (q && !`${st.store_code} ${reg} ${st.ordergroups || ''} ${st.mbolkeys} ${st.last_worker_name}`.toLowerCase().includes(q)) return false;
       return true;
@@ -738,9 +1277,9 @@
         </select>
         <select onchange="window._b2bShip.setStoreRegionFilter(this.value)">
           <option value="ALL" ${S.storeRegionFilter === 'ALL' ? 'selected' : ''}>전체 권역</option>
-          <option value="수도권" ${S.storeRegionFilter === '수도권' ? 'selected' : ''}>수도권</option>
-          <option value="지방" ${S.storeRegionFilter === '지방' ? 'selected' : ''}>지방</option>
-          <option value="제주도" ${S.storeRegionFilter === '제주도' ? 'selected' : ''}>제주도</option>
+          <option value="LOCAL_GROUP" ${S.storeRegionFilter === 'LOCAL_GROUP' ? 'selected' : ''}>1차 · ${esc(wm.localLabel)}</option>
+          <option value="수도권" ${S.storeRegionFilter === '수도권' ? 'selected' : ''}>2차 · 수도권</option>
+          ${wm.hasJeju ? `<option value="지방" ${S.storeRegionFilter === '지방' ? 'selected' : ''}>지방만</option><option value="제주도" ${S.storeRegionFilter === '제주도' ? 'selected' : ''}>제주도만</option>` : ''}
           <option value="미등록" ${S.storeRegionFilter === '미등록' ? 'selected' : ''}>미등록</option>
         </select>
         <select onchange="window._b2bShip.setStoreStatusFilter(this.value)">
@@ -800,11 +1339,12 @@
     const ogOpts = S.activeOrderGroups.map((og) =>
       `<option value="${esc(og)}" ${S.toteOgFilter === og ? 'selected' : ''}>${esc(og)}</option>`
     ).join('');
+    const wm = computeWaveMetrics();
     const filtered = S.totes.filter((t) => {
       const reg = getRegion(t.store_code);
       const og = String(t.ordergroup || '').trim().toUpperCase();
       if (S.toteOgFilter !== 'ALL' && og !== S.toteOgFilter) return false;
-      if (S.toteRegionFilter !== 'ALL' && reg !== S.toteRegionFilter) return false;
+      if (!matchesRegionFilter(reg, S.toteRegionFilter)) return false;
       if (S.toteStoreFilter !== 'ALL' && t.store_code !== S.toteStoreFilter) return false;
       if (S.toteStatusFilter === 'UNCHECKED' && t.is_checked) return false;
       if (S.toteStatusFilter === 'CHECKED' && !t.is_checked) return false;
@@ -831,9 +1371,9 @@
         </select>
         <select onchange="window._b2bShip.setToteRegionFilter(this.value)">
           <option value="ALL" ${S.toteRegionFilter === 'ALL' ? 'selected' : ''}>전체 권역</option>
-          <option value="수도권" ${S.toteRegionFilter === '수도권' ? 'selected' : ''}>수도권</option>
-          <option value="지방" ${S.toteRegionFilter === '지방' ? 'selected' : ''}>지방</option>
-          <option value="제주도" ${S.toteRegionFilter === '제주도' ? 'selected' : ''}>제주도</option>
+          <option value="LOCAL_GROUP" ${S.toteRegionFilter === 'LOCAL_GROUP' ? 'selected' : ''}>1차 · ${esc(wm.localLabel)}</option>
+          <option value="수도권" ${S.toteRegionFilter === '수도권' ? 'selected' : ''}>2차 · 수도권</option>
+          ${wm.hasJeju ? `<option value="지방" ${S.toteRegionFilter === '지방' ? 'selected' : ''}>지방만</option><option value="제주도" ${S.toteRegionFilter === '제주도' ? 'selected' : ''}>제주도만</option>` : ''}
           <option value="미등록" ${S.toteRegionFilter === '미등록' ? 'selected' : ''}>미등록</option>
         </select>
         <select onchange="window._b2bShip.setToteStoreFilter(this.value)">
@@ -1725,8 +2265,11 @@
       renderTabs();
       renderCurrentTabBody();
     },
+    focusWaveFilter,
+    copyTeamsImage,
+    copyTeamsText,
     setStoreOgFilter: (val) => { S.storeOgFilter = val; renderStoresTab(); },
-    setStoreRegionFilter: (val) => { S.storeRegionFilter = val; renderStoresTab(); },
+    setStoreRegionFilter: (val) => { S.storeRegionFilter = val; renderMetaAndKpis(); renderStoresTab(); },
     setStoreStatusFilter: (val) => { S.storeStatusFilter = val; renderStoresTab(); },
     setStoreQuery: (val) => { S.storeQuery = val; renderStoresTab(); },
     setStoreFilter: (field, val) => {
@@ -1749,7 +2292,7 @@
     },
     openStoreTotes: (storeCode) => { window._b2bShip.jumpToStoreTotes(storeCode); },
     setToteOgFilter: (val) => { S.toteOgFilter = val; S.totePage = 1; renderTotesTab(); },
-    setToteRegionFilter: (val) => { S.toteRegionFilter = val; S.totePage = 1; renderTotesTab(); },
+    setToteRegionFilter: (val) => { S.toteRegionFilter = val; S.totePage = 1; renderMetaAndKpis(); renderTotesTab(); },
     setToteStoreFilter: (val) => { S.toteStoreFilter = val; S.totePage = 1; renderTotesTab(); },
     setToteStatusFilter: (val) => { S.toteStatusFilter = val; S.totePage = 1; renderTotesTab(); },
     setToteTypeFilter: (val) => { S.toteTypeFilter = val; S.totePage = 1; renderTotesTab(); },

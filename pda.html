@@ -1201,12 +1201,7 @@
 
         <div id="b2bOgFilterRow" class="ptl-tote-filter-row" style="margin-bottom:6px;"></div>
 
-        <div class="ptl-tote-filter-row" style="margin-bottom:6px;">
-          <button id="b2bRf-ALL" class="ptl-tf-btn active" onclick="setB2bRegionFilter('ALL')">전체 권역</button>
-          <button id="b2bRf-수도권" class="ptl-tf-btn" onclick="setB2bRegionFilter('수도권')">수도권</button>
-          <button id="b2bRf-지방" class="ptl-tf-btn" onclick="setB2bRegionFilter('지방')">지방</button>
-          <button id="b2bRf-제주도" class="ptl-tf-btn" onclick="setB2bRegionFilter('제주도')">제주도</button>
-        </div>
+        <div id="b2bRegionFilterRow" class="ptl-tote-filter-row" style="margin-bottom:6px;"></div>
 
         <div class="ptl-tote-filter-row" style="margin-bottom:8px;">
           <button id="b2bSf-REMAIN" class="ptl-tf-btn active" onclick="setB2bStoreFilter('REMAIN')">미완료</button>
@@ -4932,12 +4927,71 @@
       return 'b2b-reg-none';
     }
 
+    function matchesB2bRegionFilter(reg, filterVal) {
+      if (!filterVal || filterVal === 'ALL') return true;
+      if (filterVal === 'LOCAL_GROUP') return reg === '지방' || reg === '제주도';
+      return reg === filterVal;
+    }
+
+    function getB2bOgFilteredStores() {
+      return (b2bState.storesCache || []).filter(function(st) {
+        if (b2bState.ogFilter !== 'ALL' && (!st.og_list || st.og_list.indexOf(b2bState.ogFilter) === -1)) return false;
+        return true;
+      });
+    }
+
+    function computeB2bWaveCounts(list) {
+      var res = {
+        allTotal: 0, allRemain: 0,
+        localTotal: 0, localRemain: 0,
+        metroTotal: 0, metroRemain: 0,
+        hasJeju: false
+      };
+      (list || []).forEach(function(st) {
+        var t = Number(st.total_totes) || 0;
+        var c = Number(st.checked_totes) || 0;
+        var rem = Math.max(0, t - c);
+        var reg = getB2bRegion(st.store_code);
+        res.allTotal += t;
+        res.allRemain += rem;
+        if (reg === '지방' || reg === '제주도') {
+          res.localTotal += t;
+          res.localRemain += rem;
+          if (reg === '제주도') res.hasJeju = true;
+        } else if (reg === '수도권') {
+          res.metroTotal += t;
+          res.metroRemain += rem;
+        }
+      });
+      return res;
+    }
+
+    function renderB2bRegionFilterButtons() {
+      var row = document.getElementById('b2bRegionFilterRow');
+      if (!row) return;
+      if (b2bState.regionFilter === '지방' || b2bState.regionFilter === '제주도') {
+        b2bState.regionFilter = 'LOCAL_GROUP';
+      }
+      var wc = computeB2bWaveCounts(getB2bOgFilteredStores());
+      var localLbl = wc.hasJeju ? '지방·제주' : '지방';
+      var fmtTag = function(tot, rem) {
+        if (tot <= 0) return '';
+        return rem === 0 ? ' (완료✓)' : ' (' + rem + ')';
+      };
+      var items = [
+        { key: 'ALL', label: '전체' + fmtTag(wc.allTotal, wc.allRemain) },
+        { key: 'LOCAL_GROUP', label: localLbl + fmtTag(wc.localTotal, wc.localRemain) },
+        { key: '수도권', label: '수도권' + fmtTag(wc.metroTotal, wc.metroRemain) }
+      ];
+      row.innerHTML = items.map(function(it) {
+        var act = b2bState.regionFilter === it.key ? ' active' : '';
+        return '<button class="ptl-tf-btn' + act + '" onclick="setB2bRegionFilter(\'' + esc(it.key) + '\')">' + esc(it.label) + '</button>';
+      }).join('');
+    }
+
     function setB2bRegionFilter(reg) {
       b2bState.regionFilter = reg;
-      ['ALL', '수도권', '지방', '제주도'].forEach(function(m) {
-        var btn = document.getElementById('b2bRf-' + m);
-        if (btn) btn.className = 'ptl-tf-btn' + (m === reg ? ' active' : '');
-      });
+      renderB2bRegionFilterButtons();
       renderB2bStoreList();
     }
 
@@ -5060,11 +5114,13 @@
     }
 
     function renderB2bStoreList() {
+      renderB2bRegionFilterButtons();
       var listEl = document.getElementById('b2bStoreList');
-      var filtered = b2bState.storesCache.filter(function(st) {
+      var ogStores = getB2bOgFilteredStores();
+      var wc = computeB2bWaveCounts(ogStores);
+      var filtered = ogStores.filter(function(st) {
         var reg = getB2bRegion(st.store_code);
-        if (b2bState.ogFilter !== 'ALL' && (!st.og_list || st.og_list.indexOf(b2bState.ogFilter) === -1)) return false;
-        if (b2bState.regionFilter !== 'ALL' && reg !== b2bState.regionFilter) return false;
+        if (!matchesB2bRegionFilter(reg, b2bState.regionFilter)) return false;
         var t = Number(st.total_totes) || 0;
         var c = Number(st.checked_totes) || 0;
         var isDone = (t > 0 && c >= t);
@@ -5074,6 +5130,26 @@
       });
 
       if (!filtered.length) {
+        if (b2bState.storeFilter === 'REMAIN' && wc.allTotal > 0) {
+          var localLbl = wc.hasJeju ? '지방·제주' : '지방';
+          if (b2bState.regionFilter === 'LOCAL_GROUP' && wc.localTotal > 0 && wc.localRemain === 0) {
+            var nextTxt = wc.metroRemain > 0 ? ('다음 2차 수도권 잔여 ' + wc.metroRemain + '토트') : '금일 모든 매장 검수도 완료되었습니다!';
+            listEl.innerHTML = '<div style="text-align:center;padding:22px 12px;background:#ECFDF5;border:1.5px solid #86EFAC;border-radius:10px;color:#065F46;font-size:14px;font-weight:900;">'
+              + esc(localLbl) + ' 검수 100% 완료 ✓<div style="margin-top:5px;font-size:12px;font-weight:700;color:#047857;">' + esc(nextTxt) + '</div></div>';
+            return;
+          }
+          if (b2bState.regionFilter === '수도권' && wc.metroTotal > 0 && wc.metroRemain === 0) {
+            var nextM = wc.localRemain > 0 ? (localLbl + ' 잔여 ' + wc.localRemain + '토트') : '금일 모든 매장 검수가 완료되었습니다!';
+            listEl.innerHTML = '<div style="text-align:center;padding:22px 12px;background:#ECFDF5;border:1.5px solid #86EFAC;border-radius:10px;color:#065F46;font-size:14px;font-weight:900;">'
+              + '수도권 검수 100% 완료 ✓<div style="margin-top:5px;font-size:12px;font-weight:700;color:#047857;">' + esc(nextM) + '</div></div>';
+            return;
+          }
+          if (b2bState.regionFilter === 'ALL' && wc.allRemain === 0) {
+            listEl.innerHTML = '<div style="text-align:center;padding:22px 12px;background:#ECFDF5;border:1.5px solid #86EFAC;border-radius:10px;color:#065F46;font-size:14px;font-weight:900;">'
+              + '금일 모든 매장 쉬핑체크 완료 ✓<div style="margin-top:5px;font-size:12px;font-weight:700;color:#047857;">전체 ' + wc.allTotal + '토트 검수 일치</div></div>';
+            return;
+          }
+        }
         listEl.innerHTML = '<div style="text-align:center;padding:22px;color:#64748B;font-size:13px;">표시할 매장이 없습니다.<br>PC에서 [현황 갱신] 여부를 확인해 주세요.</div>';
         return;
       }
@@ -5337,7 +5413,42 @@
       b2bState.toteChecked = Number(res.tote_checked) || 0;
       b2bState.hangTotal = Number(res.hang_total) || 0;
       b2bState.hangChecked = Number(res.hang_checked) || 0;
+      var cached = (b2bState.storesCache || []).find(function(x) { return x.store_code === b2bState.storeCode; });
+      if (cached) {
+        cached.total_totes = b2bState.totalCount;
+        cached.checked_totes = b2bState.checkedCount;
+        cached.tote_total = b2bState.toteTotal;
+        cached.tote_checked = b2bState.toteChecked;
+        cached.hang_total = b2bState.hangTotal;
+        cached.hang_checked = b2bState.hangChecked;
+      }
       renderB2bScanHeader();
+    }
+
+    async function handleB2bStoreDoneModal() {
+      try { await refreshB2bStoresDataOnly(); } catch (e) {}
+      var wc = computeB2bWaveCounts(b2bState.storesCache);
+      var reg = getB2bRegion(b2bState.storeCode);
+      var isLocal = (reg === '지방' || reg === '제주도');
+      var localLbl = wc.hasJeju ? '지방·제주' : '지방';
+
+      var title = '매장 검수 완료';
+      var msg = '[' + b2bState.storeCode + '] 모든 토트(' + b2bState.checkedCount + '/' + b2bState.totalCount + ') 검수가 완료되었습니다.\n다음 매장으로 이동하시겠습니까?';
+
+      if (wc.allTotal > 0 && wc.allRemain === 0) {
+        title = '금일 전체 검수 완료';
+        msg = '[' + b2bState.storeCode + '] 마지막 토트 완료!\n금일 모든 매장(' + wc.allTotal + '토트) 검수가 100% 완료되었습니다.\n매장 목록으로 이동하시겠습니까?';
+      } else if (isLocal && wc.localTotal > 0 && wc.localRemain === 0) {
+        title = localLbl + ' 전체 검수 완료';
+        msg = '[' + b2bState.storeCode + '] 마지막 토트 완료!\n1차 ' + localLbl + ' 권역 전체 검수가 100% 완료되었습니다.\n매장 목록으로 이동하시겠습니까?';
+      } else if (reg === '수도권' && wc.metroTotal > 0 && wc.metroRemain === 0) {
+        title = '수도권 전체 검수 완료';
+        msg = '[' + b2bState.storeCode + '] 마지막 토트 완료!\n2차 수도권 권역 전체 검수가 100% 완료되었습니다.\n매장 목록으로 이동하시겠습니까?';
+      }
+
+      showModal('confirm', title, msg).then(function(go) {
+        if (go) goBackToB2bStores();
+      });
     }
 
     async function processB2bItemScan() {
@@ -5395,9 +5506,7 @@
           document.getElementById('b2bStatus').innerHTML = '<span style="color:#15803D;">정상 검수 완료 · 다음 토트 스캔</span>';
 
           if (res.store_done) {
-            showModal('confirm', '매장 검수 완료', '[' + b2bState.storeCode + '] 모든 토트(' + b2bState.checkedCount + '/' + b2bState.totalCount + ') 검수가 완료되었습니다.\n다음 매장으로 이동하시겠습니까?').then(function(go) {
-              if (go) goBackToB2bStores();
-            });
+            handleB2bStoreDoneModal();
             return;
           }
         } else if (res && res.ok && res.code === 'NEED_WAYBILL') {
@@ -5498,9 +5607,7 @@
           document.getElementById('b2bStatus').innerHTML = '<span style="color:#15803D;">토트 + 송장 등록 완료 · 다음 토트 스캔</span>';
 
           if (res.store_done) {
-            showModal('confirm', '매장 검수 완료', '[' + b2bState.storeCode + '] 모든 토트(' + b2bState.checkedCount + '/' + b2bState.totalCount + ') 검수가 완료되었습니다.\n다음 매장으로 이동하시겠습니까?').then(function(go) {
-              if (go) goBackToB2bStores();
-            });
+            handleB2bStoreDoneModal();
             return;
           }
         } else if (res && res.code === 'DUP_WAYBILL') {
