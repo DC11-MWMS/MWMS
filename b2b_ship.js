@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.3.0 - 1차 지방/2차 수도권 차수 현황판 · 팀즈 이미지/텍스트 복사)
+// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.3.1 - 1차 지방/2차 수도권 차수 현황판 · 팀즈 검수 완료 공유 이미지 복사)
 // - TodayMbol 기준 당일 출고 매장별 Pack Confirm 토트 검수 현황
 // - 현황 갱신(원격 SQL 브릿지 B2B_SHIP_SYNC) / 인시던스 분리 / 검수 이력
 // - 송장 필수 매장 설정(기본 KR0060) / 고객 증빙용 4시트 엑셀(.xlsx) 다운로드
@@ -730,76 +730,16 @@
       return false;
     }
     if (bk.remain > 0 || bk.incidentCnt > 0) {
-      const remList = bk.stores
-        .filter((st) => (Number(st.total_totes) || 0) > (Number(st.checked_totes) || 0))
+      const remStores = bk.stores.filter((st) => (Number(st.total_totes) || 0) > (Number(st.checked_totes) || 0));
+      const remList = remStores
         .slice(0, 6)
         .map((st) => `${st.store_code}(잔여 ${(Number(st.total_totes) || 0) - (Number(st.checked_totes) || 0)}건)`);
       const parts = [];
-      if (bk.remain > 0) parts.push(`미스캔 ${bk.remain}건${remList.length ? ' [' + remList.join(', ') + (bk.stores.length > 6 ? ' 등' : '') + ']' : ''}`);
+      if (bk.remain > 0) parts.push(`미스캔 ${bk.remain}건${remList.length ? ' [' + remList.join(', ') + (remStores.length > 6 ? ' 등' : '') + ']' : ''}`);
       if (bk.incidentCnt > 0) parts.push(`인시던스 ${bk.incidentCnt}건`);
-      return confirm(`[${getScopeLabel(scope, wm)}] 아직 ${parts.join(' · ')}이(가) 남아 있습니다.\n그래도 팀즈 보고용으로 복사하시겠습니까?`);
+      return confirm(`[${getScopeLabel(scope, wm)}] 아직 ${parts.join(' · ')}이(가) 남아 있습니다.\n그래도 팀즈 공유용 이미지를 복사하시겠습니까?`);
     }
     return true;
-  }
-
-  async function copyPlainTextToClipboard(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch (e) {}
-    }
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.left = '-9999px';
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      return ok;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  async function copyTeamsText(scope) {
-    const wm = computeWaveMetrics();
-    if (!confirmReportIfIncomplete(scope, wm)) return;
-    const bk = wm[scope];
-    const md = S.shipDate ? S.shipDate.slice(5).replace('-', '/') : '';
-    const lines = [];
-
-    if (scope === 'ALL') {
-      if (bk.isDone) {
-        lines.push(`[${md}] 금일 모든 매장 쉬핑체크 완료`);
-        const sub = [];
-        if (wm.LOCAL.toteTotal > 0) sub.push(`${wm.localLabel} ${wm.LOCAL.toteChecked}/${wm.LOCAL.toteTotal}`);
-        if (wm.METRO.toteTotal > 0) sub.push(`수도권 ${wm.METRO.toteChecked}/${wm.METRO.toteTotal}`);
-        lines.push(`총 ${bk.storeDone}/${bk.storeTotal} 매장 · ${bk.toteChecked}/${bk.toteTotal} 토트 일치 (${sub.join(' · ')})`);
-      } else {
-        lines.push(`[${md}] 전체 쉬핑체크 현황 (${bk.storeDone}/${bk.storeTotal} 매장 · ${bk.toteChecked}/${bk.toteTotal} 토트 · 잔여 ${bk.remain}건)`);
-        if (wm.LOCAL.toteTotal > 0) lines.push(`- ${wm.localLabel}: ${wm.LOCAL.toteChecked}/${wm.LOCAL.toteTotal} (${wm.LOCAL.isDone ? '완료' : '잔여 ' + wm.LOCAL.remain + '건'})`);
-        if (wm.METRO.toteTotal > 0) lines.push(`- 수도권: ${wm.METRO.toteChecked}/${wm.METRO.toteTotal} (${wm.METRO.isDone ? '완료' : '잔여 ' + wm.METRO.remain + '건'})`);
-      }
-      if (bk.incidentCnt > 0 || bk.mismatchCnt > 0) {
-        lines.push(`참고: 인시던스 ${bk.incidentCnt}건 · 불일치 ${bk.mismatchCnt}건`);
-      }
-    } else {
-      const lbl = getScopeLabel(scope, wm);
-      lines.push(`[${md}] ${lbl} 쉬핑체크 ${bk.isDone ? '완료' : '현황'} (${bk.storeDone}/${bk.storeTotal} 매장 · ${bk.toteChecked}/${bk.toteTotal} 토트${bk.isDone ? ' 일치' : ' · 잔여 ' + bk.remain + '건'})`);
-      bk.stores.forEach((st) => {
-        const t = Number(st.total_totes) || 0;
-        const c = Number(st.checked_totes) || 0;
-        const rem = Math.max(0, t - c);
-        const regTag = (scope === 'LOCAL' && st._region === '제주도') ? ' [제주]' : '';
-        lines.push(`- ${st.store_code}${regTag}: ${c}/${t} (${rem === 0 ? '일치' : '잔여 ' + rem})`);
-      });
-    }
-
-    const ok = await copyPlainTextToClipboard(lines.join('\n'));
-    toast(ok ? '팀즈 텍스트가 복사되었습니다. (Ctrl+V로 붙여넣기)' : '클립보드 복사에 실패했습니다.', ok ? 'ok' : 'err');
   }
 
   function drawRoundedRect(ctx, x, y, w, h, r) {
@@ -830,7 +770,7 @@
     const colsCount = useTwoCols ? 2 : 1;
     const rowsPerCol = Math.ceil(stores.length / colsCount);
 
-    const W = useTwoCols ? 880 : 540;
+    const W = useTwoCols ? 880 : 600;
     const PAD = 18;
     const HDR_H = 54;
     const SUM_H = 62;
@@ -860,7 +800,7 @@
     ctx.font = 'bold 18px "Malgun Gothic", "Noto Sans KR", sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillText(title, PAD, (HDR_H - 4) / 2);
+    ctx.fillText(title, PAD, (HDR_H - 4) / 2, W - PAD * 2 - 150);
 
     ctx.fillStyle = '#BAE6FD';
     ctx.font = 'bold 12px "Malgun Gothic", "Noto Sans KR", sans-serif';
@@ -876,13 +816,26 @@
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Summary left metrics
+    // Status pill on right of summary strip (dynamic width)
+    const pillTxt = bk.isDone ? '전량 일치 ✓' : `미스캔 ${bk.remain.toLocaleString()}건`;
+    ctx.font = 'bold 13px "Malgun Gothic", "Noto Sans KR", sans-serif';
+    const pillW = Math.max(108, Math.ceil(ctx.measureText(pillTxt).width) + 28);
+    const pillX = W - PAD - 14 - pillW;
+    drawRoundedRect(ctx, pillX, sumY + 15, pillW, 32, 16);
+    ctx.fillStyle = bk.isDone ? '#16A34A' : '#EA580C';
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.fillText(pillTxt, pillX + pillW / 2, sumY + 31);
+
+    // Summary left metrics (clamped so it never overlaps right pill)
+    const sumLeftMaxW = Math.max(180, pillX - (PAD + 28));
     ctx.textAlign = 'left';
     ctx.fillStyle = '#00243D';
     ctx.font = 'bold 17px "Malgun Gothic", "Noto Sans KR", sans-serif';
     ctx.fillText(
       `토트 ${bk.toteChecked.toLocaleString()} / ${bk.toteTotal.toLocaleString()} (${bk.pct}%)`,
-      PAD + 16, sumY + 23
+      PAD + 16, sumY + 23, sumLeftMaxW
     );
 
     ctx.fillStyle = '#475569';
@@ -896,19 +849,7 @@
       if (wm.LOCAL.toteTotal > 0) subParts.push(`${wm.localLabel} ${wm.LOCAL.toteChecked}/${wm.LOCAL.toteTotal}`);
       if (wm.METRO.toteTotal > 0) subParts.push(`수도권 ${wm.METRO.toteChecked}/${wm.METRO.toteTotal}`);
     }
-    ctx.fillText(subParts.join('  ·  '), PAD + 16, sumY + 45);
-
-    // Status pill on right of summary strip
-    const pillTxt = bk.isDone ? '전량 일치 ✓' : `미스캔 ${bk.remain}건`;
-    const pillW = 108;
-    const pillX = W - PAD - 14 - pillW;
-    drawRoundedRect(ctx, pillX, sumY + 15, pillW, 32, 16);
-    ctx.fillStyle = bk.isDone ? '#16A34A' : '#EA580C';
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 13px "Malgun Gothic", "Noto Sans KR", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(pillTxt, pillX + pillW / 2, sumY + 31);
+    ctx.fillText(subParts.join('  ·  '), PAD + 16, sumY + 45, sumLeftMaxW);
 
     // Store Table(s)
     const tblY = sumY + SUM_H + 14;
@@ -942,10 +883,10 @@
       ctx.textAlign = 'left';
       ctx.fillText('매장', cx + 12, tblY + TBL_HDR_H / 2);
       ctx.textAlign = 'right';
-      ctx.fillText('스캔 / 지시', cx + colW - 144, tblY + TBL_HDR_H / 2);
+      ctx.fillText('스캔 / 지시', cx + colW - 146, tblY + TBL_HDR_H / 2);
       ctx.textAlign = 'center';
-      ctx.fillText('진행', cx + colW - 96, tblY + TBL_HDR_H / 2);
-      ctx.fillText('상태', cx + colW - 34, tblY + TBL_HDR_H / 2);
+      ctx.fillText('진행', cx + colW - 102, tblY + TBL_HDR_H / 2);
+      ctx.fillText('상태', cx + colW - 38, tblY + TBL_HDR_H / 2);
 
       // Rows
       slice.forEach((st, rIdx) => {
@@ -1003,11 +944,11 @@
         ctx.textAlign = 'right';
         ctx.fillStyle = done ? '#047857' : '#0F172A';
         ctx.font = 'bold 13px Consolas, "Malgun Gothic", monospace';
-        ctx.fillText(`${c} / ${t}`, cx + colW - 144, midY);
+        ctx.fillText(`${c} / ${t}`, cx + colW - 146, midY);
 
         // Mini progress bar
-        const barW = 54;
-        const barX = cx + colW - 124;
+        const barW = 52;
+        const barX = cx + colW - 128;
         drawRoundedRect(ctx, barX, midY - 4, barW, 8, 4);
         ctx.fillStyle = '#E2E8F0';
         ctx.fill();
@@ -1018,15 +959,15 @@
         }
 
         // Match status badge
-        const bx = cx + colW - 60;
-        const bw = 50;
+        const bx = cx + colW - 66;
+        const bw = 56;
         drawRoundedRect(ctx, bx, midY - 10, bw, 20, 4);
         ctx.fillStyle = done ? '#DCFCE7' : (c > 0 ? '#FEF3C7' : '#FEE2E2');
         ctx.fill();
         ctx.fillStyle = done ? '#166534' : (c > 0 ? '#92400E' : '#B91C1C');
         ctx.font = 'bold 11px "Malgun Gothic", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(done ? '일치 ✓' : `잔여 ${rem}`, bx + bw / 2, midY);
+        ctx.fillText(done ? '일치 ✓' : `잔여 ${rem}`, bx + bw / 2, midY, bw - 4);
       });
     }
 
@@ -1034,7 +975,7 @@
     ctx.fillStyle = '#64748B';
     ctx.font = '11px "Malgun Gothic", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`DC11 MWMS · Shipping Check (${S.storerkey}) · 활성 OG: ${S.activeOrderGroups.join(', ')}`, PAD, H - FOOT_H / 2);
+    ctx.fillText(`DC11 MWMS · Shipping Check (${S.storerkey}) · 활성 OG: ${S.activeOrderGroups.join(', ')}`, PAD, H - FOOT_H / 2, W - PAD * 2 - 165);
     ctx.textAlign = 'right';
     ctx.fillText(`인시던스 ${bk.incidentCnt}건 · 불일치 ${bk.mismatchCnt}건`, W - PAD, H - FOOT_H / 2);
 
@@ -1053,7 +994,7 @@
       if (navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== 'undefined') {
         try {
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          toast('진행 현황 이미지가 복사되었습니다. 팀즈에 Ctrl+V로 붙여넣으세요!');
+          toast('검수 완료 공유 이미지가 복사되었습니다. 팀즈에 Ctrl+V로 붙여넣으세요!');
           return;
         } catch (clipErr) {}
       }
@@ -1135,8 +1076,7 @@
             <span>TOTE ${local.toteTypeChk}/${local.toteTypeTot} · Hang ${local.hangTypeChk}/${local.hangTypeTot}</span>
           </div>
           <div class="bs-wc-actions" onclick="event.stopPropagation()">
-            <button type="button" class="bs-wc-btn primary" onclick="window._b2bShip.copyTeamsImage('LOCAL')">이미지 복사</button>
-            <button type="button" class="bs-wc-btn" onclick="window._b2bShip.copyTeamsText('LOCAL')">텍스트 복사</button>
+            <button type="button" class="bs-wc-btn primary" onclick="window._b2bShip.copyTeamsImage('LOCAL')">검수 완료 공유</button>
           </div>
         </div>
 
@@ -1155,8 +1095,7 @@
             <span>TOTE ${metro.toteTypeChk}/${metro.toteTypeTot} · Hang ${metro.hangTypeChk}/${metro.hangTypeTot}</span>
           </div>
           <div class="bs-wc-actions" onclick="event.stopPropagation()">
-            <button type="button" class="bs-wc-btn primary" onclick="window._b2bShip.copyTeamsImage('METRO')">이미지 복사</button>
-            <button type="button" class="bs-wc-btn" onclick="window._b2bShip.copyTeamsText('METRO')">텍스트 복사</button>
+            <button type="button" class="bs-wc-btn primary" onclick="window._b2bShip.copyTeamsImage('METRO')">검수 완료 공유</button>
           </div>
         </div>
 
@@ -1178,8 +1117,7 @@
             </span>
           </div>
           <div class="bs-wc-actions" onclick="event.stopPropagation()">
-            <button type="button" class="bs-wc-btn primary" onclick="window._b2bShip.copyTeamsText('ALL')">완료 문구 복사</button>
-            <button type="button" class="bs-wc-btn" onclick="window._b2bShip.copyTeamsImage('ALL')">전체 이미지</button>
+            <button type="button" class="bs-wc-btn primary" onclick="window._b2bShip.copyTeamsImage('ALL')">검수 완료 공유</button>
           </div>
         </div>
       `;
@@ -2262,12 +2200,12 @@
     reload: (notify) => loadAllData(notify),
     switchTab: (tab) => {
       S.currentTab = tab;
+      renderMetaAndKpis();
       renderTabs();
       renderCurrentTabBody();
     },
     focusWaveFilter,
     copyTeamsImage,
-    copyTeamsText,
     setStoreOgFilter: (val) => { S.storeOgFilter = val; renderStoresTab(); },
     setStoreRegionFilter: (val) => { S.storeRegionFilter = val; renderMetaAndKpis(); renderStoresTab(); },
     setStoreStatusFilter: (val) => { S.storeStatusFilter = val; renderStoresTab(); },
@@ -2287,6 +2225,7 @@
       S.toteQuery = '';
       S.totePage = 1;
       S.currentTab = 'TOTES';
+      renderMetaAndKpis();
       renderTabs();
       renderTotesTab();
     },

@@ -5426,7 +5426,9 @@
     }
 
     async function handleB2bStoreDoneModal() {
+      b2bState.isScanning = true;
       try { await refreshB2bStoresDataOnly(); } catch (e) {}
+      b2bState.isScanning = false;
       var wc = computeB2bWaveCounts(b2bState.storesCache);
       var reg = getB2bRegion(b2bState.storeCode);
       var isLocal = (reg === '지방' || reg === '제주도');
