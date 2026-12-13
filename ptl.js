@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v2.0.4 - 관리자 마스터 활성화 시 각 동별 게임모드 자유 ON/OFF 체크박스)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v2.0.5 - 게임모드 리얼 화염·내부 불씨·레벨 단계·멀티 효과음 설정)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -31,13 +31,28 @@
   };
 
   const DEFAULT_GAME_CFG = {
-    enabled: false,         // 기본 OFF (ADMIN이 활성화해야 작업자에게 표시)
+    enabled: false,           // 기본 OFF (ADMIN이 활성화해야 작업자에게 표시)
     combo_sec: 6,
-    fire_effect: true,
-    score_mode: 'PERSONAL', // 'PERSONAL'(기본: 개인 기준) | 'TEAM'(배치 공동 기준)
+    fire_effect: true,        // 외곽 리얼 화염 테두리 (적황 폭염)
+    ember_effect: true,       // 번호판 내부 상승 불씨
+    ember_density: 'BALANCED', // 'LOW' | 'BALANCED'(기본) | 'HIGH'
+    lv1_combo: 5,             // Lv.1 시작 콤보
+    lv2_combo: 15,            // Lv.2 시작 콤보
+    lv3_combo: 30,            // Lv.3 (FEVER) 시작 콤보
+    milestone_sound: 'FANFARE', // 'FANFARE'(기본) | 'COIN' | 'POWERUP' | 'CHIME' | 'ARCADE' | 'OFF'
+    score_mode: 'PERSONAL',   // 'PERSONAL'(기본: 개인 기준) | 'TEAM'(배치 공동 기준)
     star2_uph: 120,
     star3_uph: 180
   };
+
+  const GAME_SOUND_PRESETS = [
+    { id: 'FANFARE', label: '팡파레 (기본)', desc: '8비트 RPG 레벨업 팡파레 (2음 → 3음 → 4음 빠밤-빠밤!)' },
+    { id: 'COIN',    label: '코인 (마리오풍)', desc: '경쾌한 레트로 코인 획득음 (띠링! → 2연속 → 1UP 상승음)' },
+    { id: 'POWERUP', label: '파워업 (버섯/부스트)', desc: '저음에서 고음으로 빠르게 치고 올라가는 파워업 아르페지오' },
+    { id: 'CHIME',   label: '크리스탈 차임 (RPG)', desc: '맑고 부드러운 벨·하프 화음 (장시간 작업 시 귀가 편안함)' },
+    { id: 'ARCADE',  label: '아케이드 피버 (리듬게임)', desc: '신스 스윕 + 하이피치 클리어 코드 (짜릿한 피버 느낌)' },
+    { id: 'OFF',     label: '효과음 끄기', desc: '콤보 효과음 없이 화염·불씨·콤보바 시각 효과만 사용' }
+  ];
 
   const DEFAULT_BREAK_TIMES = [
     { label: '오전 휴게', start: '10:40', end: '10:55', enabled: true },
@@ -535,6 +550,153 @@
         osc.start(t);
         osc.stop(t + 0.16);
       });
+    } catch (e) {}
+  }
+
+  function playGameMilestoneSound(presetId, comboVal) {
+    const preset = String(presetId || 'FANFARE').toUpperCase();
+    if (preset === 'OFF') return;
+    try {
+      const c = new (window.AudioContext || window.webkitAudioContext)();
+      const cb = Number(comboVal) || 10;
+      const tier = cb >= 30 ? 3 : (cb >= 20 ? 2 : 1);
+      const t0 = c.currentTime + 0.01;
+
+      const playSeq = (steps, gap) => {
+        let cur = t0;
+        const gGap = gap == null ? 0.022 : gap;
+        steps.forEach((st) => {
+          const o = c.createOscillator();
+          const g = c.createGain();
+          o.connect(g);
+          g.connect(c.destination);
+          o.type = st.type || 'triangle';
+          o.frequency.setValueAtTime(st.f, cur);
+          if (st.f2) o.frequency.exponentialRampToValueAtTime(st.f2, cur + st.d);
+          g.gain.setValueAtTime(0.001, cur);
+          g.gain.linearRampToValueAtTime(st.g || 0.22, cur + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.001, cur + st.d);
+          o.start(cur);
+          o.stop(cur + st.d + 0.015);
+          cur += (st.d + (st.gap != null ? st.gap : gGap));
+        });
+      };
+
+      if (preset === 'COIN') {
+        if (tier === 1) {
+          playSeq([
+            { f: 987.77, d: 0.06, g: 0.19, type: 'square', gap: 0.008 },
+            { f: 1318.51, d: 0.22, g: 0.22, type: 'square' }
+          ]);
+        } else if (tier === 2) {
+          playSeq([
+            { f: 987.77, d: 0.055, g: 0.18, type: 'square', gap: 0.006 },
+            { f: 1318.51, d: 0.10, g: 0.20, type: 'square', gap: 0.025 },
+            { f: 987.77, d: 0.055, g: 0.19, type: 'square', gap: 0.006 },
+            { f: 1567.98, d: 0.24, g: 0.24, type: 'square' }
+          ]);
+        } else {
+          playSeq([
+            { f: 659.25, d: 0.065, g: 0.18, type: 'square', gap: 0.012 },
+            { f: 783.99, d: 0.065, g: 0.19, type: 'square', gap: 0.012 },
+            { f: 1318.51, d: 0.065, g: 0.20, type: 'square', gap: 0.012 },
+            { f: 1046.50, d: 0.065, g: 0.20, type: 'square', gap: 0.012 },
+            { f: 1174.66, d: 0.065, g: 0.21, type: 'square', gap: 0.012 },
+            { f: 1567.98, d: 0.22, g: 0.24, type: 'triangle' }
+          ]);
+        }
+      } else if (preset === 'POWERUP') {
+        if (tier === 1) {
+          playSeq([
+            { f: 523.25, d: 0.05, g: 0.17, type: 'sawtooth', gap: 0.008 },
+            { f: 659.25, d: 0.05, g: 0.18, type: 'sawtooth', gap: 0.008 },
+            { f: 783.99, d: 0.055, g: 0.20, type: 'triangle', gap: 0.008 },
+            { f: 1046.50, d: 0.15, g: 0.23, type: 'triangle' }
+          ]);
+        } else if (tier === 2) {
+          playSeq([
+            { f: 523.25, d: 0.045, g: 0.16, type: 'sawtooth', gap: 0.006 },
+            { f: 587.33, d: 0.045, g: 0.17, type: 'sawtooth', gap: 0.006 },
+            { f: 659.25, d: 0.045, g: 0.18, type: 'sawtooth', gap: 0.006 },
+            { f: 783.99, d: 0.05, g: 0.20, type: 'triangle', gap: 0.006 },
+            { f: 987.77, d: 0.055, g: 0.21, type: 'triangle', gap: 0.006 },
+            { f: 1046.50, d: 0.17, g: 0.24, type: 'triangle' }
+          ]);
+        } else {
+          playSeq([
+            { f: 392.00, d: 0.042, g: 0.16, type: 'sawtooth', gap: 0.005 },
+            { f: 493.88, d: 0.042, g: 0.17, type: 'sawtooth', gap: 0.005 },
+            { f: 587.33, d: 0.042, g: 0.18, type: 'sawtooth', gap: 0.005 },
+            { f: 783.99, d: 0.045, g: 0.20, type: 'square', gap: 0.005 },
+            { f: 987.77, d: 0.045, g: 0.21, type: 'square', gap: 0.005 },
+            { f: 1174.66, d: 0.05, g: 0.22, type: 'triangle', gap: 0.005 },
+            { f: 1567.98, d: 0.20, g: 0.26, type: 'triangle' }
+          ]);
+        }
+      } else if (preset === 'CHIME') {
+        const notes = tier === 3
+          ? [698.46, 880.00, 1046.50, 1396.91, 1760.00, 2093.00]
+          : (tier === 2 ? [1046.50, 1318.51, 1567.98, 2093.00] : [1046.50, 1567.98]);
+        notes.forEach((freq, idx) => {
+          const st = t0 + idx * 0.068;
+          const dur = idx === notes.length - 1 ? 0.34 : 0.18;
+          [1, 2].forEach((mult, mIdx) => {
+            const o = c.createOscillator();
+            const g = c.createGain();
+            o.connect(g);
+            g.connect(c.destination);
+            o.type = 'sine';
+            o.frequency.setValueAtTime(freq * mult, st);
+            g.gain.setValueAtTime(0.001, st);
+            g.gain.linearRampToValueAtTime(mIdx === 0 ? 0.21 : 0.07, st + 0.012);
+            g.gain.exponentialRampToValueAtTime(0.001, st + dur);
+            o.start(st);
+            o.stop(st + dur + 0.02);
+          });
+        });
+      } else if (preset === 'ARCADE') {
+        if (tier === 1) {
+          playSeq([
+            { f: 440.00, f2: 880.00, d: 0.09, g: 0.19, type: 'sawtooth', gap: 0.012 },
+            { f: 1174.66, d: 0.15, g: 0.23, type: 'square' }
+          ]);
+        } else if (tier === 2) {
+          playSeq([
+            { f: 440.00, f2: 880.00, d: 0.075, g: 0.19, type: 'sawtooth', gap: 0.012 },
+            { f: 880.00, d: 0.065, g: 0.20, type: 'square', gap: 0.012 },
+            { f: 1318.51, d: 0.07, g: 0.22, type: 'square', gap: 0.012 },
+            { f: 1760.00, d: 0.17, g: 0.24, type: 'triangle' }
+          ]);
+        } else {
+          playSeq([
+            { f: 329.63, f2: 1318.51, d: 0.11, g: 0.20, type: 'sawtooth', gap: 0.015 },
+            { f: 1046.50, d: 0.06, g: 0.21, type: 'square', gap: 0.01 },
+            { f: 1318.51, d: 0.06, g: 0.22, type: 'square', gap: 0.01 },
+            { f: 1567.98, d: 0.065, g: 0.23, type: 'square', gap: 0.01 },
+            { f: 2093.00, d: 0.22, g: 0.26, type: 'triangle' }
+          ]);
+        }
+      } else {
+        // FANFARE (기본)
+        const seq = tier === 3
+          ? [
+              { f: 587.33, d: 0.065, g: 0.22, type: 'square' },
+              { f: 880.00, d: 0.065, g: 0.22, type: 'square' },
+              { f: 1174.66, d: 0.075, g: 0.24, type: 'triangle' },
+              { f: 1760.00, d: 0.16, g: 0.28, type: 'triangle' }
+            ]
+          : (tier === 2
+              ? [
+                  { f: 659.25, d: 0.065, g: 0.20, type: 'square' },
+                  { f: 880.00, d: 0.07, g: 0.22, type: 'triangle' },
+                  { f: 1318.51, d: 0.13, g: 0.25, type: 'triangle' }
+                ]
+              : [
+                  { f: 659.25, d: 0.07, g: 0.18, type: 'square' },
+                  { f: 1174.66, d: 0.12, g: 0.22, type: 'triangle' }
+                ]);
+        playSeq(seq, 0.025);
+      }
     } catch (e) {}
   }
 
@@ -4582,7 +4744,20 @@
 
   function renderSettingsGame() {
     const body = document.getElementById('ptl-settings-body');
-    const g = P.gameCfg;
+    const g = Object.assign({}, DEFAULT_GAME_CFG, P.gameCfg || {});
+    const curSound = GAME_SOUND_PRESETS.some((s) => s.id === g.milestone_sound) ? g.milestone_sound : 'FANFARE';
+    const curDensity = ['LOW', 'BALANCED', 'HIGH'].includes(g.ember_density) ? g.ember_density : 'BALANCED';
+
+    const soundRadiosHtml = GAME_SOUND_PRESETS.map((s) => `
+      <label class="ptl-alloc-opt" style="padding:7px 10px;">
+        <input type="radio" name="ptl-gm-sound" value="${s.id}" ${curSound === s.id ? 'checked' : ''} onchange="window._ptl.previewGameSound(10)">
+        <div style="flex:1;">
+          <strong>${esc(s.label)}</strong>
+          <span>${esc(s.desc)}</span>
+        </div>
+      </label>
+    `).join('');
+
     body.innerHTML = `
       <div>
         <div class="ptl-alloc-summary">
@@ -4590,26 +4765,63 @@
         </div>
 
         <div class="ptl-alloc-group">
-          <div class="ptl-alloc-group-title">1. 기본 동작 및 이펙트</div>
+          <div class="ptl-alloc-group-title">1. 기본 동작 및 화염 · 불씨 이펙트 (적황 폭염)</div>
           <label class="ptl-alloc-opt">
             <input type="checkbox" id="ptl-gm-en" ${g.enabled === true ? 'checked' : ''}>
             <div>
               <strong>게임 모드 기능 공개 (마스터 활성화)</strong>
-              <span>활성화 후 각 동 화면에서 [게임모드] 체크박스를 켠 동의 PDA에만 콤보·마감 점수·별점이 표시됩니다.</span>
+              <span>활성화 후 각 동 화면에서 [게임모드] 체크박스를 켠 동의 PDA에만 콤보·화염·마감 점수·별점이 표시됩니다.</span>
             </div>
           </label>
           <label class="ptl-alloc-opt">
             <input type="checkbox" id="ptl-gm-fire" ${g.fire_effect !== false ? 'checked' : ''}>
             <div>
-              <strong>고콤보 테두리 이글이글 효과 (5 / 15 / 30 콤보 단계별 강화)</strong>
-              <span>연속 콤보를 이어갈수록 PDA 스캔 카드 테두리에 불꽃 글로우 애니메이션이 단계적으로 강화됩니다.</span>
+              <strong>외곽 리얼 화염 테두리 (Canvas 2D 적황 폭염)</strong>
+              <span>연속 콤보 단계에 따라 PDA 스캔 카드 4면 테두리에 불꽃이 단계적으로 타오릅니다.</span>
             </div>
           </label>
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px;">
+          <label class="ptl-alloc-opt">
+            <input type="checkbox" id="ptl-gm-ember" ${g.ember_effect !== false ? 'checked' : ''}>
             <div>
-              <label style="display:block;font-size:11.5px;font-weight:700;color:var(--ms-navy);margin-bottom:4px;">콤보 유지 시간 (초)</label>
+              <strong>번호판 내부 상승 불씨 (은은한 원형 불씨)</strong>
+              <span>번호판 하단에서 숫자 뒤쪽으로 부드러운 불씨가 떠오릅니다.</span>
+            </div>
+          </label>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;padding:7px 10px;background:#fff;border:1px solid #CBD5E1;border-radius:5px;">
+            <span style="font-size:12px;font-weight:800;color:var(--ms-navy);">내부 불씨 양:</span>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;cursor:pointer;">
+              <input type="radio" name="ptl-gm-density" value="LOW" ${curDensity === 'LOW' ? 'checked' : ''}> 적음 (눈 피로 최소)
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;cursor:pointer;">
+              <input type="radio" name="ptl-gm-density" value="BALANCED" ${curDensity === 'BALANCED' ? 'checked' : ''}> 균형 (기본)
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;cursor:pointer;">
+              <input type="radio" name="ptl-gm-density" value="HIGH" ${curDensity === 'HIGH' ? 'checked' : ''}> 풍성
+            </label>
+          </div>
+        </div>
+
+        <div class="ptl-alloc-group">
+          <div class="ptl-alloc-group-title">2. 레벨업 콤보 단계 및 기준 설정</div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px;">
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:var(--ms-navy);margin-bottom:4px;">콤보 유지 (초)</label>
               <input type="number" id="ptl-gm-sec" class="form-control" value="${Number(g.combo_sec) || 6}" min="2" max="30">
             </div>
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:#C2410C;margin-bottom:4px;">Lv.1 시작 콤보</label>
+              <input type="number" id="ptl-gm-lv1" class="form-control" value="${Number(g.lv1_combo) || 5}" min="2" max="50">
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:#DC2626;margin-bottom:4px;">Lv.2 시작 콤보</label>
+              <input type="number" id="ptl-gm-lv2" class="form-control" value="${Number(g.lv2_combo) || 15}" min="3" max="100">
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:#991B1B;margin-bottom:4px;">Lv.3 FEVER 콤보</label>
+              <input type="number" id="ptl-gm-lv3" class="form-control" value="${Number(g.lv3_combo) || 30}" min="4" max="200">
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">
             <div>
               <label style="display:block;font-size:11.5px;font-weight:700;color:var(--ms-navy);margin-bottom:4px;">★★☆ 기준 UPH</label>
               <input type="number" id="ptl-gm-s2" class="form-control" value="${Number(g.star2_uph) || 120}" min="20" max="1000">
@@ -4622,7 +4834,19 @@
         </div>
 
         <div class="ptl-alloc-group">
-          <div class="ptl-alloc-group-title">2. 마감 점수 · 별점 집계 기준</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <div class="ptl-alloc-group-title" style="margin-bottom:0;">3. 콤보 달성 효과음 (10 · 20 · 30 · 50 · 100 콤보)</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="window._ptl.previewGameSound(10)">▶ 10콤보</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="window._ptl.previewGameSound(20)">▶ 20콤보</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="window._ptl.previewGameSound(30)">▶ 30+콤보</button>
+            </div>
+          </div>
+          ${soundRadiosHtml}
+        </div>
+
+        <div class="ptl-alloc-group">
+          <div class="ptl-alloc-group-title">4. 마감 점수 · 별점 집계 기준</div>
           <label class="ptl-alloc-opt">
             <input type="radio" name="ptl-gm-mode" value="PERSONAL" ${g.score_mode !== 'TEAM' ? 'checked' : ''}>
             <div>
@@ -4647,20 +4871,48 @@
     `;
   }
 
+  function previewGameSound(comboVal) {
+    const sel = document.querySelector('input[name="ptl-gm-sound"]:checked');
+    const presetId = sel ? sel.value : (P.gameCfg.milestone_sound || 'FANFARE');
+    if (presetId === 'OFF') {
+      toast('효과음이 꺼짐(OFF)으로 선택되어 있습니다.');
+      return;
+    }
+    playGameMilestoneSound(presetId, comboVal || 10);
+  }
+
   async function saveGameConfig(overrideCfg) {
     if (getUser().role !== 'ADMIN') {
       toast('게임 모드 설정은 ADMIN 계정만 변경할 수 있습니다.', 'err');
       return;
     }
-    const modeEl = document.querySelector('input[name="ptl-gm-mode"]:checked');
-    const nextCfg = overrideCfg || {
-      enabled: !!document.getElementById('ptl-gm-en')?.checked,
-      fire_effect: !!document.getElementById('ptl-gm-fire')?.checked,
-      combo_sec: Math.max(2, Math.min(30, parseInt(document.getElementById('ptl-gm-sec')?.value, 10) || 6)),
-      star2_uph: Math.max(20, parseInt(document.getElementById('ptl-gm-s2')?.value, 10) || 120),
-      star3_uph: Math.max(30, parseInt(document.getElementById('ptl-gm-s3')?.value, 10) || 180),
-      score_mode: (modeEl && modeEl.value === 'TEAM') ? 'TEAM' : 'PERSONAL'
-    };
+    let nextCfg = overrideCfg;
+    if (!nextCfg) {
+      const modeEl = document.querySelector('input[name="ptl-gm-mode"]:checked');
+      const densityEl = document.querySelector('input[name="ptl-gm-density"]:checked');
+      const soundEl = document.querySelector('input[name="ptl-gm-sound"]:checked');
+      const lv1 = Math.max(2, parseInt(document.getElementById('ptl-gm-lv1')?.value, 10) || 5);
+      const lv2 = Math.max(3, parseInt(document.getElementById('ptl-gm-lv2')?.value, 10) || 15);
+      const lv3 = Math.max(4, parseInt(document.getElementById('ptl-gm-lv3')?.value, 10) || 30);
+      if (!(lv1 < lv2 && lv2 < lv3)) {
+        toast('레벨업 콤보는 Lv.1 < Lv.2 < Lv.3 순서로 입력해 주세요.', 'err');
+        return;
+      }
+      nextCfg = {
+        enabled: !!document.getElementById('ptl-gm-en')?.checked,
+        fire_effect: !!document.getElementById('ptl-gm-fire')?.checked,
+        ember_effect: !!document.getElementById('ptl-gm-ember')?.checked,
+        ember_density: (densityEl && ['LOW', 'BALANCED', 'HIGH'].includes(densityEl.value)) ? densityEl.value : 'BALANCED',
+        combo_sec: Math.max(2, Math.min(30, parseInt(document.getElementById('ptl-gm-sec')?.value, 10) || 6)),
+        lv1_combo: lv1,
+        lv2_combo: lv2,
+        lv3_combo: lv3,
+        milestone_sound: (soundEl && GAME_SOUND_PRESETS.some((s) => s.id === soundEl.value)) ? soundEl.value : 'FANFARE',
+        star2_uph: Math.max(20, parseInt(document.getElementById('ptl-gm-s2')?.value, 10) || 120),
+        star3_uph: Math.max(30, parseInt(document.getElementById('ptl-gm-s3')?.value, 10) || 180),
+        score_mode: (modeEl && modeEl.value === 'TEAM') ? 'TEAM' : 'PERSONAL'
+      };
+    }
     try {
       const u = getUser();
       await window.sceFetch('oso_ui_configs?on_conflict=config_key', {
@@ -5129,6 +5381,7 @@
     saveAllocConfig,
     saveAllocDefault,
     resetAllocDefault: () => saveAllocConfig(Object.assign({}, P.allocDefaultCfg)),
+    previewGameSound,
     saveGameConfig,
     resetGameConfig: () => saveGameConfig(Object.assign({}, DEFAULT_GAME_CFG)),
     saveLabelConfig,
