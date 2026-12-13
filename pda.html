@@ -4906,7 +4906,7 @@
       row.innerHTML = btns.map(function(og) {
         var label = og === 'ALL' ? '전체 OG' : og;
         var act = b2bState.ogFilter === og ? ' active' : '';
-        return '<button class="ptl-tf-btn' + act + '" onclick="setB2bOgFilter('' + esc(og) + '')">' + esc(label) + '</button>';
+        return '<button class="ptl-tf-btn' + act + '" onclick="setB2bOgFilter(\'' + esc(og) + '\')">' + esc(label) + '</button>';
       }).join('');
     }
 
