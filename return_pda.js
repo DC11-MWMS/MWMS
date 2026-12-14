@@ -1,10 +1,10 @@
 // =========================================================
-// DC11 MWMS - Return > Inbound Scan PDA Module (return_pda.js v1.0.0)
+// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.1.0)
 // - Zebra PDA / 모바일 화이트톤(Light Mode) 전용 고속 연속 스캔
 // - 1회 스캔: 입고 증빙 + 브랜드 자동 분류 + CS Check + RDT Get Digital RET 큐 적재
 // - 미분류 송장 즉시 선택 모달 (4개 브랜드 대형 버튼 + 퀵 바코드 스캔 + 보류)
 // - CS Check 강제 잠금 경고 모달 (전달내용 확인 후 분리)
-// - PDA 내 RDT 세션 상태 실시간 표시 + [RDT 재연결] 버튼
+// - PDA 내 RDT 세션 상태 실시간 표시 (완료/지연) + [RDT재연결]
 // =========================================================
 (function (global) {
   'use strict';
@@ -28,7 +28,8 @@
     brandRules: [],
     hanjinMap: new Map(),
     todaySummary: { hm: 0, cos: 0, ark: 0, aos: 0, unclass: 0, total: 0, cs: 0 },
-    myPendingCount: 0,
+    rdtDoneCount: 0,
+    rdtDelayCount: 0,
 
     bridgeOnline: false,
     myRdtSession: null,
@@ -152,7 +153,7 @@
     if (wEl) wEl.textContent = getWorkerName() + (u ? ` (${u.login_id})` : '');
     updateTtsBtnUI();
     setHeroIdle('반품 택배 송장 바코드를 스캔해 주세요');
-    setStatus('마스터 데이터 불러오는 중...', '#0284C7');
+    setStatus('마스터 불러오는 중...', '#0284C7');
 
     await Promise.all([loadMasters(), refreshSummaryAndRdt(true)]);
     await tryAutoConnectMyRdt();
@@ -224,8 +225,9 @@
           method: 'POST',
           body: JSON.stringify({ p_storerkey: R.storerkey, p_start_date: today, p_end_date: today })
         }).catch(() => []),
-        global.sceFetch(
-          `return_inbound_logs?storerkey=eq.${encodeURIComponent(R.storerkey)}&scan_date=eq.${today}&rdt_worker_id=eq.${encodeURIComponent(myId)}&rdt_status=in.(PENDING,PROCESSING)&select=id&limit=1000`
+        sceFetchAll(
+          `return_inbound_logs?storerkey=eq.${encodeURIComponent(R.storerkey)}&scan_date=eq.${today}&rdt_worker_id=eq.${encodeURIComponent(myId)}&select=rdt_status`,
+          5000
         ).catch(() => [])
       ];
       if (alsoReloadMasters) reqs.push(loadMasters());
@@ -233,6 +235,7 @@
       const res = await Promise.all(reqs);
       R.bridgeOnline = !!(res[0] && res[0].online);
       R.myRdtSession = res[1] || null;
+
       const sumRows = Array.isArray(res[2]) ? res[2] : [];
       if (sumRows.length) {
         const s = sumRows[0];
@@ -248,7 +251,15 @@
       } else {
         R.todaySummary = { hm: 0, cos: 0, ark: 0, aos: 0, unclass: 0, total: 0, cs: 0 };
       }
-      R.myPendingCount = Array.isArray(res[3]) ? res[3].length : 0;
+
+      let doneC = 0, delayC = 0;
+      (Array.isArray(res[3]) ? res[3] : []).forEach((row) => {
+        const st = String(row.rdt_status || '').toUpperCase();
+        if (st === 'DONE' || st === 'DUPLICATE') doneC++;
+        else delayC++;
+      });
+      R.rdtDoneCount = doneC;
+      R.rdtDelayCount = delayC;
 
       renderTopStatusAndSummary();
     } catch (e) {}
@@ -271,10 +282,10 @@
 
   function renderTopStatusAndSummary() {
     const badgeEl = document.getElementById('retPdaRdtBadge');
-    const pendEl = document.getElementById('retPdaPendingBadge');
+    const cntEl = document.getElementById('retPdaRdtCounts');
     if (badgeEl) {
       if (!R.bridgeOnline) {
-        badgeEl.textContent = '브릿지 비동기화';
+        badgeEl.textContent = '비동기화';
         badgeEl.style.background = '#FEF2F2';
         badgeEl.style.borderColor = '#FECACA';
         badgeEl.style.color = '#991B1B';
@@ -286,9 +297,8 @@
         badgeEl.style.color = meta.color;
       }
     }
-    if (pendEl) {
-      pendEl.textContent = `RDT 대기 ${R.myPendingCount}건`;
-      pendEl.style.color = R.myPendingCount > 0 ? '#0369A1' : '#64748B';
+    if (cntEl) {
+      cntEl.innerHTML = `<span style="color:#059669;">완료 ${R.rdtDoneCount}</span> · <span style="color:${R.rdtDelayCount > 0 ? '#D97706' : '#64748B'};">지연 ${R.rdtDelayCount}</span>`;
     }
 
     const s = R.todaySummary;
@@ -406,7 +416,6 @@
     inp.value = '';
     if (!raw) return;
 
-    // 1. 송장 검증 (오스캔 시 큰 사이렌 경고음)
     const val = RC().validateTracking(raw);
     if (!val.ok) {
       RC().stopTTS();
@@ -419,8 +428,6 @@
     }
 
     const trackingNo = val.trackingNo;
-
-    // 2. 브랜드 자동 판별
     const cls = RC().classifyTracking(trackingNo, R.hanjinMap, R.brandRules);
     if (!cls.matched) {
       openPdaUnclassModal(trackingNo);
@@ -453,9 +460,8 @@
 
       if (res && res.ok) {
         const m = RC().getBrandMeta(res.brand);
-        // 로컬 요약 즉시 +1
         R.todaySummary.total++;
-        R.myPendingCount++;
+        R.rdtDelayCount++;
         if (res.brand === 'HM') R.todaySummary.hm++;
         else if (res.brand === 'COS') R.todaySummary.cos++;
         else if (res.brand === 'ARK') R.todaySummary.ark++;
@@ -470,7 +476,7 @@
           triggerCardFlash('#F87171', 500);
           RC().playCsCheckAlarm();
           RC().speakText('씨에스 체크 건입니다. 별도 보관하세요.', R.ttsEnabled, 1.15);
-          setStatus('CS Check 적중 — 별도 보관 확인 필요', '#DC2626');
+          setStatus('CS Check — 별도 보관 확인 필요', '#DC2626');
           openPdaCsLockModal(res);
           return;
         }
@@ -478,7 +484,7 @@
         triggerCardFlash(m.bgStrong, 220);
         RC().playOkBeep();
         RC().speakBrand(res.brand, R.ttsEnabled);
-        setStatus(`[${m.label}] 입고 완료 · RDT 큐 등록`, '#15803D');
+        setStatus(`[${m.label}] 입고 완료`, '#15803D');
       } else if (res && res.code === 'DUPLICATE') {
         RC().stopTTS();
         RC().playDupBeep();
@@ -486,7 +492,7 @@
         const ex = res.existing || {};
         const sub = `${ex.brand || '-'} · ${ex.worker_name || '-'} (${RC().formatHMS(ex.scanned_at)})`;
         setHeroState('#FEF3C7', '#D97706', '#78350F', '중복 스캔', '이미 입고됨', sub);
-        setStatus(`중복 송장 (${trackingNo}) — 다음 송장 스캔 가능`, '#B45309');
+        setStatus(`중복 송장 (${trackingNo})`, '#B45309');
       } else {
         RC().playMisscanSiren();
         triggerCardFlash('#FCA5A5', 450);
@@ -548,7 +554,7 @@
     R.pendingUnclassTracking = '';
     R.locked = false;
     document.getElementById('retPdaUnclassModal').classList.remove('active');
-    setStatus('미분류 선택 취소됨', '#64748B');
+    setStatus('선택 취소됨', '#64748B');
     focusScanInput();
   }
 
@@ -566,7 +572,7 @@
   function unlockPdaCsModal() {
     R.locked = false;
     document.getElementById('retPdaCsModal').classList.remove('active');
-    setStatus('CS Check 확인 완료 · 다음 송장을 스캔하세요', '#15803D');
+    setStatus('CS Check 확인 완료', '#15803D');
     focusScanInput();
   }
 
@@ -575,7 +581,7 @@
     R.locked = true;
     const u = getAuthUser();
     const meta = RC().getRdtStatusMeta(R.myRdtSession ? R.myRdtSession.status : 'OFFLINE');
-    const msg = (R.myRdtSession && R.myRdtSession.status_message) ? R.myRdtSession.status_message : 'RDT 세션 연결 대기';
+    const msg = (R.myRdtSession && R.myRdtSession.status_message) ? R.myRdtSession.status_message : '-';
     document.getElementById('retPdaRdtInfo').innerHTML =
       `작업자 ID: <strong>${esc(u ? u.login_id : '-')}</strong><br>` +
       `현재 상태: <strong style="color:${meta.color};">${esc(meta.label)}</strong><br>` +
@@ -598,18 +604,18 @@
     try {
       await RC().requestRdtSessionConnect(R.storerkey, u.login_id, getWorkerName(), pw || null);
       closePdaRdtModal();
-      setStatus('RDT 재연결 요청 전송됨 (잠시 후 자동 반영)', '#0284C7');
+      setStatus('RDT 재연결 요청 전송됨', '#0284C7');
       await refreshSummaryAndRdt(false);
     } catch (err) {
-      setStatus('RDT 재연결 요청 실패: ' + err.message, '#DC2626');
+      setStatus('RDT 재연결 실패: ' + err.message, '#DC2626');
       closePdaRdtModal();
     }
   }
 
   async function manualRefreshReturnPda() {
-    setStatus('최신 정보 동기화 중...', '#0284C7');
+    setStatus('동기화 중...', '#0284C7');
     await refreshSummaryAndRdt(true);
-    setStatus('최신 정보가 반영되었습니다.', '#15803D');
+    setStatus('최신 현황 반영됨', '#15803D');
     focusScanInput();
   }
 

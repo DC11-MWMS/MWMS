@@ -1,10 +1,8 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v1.0.1)
-// - 반품 입고 스캔 (증빙 + 브랜드 자동 분류 + CS Check + RDT Get Digital RET 큐 적재)
-// - 일별·브랜드별 입고량 데일리 리포트 집계/복사/엑셀(.xlsx)
-// - 한진 원본 엑셀 업로드 & 최근 스캔 기준 미입고 표시 + 미분류 자동 소급 보정
-// - CS Check 일괄 등록(엑셀 붙여넣기) & 입고 확인/인계 완료 관리
-// - 작업자별 1:1 RDT 세션 관제 / 재연결 / 대기·오류 일괄 대리 전송
+// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.0.0)
+// - 4탭 구성: 입고 스캔 / 일별 현황(꺾은선 추이 차트) / 생산성 현황(2계층) / CS Check
+// - 상단 버튼: RDT 재연결 / 한진 리스트(모달) / 설정(규칙·브랜드 바코드 75x50·65x30·시스템) / 새로고침
+// - PDA 스캔 열기(pda.html?module=return) · RDT 상태 단순화(완료/지연) · 타 모듈 UI/툴팁 통일
 // =========================================================
 (function () {
   'use strict';
@@ -18,12 +16,25 @@
 
   const RC = () => window.RETURN_CORE;
 
+  const CHART_COLORS = {
+    TOTAL: '#0284C7',
+    HM:    '#DC2626',
+    COS:   '#1E293B',
+    ARK:   '#15803D',
+    AOS:   '#7C3AED'
+  };
+
+  const DEFAULT_BREAK_TIMES = [
+    { label: '오전 휴게', start: '10:40', end: '10:55', enabled: true },
+    { label: '점심 시간', start: '12:00', end: '13:10', enabled: true },
+    { label: '오후 휴게', start: '15:20', end: '15:40', enabled: true }
+  ];
+
   const S = {
     mounted: false,
     storerkey: 'HMOMNI',
-    currentTab: 'SCAN', // 'SCAN' | 'HANJIN' | 'CS_CHECK' | 'HISTORY'
+    currentTab: 'SCAN', // 'SCAN' | 'DAILY' | 'PROD' | 'CS_CHECK'
     scanDate: '',
-    ttsEnabled: true,
 
     // Bridge & RDT session state
     bridgeOnline: false,
@@ -36,40 +47,42 @@
     // Master caches
     brandRules: [],
     hanjinRows: [],
-    hanjinMap: new Map(), // tracking_no -> manifest row
+    hanjinMap: new Map(),
     csHolds: [],
-    csMap: new Map(),     // tracking_no -> cs_hold row
+    csMap: new Map(),
+    breakTimes: DEFAULT_BREAK_TIMES.slice(),
+    rdtConnCfg: { host: '10.157.43.142', port: '8029' },
 
-    // Scan tab state
+    // Tab 1: 입고 스캔 (조회일 기준)
     todayLogs: [],
     todaySummary: { hm: 0, cos: 0, ark: 0, aos: 0, unclass: 0, total: 0, cs: 0 },
-    rdtCounts: { done: 0, dup: 0, pending: 0, error: 0 },
-    lastResult: null,
-    isScanning: false,
-    lockedModal: false,
-    pendingUnclassTracking: '',
+    rdtCounts: { done: 0, delayed: 0 },
 
-    // Hanjin tab filter
-    hanjinStatusFilter: 'ALL', // 'ALL' | 'UNSCANNED' | 'SCANNED' | 'MISMATCH'
-    hanjinQuery: '',
-    hanjinDateFilter: 'ALL',
+    // Tab 2: 일별 현황 + 꺾은선 추이 차트
+    dailyStartDate: '',
+    dailyEndDate: '',
+    dailyRows: [],
+    chartMode: 'ALL',      // 'TOTAL' | 'BRANDS' | 'ALL'
+    chartFocusBrand: null, // null | 'HM' | 'COS' | 'ARK' | 'AOS'
 
-    // CS tab filter
+    // Tab 3: 생산성 현황 (2계층)
+    prodStartDate: '',
+    prodEndDate: '',
+    prodWorkers: [],
+    prodDaily: [],
+
+    // Tab 4: CS Check
     csStatusFilter: 'ALL',
     csQuery: '',
 
-    // History tab state
-    histStartDate: '',
-    histEndDate: '',
-    histDailyRows: [],
-    histLogRows: [],
-    histBrandFilter: 'ALL',
-    histRdtFilter: 'ALL',
-    histQuery: '',
+    // 한진 리스트 모달
+    hanjinDateFilter: 'ALL',
+    hanjinStatusFilter: 'ALL',
+    hanjinQuery: '',
 
-    // Settings modal state
-    settingsTab: 'RULES',
-    rdtConnCfg: { host: '10.157.43.142', port: '8029' }
+    // 설정 모달
+    settingsTab: 'RULES', // 'RULES' | 'BARCODE' | 'SYS'
+    barcodeSize: '75x50'  // '75x50' | '65x30'
   };
 
   function getUser() {
@@ -94,6 +107,28 @@
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-01`;
   }
 
+  function formatHM(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '-';
+    const p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  function fmtMins(mins) {
+    const m = Math.max(0, Math.round(mins));
+    const h = Math.floor(m / 60), r = m % 60;
+    return h > 0 ? `${h}시간 ${r}분` : `${r}분`;
+  }
+
+  function getPdaReturnUrl() {
+    try {
+      return new URL('./pda.html?module=return', window.location.href).href;
+    } catch (e) {
+      return './pda.html?module=return';
+    }
+  }
+
   async function sceFetchAll(restPath, maxRows) {
     const pageSize = 1000;
     const limit = maxRows || 20000;
@@ -112,9 +147,11 @@
 
   // ================= 스타일 1회 주입 =================
   function ensureStyles() {
-    if (document.getElementById('return-inbound-style')) return;
+    if (document.getElementById('return-inbound-style-v2')) return;
+    const old = document.getElementById('return-inbound-style');
+    if (old) old.remove();
     const st = document.createElement('style');
-    st.id = 'return-inbound-style';
+    st.id = 'return-inbound-style-v2';
     st.textContent = `
       .ret-pill {
         display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
@@ -144,131 +181,103 @@
         border-top: 3px solid var(--ms-topbar); padding-bottom: 10px;
       }
 
-      /* Daily Brand Report Strip */
-      .ret-summary-card {
-        background: #fff; border: 1px solid var(--border); border-radius: 6px;
-        padding: 12px 14px; margin-bottom: 12px;
+      .ret-bar {
+        background: #fff; border: 1px solid var(--border); border-radius: 5px;
+        padding: 9px 12px; margin-bottom: 10px;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
       }
-      .ret-summary-hd {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        flex-wrap: wrap; margin-bottom: 10px; padding-bottom: 8px;
-        border-bottom: 1px solid var(--border-light);
+      .ret-bar-left, .ret-bar-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+      .ret-bar input[type="date"], .ret-bar input[type="text"], .ret-bar select {
+        height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 4px;
+        font-size: 12px; font-weight: 600; background: #fff; color: var(--text-main);
       }
+
       .ret-kpi-grid {
-        display: grid; grid-template-columns: repeat(7, minmax(105px, 1fr)); gap: 8px;
+        display: grid; grid-template-columns: repeat(7, minmax(96px, 1fr)); gap: 8px;
+        margin-bottom: 10px;
       }
-      @media (max-width: 1100px) {
+      @media (max-width: 1060px) {
         .ret-kpi-grid { grid-template-columns: repeat(4, 1fr); }
       }
       .ret-kpi {
-        background: #F8FAFC; border: 1px solid var(--border-light); border-top: 3px solid var(--ms-topbar);
+        background: #fff; border: 1px solid var(--border); border-top: 3px solid var(--ms-topbar);
         border-radius: 5px; padding: 8px 10px; text-align: center;
       }
-      .ret-kpi .k { font-size: 11px; font-weight: 800; color: var(--text-sub); margin-bottom: 3px; }
-      .ret-kpi .v { font-size: 20px; font-weight: 900; color: var(--ms-navy); font-variant-numeric: tabular-nums; }
+      .ret-kpi .k { font-size: 11px; font-weight: 800; color: var(--text-sub); margin-bottom: 2px; }
+      .ret-kpi .v { font-size: 19px; font-weight: 900; color: var(--ms-navy); font-variant-numeric: tabular-nums; }
+      .ret-kpi .s { font-size: 10.5px; font-weight: 700; color: var(--text-muted); margin-top: 1px; }
       .ret-kpi.k-total { background: #EFF6FF; border-color: #BFDBFE; border-top-color: #00243D; }
       .ret-kpi.k-cs { background: #FFFBEB; border-color: #FDE68A; border-top-color: #D97706; }
 
-      .ret-rdt-bar {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-        margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--border);
-        font-size: 12px; color: var(--text-sub);
-      }
-      .ret-rdt-metrics { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-
-      /* Scan Panel */
-      .ret-scan-panel {
-        background: #fff; border: 2px solid var(--ms-topbar); border-radius: 6px;
-        padding: 14px 16px; margin-bottom: 12px;
-        display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: center;
-      }
-      @media (max-width: 960px) {
-        .ret-scan-panel { grid-template-columns: 1fr; }
-      }
-      .ret-scan-input {
-        width: 100%; height: 46px; padding: 0 12px; border: 2px solid var(--ms-navy);
-        border-radius: 5px; font-size: 17px; font-weight: 800; color: var(--ms-navy);
-        background: #F8FAFC; font-family: Consolas, monospace;
-      }
-      .ret-scan-input:focus { outline: none; border-color: #0284C7; background: #fff; box-shadow: 0 0 0 3px rgba(2,132,199,0.16); }
-
-      .ret-hero {
-        display: flex; align-items: center; gap: 16px; padding: 12px 16px;
-        border-radius: 6px; background: #F8FAFC; border: 2px solid var(--border); min-height: 86px;
-      }
-      .ret-hero.err { background: #FEF2F2; border-color: #DC2626; }
-      .ret-hero.dup { background: #FEF3C7; border-color: #D97706; }
-      .ret-hero.cs { background: #FFF7ED; border-color: #EA580C; }
-      .ret-hero-badge {
-        min-width: 112px; padding: 12px 14px; border-radius: 8px; text-align: center;
-        font-size: 28px; font-weight: 900; line-height: 1; letter-spacing: 0.5px;
-        border: 2px solid transparent; flex-shrink: 0;
-      }
-
-      /* Brand & Status Chips */
       .ret-chip {
         display: inline-block; padding: 2px 7px; border-radius: 3px;
         font-size: 11px; font-weight: 800; white-space: nowrap;
       }
       .ret-chip-ok { background: #DCFCE7; color: #166534; }
-      .ret-chip-wait { background: #F1F5F9; color: #475569; }
       .ret-chip-warn { background: #FEF3C7; color: #92400E; }
       .ret-chip-err { background: #FEE2E2; color: #B91C1C; }
       .ret-chip-blue { background: #DBEAFE; color: #1D4ED8; }
       .ret-chip-cs { background: #DC2626; color: #FFFFFF; }
 
-      /* Dropzone for Hanjin Excel */
+      /* Line Chart Card */
+      .ret-chart-card {
+        background: #fff; border: 1px solid var(--border); border-radius: 6px;
+        padding: 12px 14px; margin-bottom: 12px; position: relative;
+      }
+      .ret-chart-hd {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        flex-wrap: wrap; margin-bottom: 8px;
+      }
+      .ret-seg {
+        display: inline-flex; background: #F1F5F9; border: 1px solid var(--border);
+        border-radius: 5px; padding: 2px; gap: 2px;
+      }
+      .ret-seg-btn {
+        height: 26px; padding: 0 11px; border: none; border-radius: 4px;
+        background: transparent; color: var(--text-sub); font-size: 11.5px; font-weight: 800;
+        cursor: pointer; white-space: nowrap;
+      }
+      .ret-seg-btn:hover { color: var(--ms-navy); }
+      .ret-seg-btn.active { background: var(--ms-navy); color: #fff; }
+
+      .ret-legend-row {
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;
+      }
+      .ret-lg-chip {
+        display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
+        border-radius: 99px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+        border: 1.5px solid #CBD5E1; background: #fff; color: var(--text-main);
+        transition: opacity 0.12s, border-color 0.12s;
+      }
+      .ret-lg-chip.dim { opacity: 0.38; }
+      .ret-lg-chip.focused { box-shadow: 0 0 0 2px rgba(2,132,199,0.22); }
+      .ret-lg-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+      .ret-chart-wrap { position: relative; width: 100%; overflow-x: auto; }
+      .ret-chart-svg { display: block; width: 100%; min-width: 560px; height: 245px; }
+      .ret-chart-tip {
+        position: absolute; display: none; pointer-events: none; z-index: 30;
+        background: rgba(0, 36, 61, 0.95); color: #fff; border-radius: 6px;
+        padding: 8px 11px; font-size: 11.5px; line-height: 1.5; min-width: 145px;
+        box-shadow: 0 8px 20px rgba(0, 24, 42, 0.28);
+      }
+
+      /* Dropzone inside Hanjin Modal */
       .ret-dropzone {
         background: #F8FAFC; border: 2px dashed #3196C4; border-radius: 6px;
-        padding: 20px; text-align: center; cursor: pointer; margin-bottom: 12px;
+        padding: 16px; text-align: center; cursor: pointer; margin-bottom: 10px;
         transition: background 0.15s, border-color 0.15s;
       }
       .ret-dropzone:hover, .ret-dropzone.dragover {
         background: #E0F2FE; border-color: #00243D;
       }
 
-      .ret-filter-bar {
-        background: #FAFBFD; border: 1px solid var(--border); border-radius: 4px;
-        padding: 9px 12px; margin-bottom: 10px;
-        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      .ret-bc-preview-grid {
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0;
       }
-      .ret-filter-bar input[type="text"], .ret-filter-bar input[type="date"], .ret-filter-bar select {
-        height: 30px; padding: 0 9px; border: 1px solid var(--border); border-radius: 4px;
-        font-size: 12px; background: #fff; color: var(--text-main);
-      }
-
-      /* Unclassified Brand Pick Buttons */
-      .ret-brand-pick-grid {
-        display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0;
-      }
-      .ret-brand-pick-btn {
-        height: 68px; border-radius: 8px; border: 3px solid transparent;
-        font-size: 24px; font-weight: 900; cursor: pointer; transition: transform 0.1s;
-      }
-      .ret-brand-pick-btn:hover { filter: brightness(0.95); }
-      .ret-brand-pick-btn:active { transform: scale(0.98); }
-
-      /* CS Check Alert Modal */
-      .ret-cs-modal {
-        border: 4px solid #DC2626 !important; max-width: 480px !important;
-      }
-      .ret-cs-modal .modal-hd {
-        background: #DC2626 !important;
-      }
-      .ret-cs-memo-box {
-        background: #FEF2F2; border: 2px solid #FCA5A5; border-radius: 6px;
-        padding: 12px 14px; font-size: 14px; font-weight: 800; color: #7F1D1D;
-        white-space: pre-wrap; word-break: break-word; line-height: 1.5; margin: 10px 0;
-      }
-
-      .ret-sessions-strip {
-        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-        background: #F8FAFC; border: 1px solid var(--border); border-radius: 5px;
-        padding: 7px 12px; margin-bottom: 12px; font-size: 11.5px;
-      }
-      .ret-sess-chip {
-        display: inline-flex; align-items: center; gap: 5px;
-        padding: 3px 8px; border-radius: 4px; font-weight: 700; border: 1px solid #CBD5E1; background: #fff;
+      .ret-bc-preview-card {
+        background: #fff; border: 2px solid #CBD5E1; border-radius: 6px;
+        padding: 10px 8px; text-align: center;
       }
     `;
     document.head.appendChild(st);
@@ -294,8 +303,10 @@
     S.mounted = true;
     S.storerkey = resolveStorer();
     S.scanDate = RC().todayYMD();
-    if (!S.histStartDate) S.histStartDate = RC().shiftYMD(-6);
-    if (!S.histEndDate) S.histEndDate = S.scanDate;
+    if (!S.dailyStartDate) S.dailyStartDate = RC().shiftYMD(-13);
+    if (!S.dailyEndDate) S.dailyEndDate = S.scanDate;
+    if (!S.prodStartDate) S.prodStartDate = S.scanDate;
+    if (!S.prodEndDate) S.prodEndDate = S.scanDate;
     S.currentTab = 'SCAN';
     S.autoConnectAttempted = false;
 
@@ -307,27 +318,27 @@
     ]);
     await tryAutoConnectMyRdt();
 
-    // 4초 간격으로 RDT 세션 및 당일 큐 상태 경량 갱신
+    // 5초 간격 RDT 세션 & 당일 입고 현황 자동 갱신
     S.pollTimer = setInterval(async () => {
       if (!S.mounted) return;
       await refreshBridgeAndSessions();
-      if (S.currentTab === 'SCAN' && !S.isScanning && !S.lockedModal) {
-        await refreshTodayRdtQueueQuiet();
+      if (S.currentTab === 'SCAN') {
+        await refreshTodayLogsQuiet();
       }
-    }, 4000);
+    }, 5000);
   }
   window.renderReturnInboundPage = renderReturnInboundPage;
 
-  // ================= 마스터 로드 (규칙, 한진 최근 30일, CS Check) =================
+  // ================= 마스터 로드 =================
   async function loadMasters() {
     const sk = encodeURIComponent(S.storerkey);
     const sinceDate = RC().shiftYMD(-30);
     try {
-      const [rules, hanjin, csRows, connCfg] = await Promise.all([
+      const [rules, hanjin, csRows, cfgRows] = await Promise.all([
         window.sceFetch(`return_brand_rules?storerkey=eq.${sk}&order=rule_type.asc,brand.asc,id.asc`).catch(() => []),
         sceFetchAll(`return_hanjin_manifest?storerkey=eq.${sk}&upload_date=gte.${sinceDate}&order=upload_date.desc,tracking_no.asc`, 20000).catch(() => []),
         sceFetchAll(`return_cs_holds?storerkey=eq.${sk}&order=created_at.desc`, 5000).catch(() => []),
-        window.sceFetch("oso_ui_configs?config_key=in.(RETURN_RDT_CONN,OSO_RDT_CONN)").catch(() => [])
+        window.sceFetch("oso_ui_configs?config_key=in.(RETURN_RDT_CONN,OSO_RDT_CONN,OSO_BREAK_TIMES)").catch(() => [])
       ]);
 
       S.brandRules = Array.isArray(rules) ? rules : [];
@@ -345,13 +356,17 @@
         if (tn) S.csMap.set(tn, c);
       });
 
-      if (Array.isArray(connCfg) && connCfg.length) {
-        const picked = connCfg.find((x) => x.config_key === 'RETURN_RDT_CONN') || connCfg.find((x) => x.config_key === 'OSO_RDT_CONN');
-        if (picked && picked.config_value) {
+      if (Array.isArray(cfgRows)) {
+        const pickedConn = cfgRows.find((x) => x.config_key === 'RETURN_RDT_CONN') || cfgRows.find((x) => x.config_key === 'OSO_RDT_CONN');
+        if (pickedConn && pickedConn.config_value) {
           S.rdtConnCfg = {
-            host: String(picked.config_value.host || '10.157.43.142'),
-            port: String(picked.config_value.port || '8029')
+            host: String(pickedConn.config_value.host || '10.157.43.142'),
+            port: String(pickedConn.config_value.port || '8029')
           };
+        }
+        const brkRow = cfgRows.find((x) => x.config_key === 'OSO_BREAK_TIMES');
+        if (brkRow && Array.isArray(brkRow.config_value)) {
+          S.breakTimes = brkRow.config_value;
         }
       }
     } catch (e) {
@@ -373,7 +388,6 @@
       S.allRdtSessions = Array.isArray(sessRows) ? sessRows : [];
       S.myRdtSession = S.allRdtSessions.find((x) => String(x.worker_id || '').toUpperCase() === myId) || null;
       updateHeaderPills();
-      renderSessionsStripOnly();
     } catch (e) {}
   }
 
@@ -397,9 +411,15 @@
   function updateHeaderPills() {
     const brEl = document.getElementById('ret-bridge-pill');
     if (brEl) {
-      brEl.className = 'ret-pill ' + (S.bridgeOnline ? 'online' : 'offline');
-      brEl.title = (S.bridgeOnline ? `동기화 (${S.bridgeHost || 'Return RDT'})` : '비동기화 — 서버에서 return_rdt_bridge.js 실행 확인') + ' (클릭하여 재확인)';
-      brEl.innerHTML = `<span class="ret-dot"></span><span>${S.bridgeOnline ? '동기화' : '비동기화'}</span>`;
+      if (S.bridgeOnline) {
+        brEl.className = 'ret-pill online';
+        brEl.title = (S.bridgeHost ? `동기화 (${S.bridgeHost})` : '동기화') + ' — 클릭하여 상태 재확인';
+        brEl.innerHTML = '<span class="ret-dot"></span><span>동기화</span>';
+      } else {
+        brEl.className = 'ret-pill offline';
+        brEl.title = '비동기화 — 클릭하여 상태 재확인';
+        brEl.innerHTML = '<span class="ret-dot"></span><span>비동기화</span>';
+      }
     }
 
     const rdtEl = document.getElementById('ret-my-rdt-pill');
@@ -410,24 +430,6 @@
       rdtEl.title = msg;
       rdtEl.innerHTML = `<span class="ret-dot"></span><span>${esc(meta.label)}</span>`;
     }
-  }
-
-  function renderSessionsStripOnly() {
-    const el = document.getElementById('ret-sessions-strip');
-    if (!el) return;
-    if (!S.allRdtSessions.length) {
-      el.innerHTML = '<strong style="color:var(--ms-navy);">작업자 RDT 세션:</strong> <span style="color:var(--text-muted);">연결된 RDT 세션이 없습니다. 상단 [RDT 재연결]로 접속하세요.</span>';
-      return;
-    }
-    const chips = S.allRdtSessions.map((s) => {
-      const meta = RC().getRdtStatusMeta(s.status);
-      return `<span class="ret-sess-chip" style="border-color:${meta.border};background:${meta.bg};color:${meta.color};" title="${esc(s.status_message || '')}">
-        <span class="ret-dot"></span>
-        <span>${esc(s.worker_name || s.worker_id)} (${esc(s.worker_id)})</span>
-        <span>· ${esc(meta.label.replace('RDT ', ''))}</span>
-      </span>`;
-    }).join('');
-    el.innerHTML = `<strong style="color:var(--ms-navy);">활성 RDT 세션:</strong> ${chips}`;
   }
 
   // ================= 당일 입고 로그 로드 & 집계 =================
@@ -442,14 +444,14 @@
       S.todayLogs = Array.isArray(rows) ? rows : [];
       recomputeTodayMetrics();
       renderTabs();
-      renderCurrentTabBody();
+      if (S.currentTab === 'SCAN') renderScanTab();
       if (showNotify) toast('최신 현황을 불러왔습니다.');
     } catch (err) {
       toast('입고 현황 조회 실패: ' + err.message, 'err');
     }
   }
 
-  async function refreshTodayRdtQueueQuiet() {
+  async function refreshTodayLogsQuiet() {
     const sk = encodeURIComponent(S.storerkey);
     const sd = encodeURIComponent(S.scanDate);
     try {
@@ -458,19 +460,25 @@
         10000
       );
       if (!Array.isArray(rows)) return;
-      const prevSig = `${S.todayLogs.length}|${S.rdtCounts.done}|${S.rdtCounts.dup}|${S.rdtCounts.pending}|${S.rdtCounts.error}`;
+      const prevSig = `${S.todayLogs.length}|${S.rdtCounts.done}|${S.rdtCounts.delayed}`;
       S.todayLogs = rows;
       recomputeTodayMetrics();
-      const nextSig = `${S.todayLogs.length}|${S.rdtCounts.done}|${S.rdtCounts.dup}|${S.rdtCounts.pending}|${S.rdtCounts.error}`;
+      const nextSig = `${S.todayLogs.length}|${S.rdtCounts.done}|${S.rdtCounts.delayed}`;
       if (prevSig !== nextSig) {
-        updateScanTabSummaryAndTable();
+        renderTabs();
+        renderScanTab();
       }
     } catch (e) {}
   }
 
+  function isRdtDoneStatus(rs) {
+    const s = String(rs || '').toUpperCase();
+    return s === 'DONE' || s === 'DUPLICATE';
+  }
+
   function recomputeTodayMetrics() {
     const sum = { hm: 0, cos: 0, ark: 0, aos: 0, unclass: 0, total: 0, cs: 0 };
-    const rdt = { done: 0, dup: 0, pending: 0, error: 0 };
+    const rdt = { done: 0, delayed: 0 };
     for (const r of S.todayLogs) {
       sum.total++;
       if (r.is_cs_check) sum.cs++;
@@ -481,11 +489,8 @@
       else if (b === 'AOS') sum.aos++;
       else sum.unclass++;
 
-      const rs = String(r.rdt_status || '').toUpperCase();
-      if (rs === 'DONE') rdt.done++;
-      else if (rs === 'DUPLICATE') rdt.dup++;
-      else if (rs === 'ERROR') rdt.error++;
-      else if (rs === 'PENDING' || rs === 'PROCESSING') rdt.pending++;
+      if (isRdtDoneStatus(r.rdt_status)) rdt.done++;
+      else rdt.delayed++;
     }
     S.todaySummary = sum;
     S.rdtCounts = rdt;
@@ -502,16 +507,16 @@
       <div class="page-header">
         <div class="page-title-row">
           <h2 class="page-title">입고 Scan (${esc(S.storerkey)})</h2>
-          <span id="ret-bridge-pill" class="ret-pill" onclick="window._retIn.checkBridge()" title="Return RDT 브릿지 상태 확인">
+          <span id="ret-bridge-pill" class="ret-pill" onclick="window._retIn.checkBridge()" title="클릭하여 상태 재확인">
             <span class="ret-dot"></span><span>확인 중</span>
           </span>
-          <span id="ret-my-rdt-pill" class="ret-pill" onclick="window._retIn.openRdtReconnectModal()" title="내 RDT 세션 상태 (클릭하여 재연결)">
+          <span id="ret-my-rdt-pill" class="ret-pill" onclick="window._retIn.openRdtReconnectModal()" title="클릭하여 RDT 재연결">
             <span class="ret-dot"></span><span>RDT 확인 중</span>
           </span>
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap;">
           <button class="btn btn-navy" onclick="window._retIn.openRdtReconnectModal()">RDT 재연결</button>
-          <button class="btn btn-outline" onclick="window._retIn.printQuickBrandBarcodes()">브랜드 퀵 바코드</button>
+          <button class="btn btn-outline" onclick="window._retIn.openHanjinModal()">한진 리스트</button>
           ${manage ? '<button class="btn btn-outline" onclick="window._retIn.openSettings(\'RULES\')">설정</button>' : ''}
           <button class="btn btn-outline" onclick="window._retIn.reloadAll()">새로고침</button>
         </div>
@@ -529,9 +534,9 @@
     const waitCsCnt = S.csHolds.filter((c) => c.status === 'WAITING').length;
     const tabs = [
       { id: 'SCAN', label: `입고 스캔 (${S.todayLogs.length.toLocaleString()})` },
-      { id: 'HANJIN', label: `한진 리스트 업로드 (${S.hanjinRows.length.toLocaleString()})` },
-      { id: 'CS_CHECK', label: `CS Check (${waitCsCnt > 0 ? `대기 ${waitCsCnt}` : S.csHolds.length})` },
-      { id: 'HISTORY', label: '이력 / 데일리 리포트' }
+      { id: 'DAILY', label: '일별 현황' },
+      { id: 'PROD', label: '생산성 현황' },
+      { id: 'CS_CHECK', label: `CS Check (${waitCsCnt > 0 ? `대기 ${waitCsCnt}` : S.csHolds.length})` }
     ];
     el.innerHTML = tabs.map((t) =>
       `<button class="ret-tab ${S.currentTab === t.id ? 'active' : ''}" onclick="window._retIn.switchTab('${t.id}')">${esc(t.label)}</button>`
@@ -540,9 +545,9 @@
 
   function renderCurrentTabBody() {
     if (S.currentTab === 'SCAN') renderScanTab();
-    else if (S.currentTab === 'HANJIN') renderHanjinTab();
-    else if (S.currentTab === 'CS_CHECK') renderCsTab();
-    else loadAndRenderHistoryTab();
+    else if (S.currentTab === 'DAILY') loadAndRenderDailyTab();
+    else if (S.currentTab === 'PROD') loadAndRenderProdTab();
+    else renderCsTab();
   }
 
   // ================= 배지 헬퍼 =================
@@ -552,14 +557,11 @@
   }
 
   function rdtStatusChipHtml(status, msg) {
-    const s = String(status || '').toUpperCase();
-    const titleAttr = msg ? ` title="${esc(msg)}"` : '';
-    if (s === 'DONE') return `<span class="ret-chip ret-chip-ok"${titleAttr}>완료</span>`;
-    if (s === 'DUPLICATE') return `<span class="ret-chip ret-chip-warn"${titleAttr}>기등록</span>`;
-    if (s === 'PROCESSING') return `<span class="ret-chip ret-chip-blue"${titleAttr}>전송 중</span>`;
-    if (s === 'PENDING') return `<span class="ret-chip ret-chip-wait"${titleAttr}>대기</span>`;
-    if (s === 'ERROR') return `<span class="ret-chip ret-chip-err"${titleAttr}>오류</span>`;
-    return `<span class="ret-chip ret-chip-wait"${titleAttr}>${esc(s)}</span>`;
+    const done = isRdtDoneStatus(status);
+    const tip = msg && msg !== 'OK' ? ` title="${esc(msg)}"` : '';
+    return done
+      ? `<span class="ret-chip ret-chip-ok"${tip}>완료</span>`
+      : `<span class="ret-chip ret-chip-warn"${tip}>지연</span>`;
   }
 
   function classifySourceLabel(src) {
@@ -570,20 +572,26 @@
     return '미분류';
   }
 
-  // ================= 탭 1: 입고 스캔 =================
-  function renderScanSummaryInnerHtml() {
+  // ================= 탭 1: 입고 스캔 (관제 + PDA 스캔 열기) =================
+  function renderScanTab() {
+    const body = document.getElementById('ret-tab-body');
+    if (!body) return;
+
     const s = S.todaySummary;
     const r = S.rdtCounts;
-    return `
-      <div class="ret-summary-hd">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <strong style="font-size:13.5px;color:var(--ms-navy);">일별 · 브랜드별 입고 현황</strong>
-          <input type="date" id="ret-scan-date" value="${esc(S.scanDate)}" style="height:28px;padding:0 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:700;" onchange="window._retIn.onScanDateChange(this.value)">
-          ${S.scanDate !== RC().todayYMD() ? '<span class="ret-chip ret-chip-warn">과거 일자 조회 중</span>' : ''}
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="btn btn-primary btn-sm" onclick="window._retIn.copyTodayDailyReport()">데일리 리포트 복사</button>
+
+    body.innerHTML = `
+      <div class="ret-bar">
+        <div class="ret-bar-left">
+          <label for="ret-scan-date" style="font-size:12px;font-weight:700;color:var(--text-sub);">조회일</label>
+          <input type="date" id="ret-scan-date" value="${esc(S.scanDate)}" onchange="window._retIn.onScanDateChange(this.value)">
+          <a class="btn btn-primary btn-sm" style="background:#0284C7;text-decoration:none;" href="${esc(getPdaReturnUrl())}" target="_blank" rel="noopener">PDA 스캔 열기</a>
+          <button class="btn btn-outline btn-sm" onclick="window._retIn.copyTodayDailyReport()">데일리 리포트 복사</button>
           <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.exportTodayExcel()">엑셀(.xlsx)</button>
+        </div>
+        <div class="ret-bar-right" style="font-size:12px;color:var(--text-sub);">
+          <span>RDT: <strong style="color:#059669;">완료 ${r.done.toLocaleString()}</strong> · <strong style="color:${r.delayed > 0 ? '#D97706' : '#64748B'};">지연 ${r.delayed.toLocaleString()}</strong></span>
+          ${r.delayed > 0 ? `<button class="btn btn-outline btn-sm" onclick="window._retIn.reassignPendingToMe()">내 RDT로 일괄 전송</button>` : ''}
         </div>
       </div>
 
@@ -597,417 +605,44 @@
         <div class="ret-kpi k-cs"><div class="k">CS Check</div><div class="v" style="color:${s.cs > 0 ? '#DC2626' : '#92400E'};">${s.cs.toLocaleString()}</div></div>
       </div>
 
-      <div class="ret-rdt-bar">
-        <div class="ret-rdt-metrics">
-          <strong style="color:var(--ms-navy);">RDT Get Digital RET 현황:</strong>
-          <span>완료 <strong style="color:#059669;">${r.done.toLocaleString()}</strong></span>
-          <span>기등록 <strong style="color:#B45309;">${r.dup.toLocaleString()}</strong></span>
-          <span>대기 <strong style="color:${r.pending > 0 ? '#0284C7' : '#64748B'};">${r.pending.toLocaleString()}</strong></span>
-          <span>오류 <strong style="color:${r.error > 0 ? '#DC2626' : '#64748B'};">${r.error.toLocaleString()}</strong></span>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${r.error > 0 ? `<button class="btn btn-danger-outline btn-sm" onclick="window._retIn.retryTodayRdtErrors()">RDT 오류 재전송 (${r.error})</button>` : ''}
-          ${(r.pending + r.error) > 0 ? `<button class="btn btn-outline btn-sm" onclick="window._retIn.reassignPendingToMe()" title="미처리·오류 큐를 현재 로그인한 내 RDT 세션으로 일괄 배정하여 즉시 전송합니다">미처리 내 RDT로 일괄 전송 (${r.pending + r.error})</button>` : ''}
-        </div>
-      </div>
-    `;
-  }
-
-  function renderScanHeroInnerHtml() {
-    const r = S.lastResult;
-    if (!r) {
-      return `
-        <div class="ret-hero-badge" style="background:#E2E8F0;color:#475569;">대기</div>
-        <div>
-          <div style="font-size:15px;font-weight:800;color:var(--ms-navy);">반품 택배 송장 바코드를 스캔해 주세요.</div>
-          <div style="font-size:12px;color:var(--text-sub);margin-top:3px;">1회 스캔으로 입고 증빙 · 브랜드 분류 · CS Check · RDT 리시빙 큐 적재가 동시에 실행됩니다.</div>
-        </div>
-      `;
-    }
-    if (r.kind === 'OK') {
-      const m = RC().getBrandMeta(r.brand);
-      return `
-        <div class="ret-hero-badge" style="background:${m.bg};border-color:${m.border};color:${m.text};">${esc(m.label)}</div>
-        <div style="flex:1;min-width:0;">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-            <strong style="font-size:17px;font-family:Consolas,monospace;color:var(--ms-navy);">${esc(r.trackingNo)}</strong>
-            <span class="ret-chip ret-chip-blue">${esc(r.carrier)}</span>
-            <span class="ret-chip ret-chip-ok">${esc(classifySourceLabel(r.source))}</span>
-            ${r.isCsCheck ? '<span class="ret-chip ret-chip-cs">CS Check 적중</span>' : ''}
-          </div>
-          <div style="font-size:12.5px;font-weight:700;color:#065F46;">
-            입고 등록 및 RDT 전송 대기 완료${r.csMemo ? ` · 전달: ${esc(r.csMemo)}` : ''}
-          </div>
-        </div>
-      `;
-    }
-    if (r.kind === 'DUP') {
-      return `
-        <div class="ret-hero-badge" style="background:#FEF3C7;border-color:#D97706;color:#92400E;font-size:20px;">중복</div>
-        <div style="flex:1;">
-          <div style="font-size:15px;font-weight:800;color:#92400E;">${esc(r.trackingNo)} — 이미 입고 스캔된 송장</div>
-          <div style="font-size:12px;color:#78350F;margin-top:3px;">${esc(r.detail || '')}</div>
-        </div>
-      `;
-    }
-    return `
-      <div class="ret-hero-badge" style="background:#FEE2E2;border-color:#DC2626;color:#B91C1C;font-size:20px;">오스캔</div>
-      <div style="flex:1;">
-        <div style="font-size:15px;font-weight:800;color:#B91C1C;">${esc(r.message || '반품 송장이 아닙니다.')}</div>
-        <div style="font-size:12px;color:#7F1D1D;margin-top:3px;">반품 박스 위의 택배 송장 바코드(10~12자리 숫자)를 정확히 스캔해 주세요.</div>
-      </div>
-    `;
-  }
-
-  function renderScanTab() {
-    const body = document.getElementById('ret-tab-body');
-    if (!body) return;
-
-    const heroCls = !S.lastResult ? '' : (S.lastResult.kind === 'ERR' ? ' err' : (S.lastResult.kind === 'DUP' ? ' dup' : (S.lastResult.isCsCheck ? ' cs' : '')));
-
-    body.innerHTML = `
-      <div id="ret-summary-card" class="ret-summary-card">${renderScanSummaryInnerHtml()}</div>
-
-      <div id="ret-sessions-strip" class="ret-sessions-strip"></div>
-
-      <div class="ret-scan-panel">
-        <div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <strong style="font-size:13px;color:var(--ms-navy);">반품 송장 스캔 입력</strong>
-            <button id="ret-tts-btn" class="btn btn-outline btn-sm" onclick="window._retIn.toggleTts()">
-              ${S.ttsEnabled ? '🔊 브랜드 음성 ON' : '🔇 브랜드 음성 OFF'}
-            </button>
-          </div>
-          <input type="text" id="ret-pc-scan-input" class="ret-scan-input" placeholder="송장 바코드 스캔 후 Enter" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();window._retIn.handlePcScan();}">
-          <div style="font-size:11px;color:var(--text-muted);margin-top:5px;">
-            ※ 10~12자리 숫자 송장 외 바코드 스캔 시 대형 경고음으로 자동 차단됩니다.
-          </div>
-        </div>
-        <div id="ret-scan-hero" class="ret-hero${heroCls}">${renderScanHeroInnerHtml()}</div>
-      </div>
-
       <div id="ret-mt-today-logs"></div>
     `;
 
-    renderSessionsStripOnly();
-    renderTodayLogsTable();
-
-    setTimeout(() => {
-      const inp = document.getElementById('ret-pc-scan-input');
-      if (inp && !S.lockedModal && !document.querySelector('.modal-backdrop.open')) inp.focus();
-    }, 60);
-  }
-
-  function updateScanTabSummaryAndTable() {
-    const sumEl = document.getElementById('ret-summary-card');
-    if (sumEl) sumEl.innerHTML = renderScanSummaryInnerHtml();
-    const heroEl = document.getElementById('ret-scan-hero');
-    if (heroEl) {
-      const heroCls = !S.lastResult ? '' : (S.lastResult.kind === 'ERR' ? ' err' : (S.lastResult.kind === 'DUP' ? ' dup' : (S.lastResult.isCsCheck ? ' cs' : '')));
-      heroEl.className = 'ret-hero' + heroCls;
-      heroEl.innerHTML = renderScanHeroInnerHtml();
-    }
-    renderTabs();
-    renderTodayLogsTable();
-  }
-
-  function renderTodayLogsTable() {
-    if (!window.MWMS_TABLE || !document.getElementById('ret-mt-today-logs')) return;
-    window.MWMS_TABLE.render('ret-mt-today-logs', {
-      tableId: 'ret_today_inbound_logs',
-      maxHeight: '50vh',
-      emptyText: '해당 일자에 입고 스캔된 내역이 없습니다.',
-      toolbarLeftHtml: `<strong style="color:var(--ms-navy);">입고 스캔 실시간 내역 (${esc(S.scanDate)})</strong>`,
-      toolbarRightHtml: '<span style="font-size:11px;color:var(--text-muted);">※ 브랜드 변경 버튼으로 오분류·미분류 즉시 보정 가능</span>',
-      rows: S.todayLogs,
-      columns: [
-        { key: 'scanned_at', label: '스캔 시각', width: 92, getValue: (r) => RC().formatHMS(r.scanned_at), renderHtml: (r) => `<span style="font-variant-numeric:tabular-nums;color:var(--text-sub);">${RC().formatHMS(r.scanned_at)}</span>` },
-        { key: 'tracking_no', label: '송장번호', width: 142, renderHtml: (r) => `<strong style="font-family:Consolas,monospace;">${esc(r.tracking_no)}</strong>` },
-        { key: 'brand', label: '브랜드', width: 82, renderHtml: (r) => brandChipHtml(r.brand) },
-        { key: 'carrier', label: '택배사', width: 72, getValue: (r) => r.carrier || '-' },
-        { key: 'classify_source', label: '분류 기준', width: 92, getValue: (r) => classifySourceLabel(r.classify_source) },
-        {
-          key: 'is_cs_check', label: 'CS Check', width: 92,
-          getValue: (r) => r.is_cs_check ? 'CS Check' : '',
-          renderHtml: (r) => r.is_cs_check ? `<span class="ret-chip ret-chip-cs" title="${esc(r.cs_memo || '')}">CS Check</span>` : '-'
-        },
-        { key: 'cs_memo', label: 'CS 전달내용', width: 170, getValue: (r) => r.cs_memo || '-', renderHtml: (r) => `<span style="font-size:11.5px;color:${r.is_cs_check ? '#B91C1C' : 'var(--text-muted)'};font-weight:${r.is_cs_check ? '700' : '400'};">${esc(r.cs_memo || '-')}</span>` },
-        { key: 'worker_name', label: '작업자', width: 98, getValue: (r) => r.worker_name || r.worker_id },
-        { key: 'rdt_status', label: 'RDT 상태', width: 86, renderHtml: (r) => rdtStatusChipHtml(r.rdt_status, r.rdt_message) },
-        { key: 'rdt_message', label: 'RDT 결과', width: 165, getValue: (r) => r.rdt_message || '-', renderHtml: (r) => `<span style="font-size:11px;color:var(--text-sub);">${esc(r.rdt_message || '-')}</span>` },
-        {
-          key: '_edit', label: '브랜드 변경', width: 94, filterable: false, getValue: () => '',
-          renderHtml: (r) => `<select style="height:24px;font-size:11px;border:1px solid var(--border);border-radius:3px;" onchange="window._retIn.changeLogBrand(${r.id}, this.value)">
-            ${['HM','COS','ARK','AOS','미분류'].map((b) => `<option value="${b}" ${r.brand === b ? 'selected' : ''}>${b}</option>`).join('')}
-          </select>`
-        }
-      ]
-    });
-  }
-
-  // ================= PC 송장 스캔 처리 =================
-  async function handlePcScan() {
-    if (S.isScanning || S.lockedModal) return;
-    const inp = document.getElementById('ret-pc-scan-input');
-    if (!inp) return;
-    const raw = inp.value.trim();
-    inp.value = '';
-    if (!raw) return;
-
-    // 날짜가 오늘이 아닌 경우 오늘로 자동 전환
-    const today = RC().todayYMD();
-    if (S.scanDate !== today) {
-      S.scanDate = today;
-      await loadTodayLogs(false);
-    }
-
-    // 1. 송장 형식 검증 (오스캔 강력 차단)
-    const val = RC().validateTracking(raw);
-    if (!val.ok) {
-      RC().stopTTS();
-      RC().playMisscanSiren();
-      S.lastResult = { kind: 'ERR', message: val.message };
-      updateScanTabSummaryAndTable();
-      inp.focus();
-      return;
-    }
-
-    const trackingNo = val.trackingNo;
-
-    // 2. 브랜드 자동 판별 (한진 리스트 -> 롯데 대역대)
-    const cls = RC().classifyTracking(trackingNo, S.hanjinMap, S.brandRules);
-    if (!cls.matched) {
-      // 미분류 -> 즉시 브랜드 선택 팝업 (4개 버튼 + 퀵 바코드)
-      openUnclassifiedBrandModal(trackingNo);
-      return;
-    }
-
-    await commitInboundScan(trackingNo, cls.carrier, cls.brand, cls.source);
-  }
-
-  async function commitInboundScan(trackingNo, carrier, brand, source) {
-    S.isScanning = true;
-    try {
-      const u = getUser();
-      const res = await window.sceFetch('rpc/return_scan_inbound', {
-        method: 'POST',
-        body: JSON.stringify({
-          p_storerkey: S.storerkey,
-          p_tracking_no: trackingNo,
-          p_carrier: carrier,
-          p_brand: brand,
-          p_classify_source: source,
-          p_worker_id: u.login_id || 'PC',
-          p_worker_name: u.display_name || u.login_id || 'PC'
-        })
-      });
-
-      S.isScanning = false;
-
-      if (res && res.ok) {
-        S.lastResult = {
-          kind: 'OK',
-          trackingNo: res.tracking_no,
-          carrier: res.carrier,
-          brand: res.brand,
-          source: res.classify_source,
-          isCsCheck: !!res.is_cs_check,
-          csOrderNo: res.cs_order_no || '',
-          csMemo: res.cs_memo || ''
-        };
-
-        // 로컬 리스트 선반영
-        S.todayLogs.unshift({
-          id: res.id,
-          scan_date: res.scan_date,
-          tracking_no: res.tracking_no,
-          carrier: res.carrier,
-          brand: res.brand,
-          classify_source: res.classify_source,
-          is_cs_check: !!res.is_cs_check,
-          cs_order_no: res.cs_order_no || '',
-          cs_memo: res.cs_memo || '',
-          worker_id: u.login_id || 'PC',
-          worker_name: u.display_name || u.login_id || 'PC',
-          scanned_at: new Date().toISOString(),
-          rdt_status: 'PENDING',
-          rdt_worker_id: u.login_id || 'PC',
-          rdt_message: ''
-        });
-        recomputeTodayMetrics();
-        updateScanTabSummaryAndTable();
-
-        if (res.is_cs_check) {
-          RC().playCsCheckAlarm();
-          RC().speakText('씨에스 체크 건입니다. 별도 보관하세요.', S.ttsEnabled, 1.15);
-          openCsCheckLockModal(res);
-          // CS 상태 캐시 동기화
-          const cachedCs = S.csMap.get(res.tracking_no);
-          if (cachedCs && cachedCs.status === 'WAITING') {
-            cachedCs.status = 'ARRIVED';
-            cachedCs.arrived_at = new Date().toISOString();
-            cachedCs.arrived_worker = u.display_name || u.login_id || 'PC';
+    if (window.MWMS_TABLE) {
+      const tableRows = S.todayLogs.map((row) => Object.assign({}, row, {
+        _rdtTxt: isRdtDoneStatus(row.rdt_status) ? '완료' : '지연'
+      }));
+      window.MWMS_TABLE.render('ret-mt-today-logs', {
+        tableId: 'ret_today_inbound_logs',
+        maxHeight: '58vh',
+        emptyText: '해당 일자에 입고 스캔된 내역이 없습니다.',
+        toolbarLeftHtml: `<strong style="color:var(--ms-navy);">입고 스캔 내역 (${esc(S.scanDate)})</strong>`,
+        rows: tableRows,
+        columns: [
+          { key: 'scanned_at', label: '스캔 시각', width: 92, getValue: (row) => RC().formatHMS(row.scanned_at), renderHtml: (row) => `<span style="font-variant-numeric:tabular-nums;color:var(--text-sub);">${RC().formatHMS(row.scanned_at)}</span>` },
+          { key: 'tracking_no', label: '송장번호', width: 144, renderHtml: (row) => `<strong style="font-family:Consolas,monospace;">${esc(row.tracking_no)}</strong>` },
+          { key: 'brand', label: '브랜드', width: 82, renderHtml: (row) => brandChipHtml(row.brand) },
+          { key: 'carrier', label: '택배사', width: 72, getValue: (row) => row.carrier || '-' },
+          { key: 'classify_source', label: '분류 기준', width: 92, getValue: (row) => classifySourceLabel(row.classify_source) },
+          {
+            key: 'is_cs_check', label: 'CS Check', width: 90,
+            getValue: (row) => row.is_cs_check ? 'CS Check' : '',
+            renderHtml: (row) => row.is_cs_check ? `<span class="ret-chip ret-chip-cs" title="${esc(row.cs_memo || '')}">CS Check</span>` : '-'
+          },
+          { key: 'cs_memo', label: 'CS 전달내용', width: 185, getValue: (row) => row.cs_memo || '-', renderHtml: (row) => `<span style="font-size:11.5px;color:${row.is_cs_check ? '#B91C1C' : 'var(--text-muted)'};font-weight:${row.is_cs_check ? '700' : '400'};">${esc(row.cs_memo || '-')}</span>` },
+          { key: 'worker_name', label: '작업자', width: 98, getValue: (row) => row.worker_name || row.worker_id },
+          { key: '_rdtTxt', label: 'RDT 상태', width: 82, renderHtml: (row) => rdtStatusChipHtml(row.rdt_status, row.rdt_message) },
+          {
+            key: '_edit', label: '브랜드 변경', width: 92, filterable: false, getValue: () => '',
+            renderHtml: (row) => `<select style="height:24px;font-size:11px;border:1px solid var(--border);border-radius:3px;" onchange="window._retIn.changeLogBrand(${row.id}, this.value)">
+              ${['HM','COS','ARK','AOS','미분류'].map((b) => `<option value="${b}" ${row.brand === b ? 'selected' : ''}>${b}</option>`).join('')}
+            </select>`
           }
-          return;
-        }
-
-        RC().playOkBeep();
-        RC().speakBrand(res.brand, S.ttsEnabled);
-      } else if (res && res.code === 'DUPLICATE') {
-        RC().stopTTS();
-        RC().playDupBeep();
-        const ex = res.existing || {};
-        const detail = `최초 스캔: ${ex.scan_date || ''} ${RC().formatHMS(ex.scanned_at)} · 작업자: ${ex.worker_name || ex.worker_id || '-'} · 브랜드: ${ex.brand || '-'}`;
-        S.lastResult = { kind: 'DUP', trackingNo, detail };
-        updateScanTabSummaryAndTable();
-      } else {
-        RC().playMisscanSiren();
-        S.lastResult = { kind: 'ERR', message: (res && res.message) ? res.message : '스캔 처리 실패' };
-        updateScanTabSummaryAndTable();
-      }
-    } catch (err) {
-      S.isScanning = false;
-      RC().playMisscanSiren();
-      S.lastResult = { kind: 'ERR', message: '통신 오류: ' + err.message };
-      updateScanTabSummaryAndTable();
-    }
-
-    if (!S.lockedModal) {
-      const inp = document.getElementById('ret-pc-scan-input');
-      if (inp) inp.focus();
+        ]
+      });
     }
   }
 
-  // ================= 미분류 브랜드 즉시 선택 모달 =================
-  function ensureUnclassModal() {
-    if (document.getElementById('modal-ret-unclass')) return;
-    const div = document.createElement('div');
-    div.className = 'modal-backdrop';
-    div.id = 'modal-ret-unclass';
-    div.innerHTML = `
-      <div class="modal" style="max-width:440px;">
-        <div class="modal-hd">
-          <span>미분류 송장 — 브랜드 선택</span>
-          <button class="modal-close" onclick="window._retIn.cancelUnclassModal()">&times;</button>
-        </div>
-        <div class="modal-bd">
-          <div style="text-align:center;margin-bottom:8px;">
-            <div style="font-size:12px;color:var(--text-sub);margin-bottom:3px;">송장번호</div>
-            <div id="ret-unc-tracking" style="font-size:20px;font-weight:900;font-family:Consolas,monospace;color:var(--ms-navy);">-</div>
-            <div style="font-size:12px;color:#B45309;font-weight:700;margin-top:4px;">실물 브랜드를 선택하거나 브랜드 퀵 바코드를 스캔하세요.</div>
-          </div>
-
-          <input type="text" id="ret-unc-quick-inp" class="form-control" style="text-align:center;font-family:Consolas,monospace;font-weight:800;margin-bottom:8px;" placeholder="브랜드 퀵 바코드 스캔 (BRAND_HM / COS / ARK / AOS)" onkeydown="if(event.key==='Enter'){event.preventDefault();window._retIn.handleUnclassQuickScan();}">
-
-          <div class="ret-brand-pick-grid">
-            <button class="ret-brand-pick-btn" style="background:#FEE2E2;border-color:#DC2626;color:#991B1B;" onclick="window._retIn.selectUnclassBrand('HM')">HM</button>
-            <button class="ret-brand-pick-btn" style="background:#E2E8F0;border-color:#0F172A;color:#0F172A;" onclick="window._retIn.selectUnclassBrand('COS')">COS</button>
-            <button class="ret-brand-pick-btn" style="background:#DCFCE7;border-color:#15803D;color:#14532D;" onclick="window._retIn.selectUnclassBrand('ARK')">ARK</button>
-            <button class="ret-brand-pick-btn" style="background:#EDE9FE;border-color:#7C3AED;color:#5B21B6;" onclick="window._retIn.selectUnclassBrand('AOS')">AOS</button>
-          </div>
-        </div>
-        <div class="modal-ft" style="justify-content:space-between;">
-          <button class="btn btn-outline" onclick="window._retIn.selectUnclassBrand('미분류')">미분류 보류</button>
-          <button class="btn btn-danger-outline" onclick="window._retIn.cancelUnclassModal()">취소</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(div);
-  }
-
-  function openUnclassifiedBrandModal(trackingNo) {
-    ensureUnclassModal();
-    S.lockedModal = true;
-    S.pendingUnclassTracking = trackingNo;
-    document.getElementById('ret-unc-tracking').textContent = trackingNo;
-    const qInp = document.getElementById('ret-unc-quick-inp');
-    if (qInp) qInp.value = '';
-    RC().playPromptTone();
-    RC().speakText('브랜드를 선택하세요', S.ttsEnabled, 1.2);
-    window.openModal('modal-ret-unclass');
-    setTimeout(() => { if (qInp) qInp.focus(); }, 60);
-  }
-
-  function handleUnclassQuickScan() {
-    const qInp = document.getElementById('ret-unc-quick-inp');
-    if (!qInp) return;
-    const val = qInp.value.trim();
-    qInp.value = '';
-    const brand = RC().parseQuickBrandBarcode(val);
-    if (brand) {
-      selectUnclassBrand(brand);
-    } else {
-      RC().playMisscanSiren();
-      toast('유효한 브랜드 퀵 바코드가 아닙니다. (BRAND_HM / COS / ARK / AOS)', 'err');
-    }
-  }
-
-  async function selectUnclassBrand(brand) {
-    const tn = S.pendingUnclassTracking;
-    S.pendingUnclassTracking = '';
-    S.lockedModal = false;
-    window.closeModal('modal-ret-unclass');
-    if (!tn) return;
-    const isManual = brand !== '미분류';
-    const carrier = (brand === 'ARK' || brand === 'AOS') ? '한진' : ((brand === 'HM' || brand === 'COS') ? '롯데' : '미확인');
-    await commitInboundScan(tn, carrier, brand, isManual ? 'MANUAL' : 'UNCLASSIFIED');
-  }
-
-  function cancelUnclassModal() {
-    S.pendingUnclassTracking = '';
-    S.lockedModal = false;
-    window.closeModal('modal-ret-unclass');
-    const inp = document.getElementById('ret-pc-scan-input');
-    if (inp) inp.focus();
-  }
-
-  // ================= CS Check 강제 잠금 팝업 =================
-  function ensureCsLockModal() {
-    if (document.getElementById('modal-ret-cs-lock')) return;
-    const div = document.createElement('div');
-    div.className = 'modal-backdrop';
-    div.id = 'modal-ret-cs-lock';
-    div.innerHTML = `
-      <div class="modal ret-cs-modal">
-        <div class="modal-hd">
-          <span>CS Check — 별도 보관 대상</span>
-        </div>
-        <div class="modal-bd">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <span id="ret-csl-brand"></span>
-            <span class="ret-chip ret-chip-ok">입고 증빙 · RDT 전송 대기 완료</span>
-          </div>
-          <div style="font-size:13px;color:var(--text-sub);">송장번호: <strong id="ret-csl-tracking" style="font-family:Consolas,monospace;font-size:16px;color:var(--ms-navy);"></strong></div>
-          <div style="font-size:13px;color:var(--text-sub);margin-top:4px;">주문번호: <strong id="ret-csl-order" style="font-family:Consolas,monospace;color:var(--ms-navy);"></strong></div>
-          <div style="font-size:12px;font-weight:800;color:#DC2626;margin-top:10px;">CS 전달 내용</div>
-          <div id="ret-csl-memo" class="ret-cs-memo-box">-</div>
-        </div>
-        <div class="modal-ft">
-          <button class="btn btn-primary" style="width:100%;height:42px;background:#DC2626;font-size:15px;" onclick="window._retIn.closeCsLockModal()">확인 및 별도 보관 완료</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(div);
-  }
-
-  function openCsCheckLockModal(res) {
-    ensureCsLockModal();
-    S.lockedModal = true;
-    document.getElementById('ret-csl-brand').innerHTML = brandChipHtml(res.brand);
-    document.getElementById('ret-csl-tracking').textContent = res.tracking_no || '-';
-    document.getElementById('ret-csl-order').textContent = res.cs_order_no || '-';
-    document.getElementById('ret-csl-memo').textContent = res.cs_memo || '별도 보관 요청 건입니다.';
-    window.openModal('modal-ret-cs-lock');
-  }
-
-  function closeCsLockModal() {
-    S.lockedModal = false;
-    window.closeModal('modal-ret-cs-lock');
-    const inp = document.getElementById('ret-pc-scan-input');
-    if (inp) inp.focus();
-  }
-
-  // ================= 브랜드 수동 변경 / RDT 재전송 / 일괄 대리 전송 =================
   async function changeLogBrand(logId, newBrand) {
     try {
       const carrier = (newBrand === 'ARK' || newBrand === 'AOS') ? '한진' : ((newBrand === 'HM' || newBrand === 'COS') ? '롯데' : '미확인');
@@ -1022,31 +657,10 @@
       });
       if (res && res.ok) {
         toast(`브랜드가 [${newBrand}](으)로 변경되었습니다.`);
-        if (S.currentTab === 'SCAN') await loadTodayLogs(false);
-        else await loadAndRenderHistoryTab();
+        await loadTodayLogs(false);
       }
     } catch (err) {
       toast('브랜드 변경 실패: ' + err.message, 'err');
-    }
-  }
-
-  async function retryTodayRdtErrors(targetDate) {
-    const dt = targetDate || S.scanDate;
-    const u = getUser();
-    try {
-      const cnt = await window.sceFetch('rpc/return_retry_rdt_errors', {
-        method: 'POST',
-        body: JSON.stringify({
-          p_storerkey: S.storerkey,
-          p_scan_date: dt,
-          p_assign_worker_id: u.login_id || null
-        })
-      });
-      toast(`RDT 오류 ${cnt || 0}건 재전송 대기열에 등록되었습니다.`);
-      if (S.currentTab === 'SCAN') await loadTodayLogs(false);
-      else await loadAndRenderHistoryTab();
-    } catch (err) {
-      toast('재전송 실패: ' + err.message, 'err');
     }
   }
 
@@ -1054,7 +668,7 @@
     const u = getUser();
     const myId = String(u.login_id || '').trim().toUpperCase();
     if (!myId) return;
-    if (!confirm(`[${S.scanDate}]의 모든 RDT 대기·오류 건을 현재 내 RDT 세션(${myId})으로 배정해 일괄 전송하시겠습니까?`)) return;
+    if (!confirm(`[${S.scanDate}]의 RDT 지연 건을 내 RDT 세션(${myId})으로 일괄 전송하시겠습니까?`)) return;
     try {
       const cnt = await window.sceFetch('rpc/return_reassign_pending_rdt', {
         method: 'POST',
@@ -1075,12 +689,712 @@
     }
   }
 
-  // ================= 탭 2: 한진 리스트 업로드 =================
-  async function renderHanjinTab() {
+  // ================= 탭 2: 일별 현황 + 단일 꺾은선 차트 (전체 / 브랜드별 / 전체+브랜드별 토글) =================
+  async function loadAndRenderDailyTab() {
+    const body = document.getElementById('ret-tab-body');
+    if (!body) return;
+    body.innerHTML = '<div class="table-card" style="padding:28px;text-align:center;color:var(--text-muted);">일별 현황을 조회 중입니다...</div>';
+
+    try {
+      const rows = await window.sceFetch('rpc/return_get_daily_summary', {
+        method: 'POST',
+        body: JSON.stringify({
+          p_storerkey: S.storerkey,
+          p_start_date: S.dailyStartDate,
+          p_end_date: S.dailyEndDate
+        })
+      });
+      S.dailyRows = Array.isArray(rows) ? rows : [];
+      renderDailyTabUI();
+    } catch (err) {
+      body.innerHTML = `<div class="table-card" style="padding:24px;text-align:center;color:var(--danger);">조회 실패: ${esc(err.message)}</div>`;
+    }
+  }
+
+  function renderDailyTabUI() {
     const body = document.getElementById('ret-tab-body');
     if (!body) return;
 
-    // 최근 30일 스캔된 송장 매핑 맵 구성 (미입고 표시용)
+    const sum = S.dailyRows.reduce((a, r) => {
+      a.hm += Number(r.hm_qty) || 0;
+      a.cos += Number(r.cos_qty) || 0;
+      a.ark += Number(r.ark_qty) || 0;
+      a.aos += Number(r.aos_qty) || 0;
+      a.unclass += Number(r.unclass_qty) || 0;
+      a.total += Number(r.total_qty) || 0;
+      a.cs += Number(r.cs_check_qty) || 0;
+      return a;
+    }, { hm: 0, cos: 0, ark: 0, aos: 0, unclass: 0, total: 0, cs: 0 });
+
+    const dayCnt = S.dailyRows.length;
+    const avgDaily = dayCnt > 0 ? Math.round(sum.total / dayCnt) : 0;
+    const pct = (v) => sum.total > 0 ? `${Math.round((v / sum.total) * 1000) / 10}%` : '0%';
+
+    body.innerHTML = `
+      <div class="ret-bar">
+        <div class="ret-bar-left">
+          <strong style="font-size:12.5px;color:var(--ms-navy);">조회 기간</strong>
+          <input type="date" id="ret-d-from" value="${esc(S.dailyStartDate)}">
+          <span>~</span>
+          <input type="date" id="ret-d-to" value="${esc(S.dailyEndDate)}">
+          <button class="btn btn-primary btn-sm" onclick="window._retIn.applyDailyRange()">조회</button>
+          <button class="btn btn-outline btn-sm" onclick="window._retIn.setDailyPreset('7D')">최근 7일</button>
+          <button class="btn btn-outline btn-sm" onclick="window._retIn.setDailyPreset('14D')">최근 14일</button>
+          <button class="btn btn-outline btn-sm" onclick="window._retIn.setDailyPreset('MONTH')">이번 달</button>
+        </div>
+        <div class="ret-bar-right">
+          <button class="btn btn-navy btn-sm" onclick="window._retIn.copyPeriodDailyReport()">데일리 리포트 복사</button>
+          <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.exportDailyExcel()">엑셀(.xlsx)</button>
+        </div>
+      </div>
+
+      <div class="ret-kpi-grid">
+        <div class="ret-kpi k-total"><div class="k">기간 합계 (${dayCnt}일)</div><div class="v">${sum.total.toLocaleString()}</div><div class="s">일평균 ${avgDaily.toLocaleString()}</div></div>
+        <div class="ret-kpi" style="border-top-color:#DC2626;"><div class="k">HM</div><div class="v" style="color:#991B1B;">${sum.hm.toLocaleString()}</div><div class="s">${pct(sum.hm)}</div></div>
+        <div class="ret-kpi" style="border-top-color:#0F172A;"><div class="k">COS</div><div class="v" style="color:#0F172A;">${sum.cos.toLocaleString()}</div><div class="s">${pct(sum.cos)}</div></div>
+        <div class="ret-kpi" style="border-top-color:#15803D;"><div class="k">ARK</div><div class="v" style="color:#14532D;">${sum.ark.toLocaleString()}</div><div class="s">${pct(sum.ark)}</div></div>
+        <div class="ret-kpi" style="border-top-color:#7C3AED;"><div class="k">AOS</div><div class="v" style="color:#5B21B6;">${sum.aos.toLocaleString()}</div><div class="s">${pct(sum.aos)}</div></div>
+        <div class="ret-kpi" style="border-top-color:#64748B;"><div class="k">미분류</div><div class="v" style="color:${sum.unclass > 0 ? '#D97706' : '#64748B'};">${sum.unclass.toLocaleString()}</div><div class="s">${pct(sum.unclass)}</div></div>
+        <div class="ret-kpi k-cs"><div class="k">CS Check</div><div class="v" style="color:${sum.cs > 0 ? '#DC2626' : '#92400E'};">${sum.cs.toLocaleString()}</div><div class="s">${pct(sum.cs)}</div></div>
+      </div>
+
+      <div class="ret-chart-card">
+        <div class="ret-chart-hd">
+          <strong style="font-size:13px;color:var(--ms-navy);">입고 추이</strong>
+          <div class="ret-seg">
+            <button class="ret-seg-btn ${S.chartMode === 'TOTAL' ? 'active' : ''}" onclick="window._retIn.setChartMode('TOTAL')">전체</button>
+            <button class="ret-seg-btn ${S.chartMode === 'BRANDS' ? 'active' : ''}" onclick="window._retIn.setChartMode('BRANDS')">브랜드별</button>
+            <button class="ret-seg-btn ${S.chartMode === 'ALL' ? 'active' : ''}" onclick="window._retIn.setChartMode('ALL')">전체+브랜드별</button>
+          </div>
+        </div>
+        <div id="ret-chart-legend" class="ret-legend-row"></div>
+        <div class="ret-chart-wrap" id="ret-chart-wrap">
+          <div id="ret-chart-tip" class="ret-chart-tip"></div>
+          <div id="ret-chart-svg-box"></div>
+        </div>
+      </div>
+
+      <div id="ret-mt-daily-table"></div>
+    `;
+
+    renderDailyLineChart();
+
+    if (window.MWMS_TABLE) {
+      window.MWMS_TABLE.render('ret-mt-daily-table', {
+        tableId: 'ret_daily_summary_tbl',
+        maxHeight: '42vh',
+        emptyText: '해당 기간의 일별 입고 데이터가 없습니다.',
+        toolbarLeftHtml: '<strong style="color:var(--ms-navy);">일별 · 브랜드별 입고 현황</strong>',
+        onRowClick: (row) => jumpToScanDate(row.scan_date),
+        rows: S.dailyRows,
+        columns: [
+          { key: 'scan_date', label: '입고일자', width: 115, renderHtml: (r) => `<strong style="color:#0284C7;">${esc(r.scan_date)}</strong>` },
+          { key: 'hm_qty', label: 'HM', width: 96, sortType: 'num', renderHtml: (r) => `<strong style="color:#991B1B;">${Number(r.hm_qty || 0).toLocaleString()}</strong>` },
+          { key: 'cos_qty', label: 'COS', width: 96, sortType: 'num', renderHtml: (r) => `<strong>${Number(r.cos_qty || 0).toLocaleString()}</strong>` },
+          { key: 'ark_qty', label: 'ARK', width: 96, sortType: 'num', renderHtml: (r) => `<strong style="color:#14532D;">${Number(r.ark_qty || 0).toLocaleString()}</strong>` },
+          { key: 'aos_qty', label: 'AOS', width: 96, sortType: 'num', renderHtml: (r) => `<strong style="color:#5B21B6;">${Number(r.aos_qty || 0).toLocaleString()}</strong>` },
+          { key: 'unclass_qty', label: '미분류', width: 84, sortType: 'num', renderHtml: (r) => `<span style="color:${r.unclass_qty > 0 ? '#D97706' : 'var(--text-muted)'};font-weight:700;">${Number(r.unclass_qty || 0).toLocaleString()}</span>` },
+          { key: 'total_qty', label: '합계', width: 110, sortType: 'num', renderHtml: (r) => `<strong style="color:#0369A1;font-size:13.5px;">${Number(r.total_qty || 0).toLocaleString()}</strong>` },
+          { key: 'cs_check_qty', label: 'CS Check', width: 96, sortType: 'num', renderHtml: (r) => `<span style="color:${r.cs_check_qty > 0 ? '#DC2626' : 'var(--text-muted)'};font-weight:800;">${Number(r.cs_check_qty || 0).toLocaleString()}</span>` }
+        ]
+      });
+    }
+  }
+
+  function renderDailyLineChart() {
+    const svgBox = document.getElementById('ret-chart-svg-box');
+    const lgBox = document.getElementById('ret-chart-legend');
+    if (!svgBox || !lgBox) return;
+
+    // 날짜 오름차순 정렬
+    const pts = S.dailyRows.slice().sort((a, b) => String(a.scan_date).localeCompare(String(b.scan_date)));
+
+    // 상단 브랜드 레전드 칩 (브랜드별 / 전체+브랜드별 모드에서 단독 확대 토글)
+    const showTotal = (S.chartMode === 'TOTAL' || (S.chartMode === 'ALL' && !S.chartFocusBrand));
+    const showBrands = (S.chartMode === 'BRANDS' || S.chartMode === 'ALL');
+
+    let lgHtml = '';
+    if (S.chartMode === 'TOTAL' || S.chartMode === 'ALL') {
+      const dim = !!S.chartFocusBrand;
+      lgHtml += `<button type="button" class="ret-lg-chip ${dim ? 'dim' : ''}" onclick="window._retIn.toggleChartBrand(null)">
+        <span class="ret-lg-dot" style="background:${CHART_COLORS.TOTAL};"></span><span>전체 합계</span>
+      </button>`;
+    }
+    if (showBrands) {
+      ['HM', 'COS', 'ARK', 'AOS'].forEach((b) => {
+        const isFoc = S.chartFocusBrand === b;
+        const isDim = S.chartFocusBrand && !isFoc;
+        lgHtml += `<button type="button" class="ret-lg-chip ${isFoc ? 'focused' : ''} ${isDim ? 'dim' : ''}" style="border-color:${isFoc ? CHART_COLORS[b] : '#CBD5E1'};" onclick="window._retIn.toggleChartBrand('${b}')">
+          <span class="ret-lg-dot" style="background:${CHART_COLORS[b]};"></span><span>${b}</span>
+        </button>`;
+      });
+    }
+    lgBox.innerHTML = lgHtml;
+
+    if (!pts.length) {
+      svgBox.innerHTML = '<div style="height:180px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:12.5px;">표시할 입고 추이 데이터가 없습니다.</div>';
+      return;
+    }
+
+    // 표시할 시리즈 구성
+    const series = [];
+    if (showTotal) {
+      series.push({ key: 'TOTAL', label: '전체', color: CHART_COLORS.TOTAL, width: 2.8, fill: true, values: pts.map((p) => Number(p.total_qty) || 0) });
+    }
+    if (showBrands) {
+      const brandKeys = S.chartFocusBrand ? [S.chartFocusBrand] : ['HM', 'COS', 'ARK', 'AOS'];
+      const fieldMap = { HM: 'hm_qty', COS: 'cos_qty', ARK: 'ark_qty', AOS: 'aos_qty' };
+      brandKeys.forEach((bk) => {
+        series.push({
+          key: bk,
+          label: bk,
+          color: CHART_COLORS[bk],
+          width: S.chartFocusBrand ? 2.6 : 2.0,
+          fill: !!S.chartFocusBrand,
+          values: pts.map((p) => Number(p[fieldMap[bk]]) || 0)
+        });
+      });
+    }
+
+    const W = 960;
+    const H = 240;
+    const padL = 52, padR = 26, padT = 24, padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    let maxVal = 0;
+    series.forEach((sr) => sr.values.forEach((v) => { if (v > maxVal) maxVal = v; }));
+    const yMax = Math.max(10, Math.ceil((maxVal * 1.16) / 10) * 10);
+
+    const n = pts.length;
+    const xAt = (i) => n === 1 ? (padL + plotW / 2) : (padL + (i / (n - 1)) * plotW);
+    const yAt = (v) => padT + plotH - (v / yMax) * plotH;
+
+    // Y축 눈금 (4등분)
+    let gridHtml = '';
+    for (let k = 0; k <= 4; k++) {
+      const val = Math.round((yMax * k) / 4);
+      const y = yAt(val);
+      gridHtml += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${k === 0 ? '#CBD5E1' : '#E2E8F0'}" stroke-dasharray="${k === 0 ? '' : '4 3'}" stroke-width="1"/>`;
+      gridHtml += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="#64748B" font-weight="600">${val.toLocaleString()}</text>`;
+    }
+
+    // X축 라벨 (최대 14개 균등 표시)
+    const step = n > 14 ? Math.ceil(n / 14) : 1;
+    let xLblHtml = '';
+    pts.forEach((p, i) => {
+      if (i % step !== 0 && i !== n - 1) return;
+      const lbl = String(p.scan_date || '').slice(5).replace('-', '/');
+      xLblHtml += `<text x="${xAt(i)}" y="${H - 10}" text-anchor="middle" font-size="10.5" fill="#334155" font-weight="700">${esc(lbl)}</text>`;
+    });
+
+    // 라인 & 영역 & 포인트
+    let linesHtml = '';
+    const primarySeries = series[0];
+    series.forEach((sr) => {
+      if (n > 1) {
+        const dLine = sr.values.map((v, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
+        if (sr.fill) {
+          const dArea = `${dLine} L${xAt(n - 1).toFixed(1)},${yAt(0).toFixed(1)} L${xAt(0).toFixed(1)},${yAt(0).toFixed(1)} Z`;
+          linesHtml += `<path d="${dArea}" fill="${sr.color}" fill-opacity="0.08"/>`;
+        }
+        linesHtml += `<path d="${dLine}" fill="none" stroke="${sr.color}" stroke-width="${sr.width}" stroke-linejoin="round" stroke-linecap="round"/>`;
+      }
+      sr.values.forEach((v, i) => {
+        const cx = xAt(i), cy = yAt(v);
+        linesHtml += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${sr === primarySeries ? 4.4 : 3.4}" fill="#FFFFFF" stroke="${sr.color}" stroke-width="2.1"/>`;
+        // 최상단 주 시리즈(전체 또는 단독 선택 브랜드) 수치 라벨
+        if ((sr.key === 'TOTAL' || S.chartFocusBrand) && (n <= 16 || i % step === 0 || i === n - 1)) {
+          linesHtml += `<text x="${cx.toFixed(1)}" y="${(cy - 9).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="${sr.color}">${v.toLocaleString()}</text>`;
+        }
+      });
+    });
+
+    // 호버 & 클릭 히트존
+    const colW = n > 1 ? (plotW / (n - 1)) : plotW;
+    let hitHtml = '<line id="ret-chart-guide" x1="0" y1="' + padT + '" x2="0" y2="' + (padT + plotH) + '" stroke="#94A3B8" stroke-dasharray="3 3" stroke-width="1" style="display:none;"/>';
+    pts.forEach((p, i) => {
+      const cx = xAt(i);
+      const rx = Math.max(padL, cx - colW / 2);
+      const rw = Math.min(W - padR, cx + colW / 2) - rx;
+      hitHtml += `<rect x="${rx.toFixed(1)}" y="${padT}" width="${Math.max(12, rw).toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer;" data-idx="${i}"/>`;
+    });
+
+    svgBox.innerHTML = `<svg class="ret-chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+      ${gridHtml}${xLblHtml}${linesHtml}${hitHtml}
+    </svg>`;
+
+    // 호버 툴팁 & 클릭 이벤트
+    const tip = document.getElementById('ret-chart-tip');
+    const wrap = document.getElementById('ret-chart-wrap');
+    const guide = document.getElementById('ret-chart-guide');
+    svgBox.querySelectorAll('rect[data-idx]').forEach((rect) => {
+      const idx = Number(rect.getAttribute('data-idx'));
+      const p = pts[idx];
+      rect.addEventListener('mouseenter', (ev) => {
+        if (guide) {
+          const gx = xAt(idx).toFixed(1);
+          guide.setAttribute('x1', gx);
+          guide.setAttribute('x2', gx);
+          guide.style.display = 'block';
+        }
+        if (tip && wrap) {
+          tip.innerHTML = `
+            <div style="font-weight:900;color:#7DD3FC;margin-bottom:3px;border-bottom:1px solid rgba(255,255,255,0.18);padding-bottom:2px;">${esc(p.scan_date)}</div>
+            <div>합계: <strong>${Number(p.total_qty || 0).toLocaleString()}</strong></div>
+            <div>HM: ${Number(p.hm_qty || 0).toLocaleString()} · COS: ${Number(p.cos_qty || 0).toLocaleString()}</div>
+            <div>ARK: ${Number(p.ark_qty || 0).toLocaleString()} · AOS: ${Number(p.aos_qty || 0).toLocaleString()}</div>
+            ${Number(p.cs_check_qty) > 0 ? `<div style="color:#FCA5A5;">CS Check: ${Number(p.cs_check_qty).toLocaleString()}</div>` : ''}
+          `;
+          tip.style.display = 'block';
+          const wr = wrap.getBoundingClientRect();
+          const left = Math.min(wr.width - 165, Math.max(8, ev.clientX - wr.left + 14));
+          const top = Math.max(6, ev.clientY - wr.top - 10);
+          tip.style.left = left + 'px';
+          tip.style.top = top + 'px';
+        }
+      });
+      rect.addEventListener('mouseleave', () => {
+        if (guide) guide.style.display = 'none';
+        if (tip) tip.style.display = 'none';
+      });
+      rect.addEventListener('click', () => jumpToScanDate(p.scan_date));
+    });
+  }
+
+  function jumpToScanDate(ymd) {
+    if (!ymd) return;
+    S.scanDate = ymd;
+    S.currentTab = 'SCAN';
+    renderTabs();
+    loadTodayLogs(false);
+  }
+
+  // ================= 탭 3: 생산성 현황 (2계층 — 타 모듈 동일 계산 기준) =================
+  function calcBreakMin(startIso, endIso) {
+    if (!startIso || !endIso) return 0;
+    const s = new Date(startIso), e = new Date(endIso);
+    if (isNaN(s.getTime()) || isNaN(e.getTime()) || e <= s) return 0;
+    let overlapMs = 0;
+    const cur = new Date(s.getFullYear(), s.getMonth(), s.getDate());
+    const endDay = new Date(e.getFullYear(), e.getMonth(), e.getDate());
+    while (cur <= endDay) {
+      for (const b of S.breakTimes) {
+        if (!b.enabled || !b.start || !b.end) continue;
+        const [sh, sm] = b.start.split(':').map((x) => parseInt(x, 10) || 0);
+        const [eh, em] = b.end.split(':').map((x) => parseInt(x, 10) || 0);
+        const bs = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate(), sh, sm, 0);
+        const be = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate(), eh, em, 0);
+        if (be <= bs) continue;
+        const os = Math.max(s.getTime(), bs.getTime());
+        const oe = Math.min(e.getTime(), be.getTime());
+        if (oe > os) overlapMs += (oe - os);
+      }
+      cur.setDate(cur.getDate() + 1);
+    }
+    return Math.round(overlapMs / 60000);
+  }
+
+  function calcWorkerProdMetrics(w) {
+    const totalMin = (w.start_at && w.end_at)
+      ? Math.max(1, Math.round((new Date(w.end_at) - new Date(w.start_at)) / 60000))
+      : 0;
+    const breakMin = calcBreakMin(w.start_at, w.end_at);
+    const pureMin = totalMin > 0 ? Math.max(1, totalMin - breakMin) : 0;
+    const cnt = Number(w.inbound_cnt) || 0;
+    const uph = pureMin > 0 ? Math.round((cnt / pureMin) * 60) : 0;
+    return { totalMin, breakMin, pureMin, cnt, uph };
+  }
+
+  function buildDailyProdStats() {
+    const dayMap = new Map();
+    (S.prodWorkers || []).forEach((w) => {
+      const m = calcWorkerProdMetrics(w);
+      if (m.cnt <= 0) return;
+      const d = w.work_date;
+      if (!dayMap.has(d)) {
+        dayMap.set(d, { work_date: d, inbound_cnt: 0, cs_cnt: 0, workerSet: new Set(), total_man_min: 0 });
+      }
+      const rec = dayMap.get(d);
+      rec.inbound_cnt += m.cnt;
+      rec.cs_cnt += Number(w.cs_cnt) || 0;
+      rec.total_man_min += m.pureMin;
+      rec.workerSet.add(String(w.worker_id || w.worker_name));
+    });
+
+    const list = Array.from(dayMap.values()).map((r) => ({
+      work_date: r.work_date,
+      inbound_cnt: r.inbound_cnt,
+      cs_cnt: r.cs_cnt,
+      worker_count: r.workerSet.size,
+      total_man_min: r.total_man_min,
+      overall_uph: r.total_man_min > 0 ? Math.round((r.inbound_cnt / r.total_man_min) * 60) : 0
+    }));
+    list.sort((a, b) => String(b.work_date).localeCompare(String(a.work_date)));
+    S.prodDaily = list;
+    return list;
+  }
+
+  async function loadAndRenderProdTab() {
+    const body = document.getElementById('ret-tab-body');
+    if (!body) return;
+    body.innerHTML = '<div class="table-card" style="padding:28px;text-align:center;color:var(--text-muted);">생산성 현황을 집계하는 중입니다...</div>';
+
+    try {
+      let workers = null;
+      try {
+        const res = await window.sceFetch('rpc/return_get_productivity_report', {
+          method: 'POST',
+          body: JSON.stringify({
+            p_storerkey: S.storerkey,
+            p_start_date: S.prodStartDate,
+            p_end_date: S.prodEndDate
+          })
+        });
+        if (res && Array.isArray(res.workers)) workers = res.workers;
+      } catch (rpcErr) {
+        // SQL v1.2 미적용 시 라이브 로그 직접 집계 폴백
+        const sk = encodeURIComponent(S.storerkey);
+        const logs = await sceFetchAll(
+          `return_inbound_logs?storerkey=eq.${sk}&scan_date=gte.${S.prodStartDate}&scan_date=lte.${S.prodEndDate}&select=scan_date,worker_id,worker_name,is_cs_check,scanned_at`,
+          25000
+        );
+        const map = new Map();
+        (logs || []).forEach((l) => {
+          const wid = String(l.worker_id || '').trim().toUpperCase();
+          const key = `${l.scan_date}||${wid}`;
+          let rec = map.get(key);
+          if (!rec) {
+            rec = { work_date: l.scan_date, worker_id: wid, worker_name: l.worker_name || wid, inbound_cnt: 0, cs_cnt: 0, start_at: l.scanned_at, end_at: l.scanned_at };
+            map.set(key, rec);
+          }
+          rec.inbound_cnt++;
+          if (l.is_cs_check) rec.cs_cnt++;
+          if (l.scanned_at && l.scanned_at < rec.start_at) rec.start_at = l.scanned_at;
+          if (l.scanned_at && l.scanned_at > rec.end_at) rec.end_at = l.scanned_at;
+        });
+        workers = Array.from(map.values()).sort((a, b) => String(b.work_date).localeCompare(String(a.work_date)) || (b.inbound_cnt - a.inbound_cnt));
+      }
+
+      S.prodWorkers = workers || [];
+      buildDailyProdStats();
+      renderProdTabUI();
+    } catch (err) {
+      body.innerHTML = `<div class="table-card" style="padding:24px;text-align:center;color:var(--danger);">생산성 조회 실패: ${esc(err.message)}</div>`;
+    }
+  }
+
+  function renderProdTabUI() {
+    const body = document.getElementById('ret-tab-body');
+    if (!body) return;
+
+    const sumCnt = S.prodDaily.reduce((a, r) => a + r.inbound_cnt, 0);
+    const sumMan = S.prodDaily.reduce((a, r) => a + r.total_man_min, 0);
+    const uniqW = new Set((S.prodWorkers || []).map((w) => String(w.worker_id || w.worker_name))).size;
+    const periodUph = sumMan > 0 ? Math.round((sumCnt / sumMan) * 60) : 0;
+
+    body.innerHTML = `
+      <div class="ret-bar">
+        <div class="ret-bar-left">
+          <strong style="font-size:12.5px;color:var(--ms-navy);">생산성 조회 기간</strong>
+          <input type="date" id="ret-pr-from" value="${esc(S.prodStartDate)}">
+          <span>~</span>
+          <input type="date" id="ret-pr-to" value="${esc(S.prodEndDate)}">
+          <button class="btn btn-primary btn-sm" onclick="window._retIn.applyProdRange()">조회</button>
+          <button class="btn btn-outline btn-sm" onclick="window._retIn.setProdPreset('TODAY')">오늘</button>
+          <button class="btn btn-outline btn-sm" onclick="window._retIn.setProdPreset('WEEK')">최근 7일</button>
+          <button class="btn btn-outline btn-sm" onclick="window._retIn.setProdPreset('MONTH')">이번 달</button>
+        </div>
+        <div class="ret-bar-right">
+          <span style="font-size:11.5px;color:var(--text-sub);">
+            기간 합계: <strong style="color:var(--ms-navy);">${sumCnt.toLocaleString()}건</strong> · 실투입 ${uniqW}명 ·
+            <strong style="color:#047857;">전체 ${periodUph.toLocaleString()} 건/h</strong>
+          </span>
+          <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.exportProdExcel()">생산성 엑셀(.xlsx)</button>
+        </div>
+      </div>
+
+      <div id="ret-tbl-prod-daily" style="margin-bottom:14px;"></div>
+      <div id="ret-tbl-prod-worker"></div>
+    `;
+
+    if (!window.MWMS_TABLE) return;
+
+    window.MWMS_TABLE.render('ret-tbl-prod-daily', {
+      tableId: 'ret_prod_daily',
+      maxHeight: '280px',
+      emptyText: '해당 기간의 일별 생산성 기록이 없습니다.',
+      toolbarLeftHtml: '<strong style="color:var(--ms-navy);">1. 일별 전체 생산성</strong>',
+      rows: S.prodDaily,
+      columns: [
+        { key: 'work_date', label: '입고일자', width: 115, renderHtml: (r) => `<strong>${esc(r.work_date)}</strong>` },
+        { key: 'inbound_cnt', label: '총 입고량', width: 120, sortType: 'num', renderHtml: (r) => `<strong style="color:#0369A1;">${r.inbound_cnt.toLocaleString()}건</strong>` },
+        { key: 'cs_cnt', label: 'CS Check', width: 96, sortType: 'num', renderHtml: (r) => r.cs_cnt > 0 ? `<span class="ret-chip ret-chip-cs">${r.cs_cnt}</span>` : '0' },
+        { key: 'worker_count', label: '실투입 인원', width: 100, sortType: 'num', renderHtml: (r) => `<strong>${r.worker_count}명</strong>` },
+        { key: 'total_man_min', label: '총 투입 공수', width: 116, sortType: 'num', renderHtml: (r) => r.total_man_min > 0 ? fmtMins(r.total_man_min) : '-' },
+        { key: 'overall_uph', label: '전체 건/h', width: 120, sortType: 'num', renderHtml: (r) => `<span class="ret-chip ret-chip-ok" style="font-size:12px;">${r.overall_uph.toLocaleString()} /h</span>` }
+      ]
+    });
+
+    const wRows = (S.prodWorkers || []).map((w) => {
+      const m = calcWorkerProdMetrics(w);
+      return Object.assign({}, w, {
+        _startHM: formatHM(w.start_at),
+        _endHM: formatHM(w.end_at),
+        _totalMin: m.totalMin,
+        _breakMin: m.breakMin,
+        _pureMin: m.pureMin,
+        _uph: m.uph
+      });
+    });
+
+    window.MWMS_TABLE.render('ret-tbl-prod-worker', {
+      tableId: 'ret_prod_worker',
+      maxHeight: '380px',
+      emptyText: '해당 기간의 작업자별 실적이 없습니다.',
+      toolbarLeftHtml: '<strong style="color:var(--ms-navy);">2. 작업자별 생산성 (개별)</strong>',
+      rows: wRows,
+      columns: [
+        { key: 'work_date', label: '일자', width: 105 },
+        { key: 'worker_name', label: '작업자', width: 150, getValue: (r) => `${r.worker_name} (${r.worker_id})`, renderHtml: (r) => `<strong>${esc(r.worker_name)}</strong> <span style="font-size:11px;color:var(--text-muted);">(${esc(r.worker_id)})</span>` },
+        { key: 'inbound_cnt', label: '입고 건수', width: 110, sortType: 'num', renderHtml: (r) => `<strong>${Number(r.inbound_cnt || 0).toLocaleString()}건</strong>` },
+        { key: 'cs_cnt', label: 'CS Check', width: 88, sortType: 'num', renderHtml: (r) => r.cs_cnt > 0 ? `<span class="ret-chip ret-chip-cs">${r.cs_cnt}</span>` : '0' },
+        { key: '_startHM', label: '시작', width: 72 },
+        { key: '_endHM', label: '종료', width: 72 },
+        { key: '_totalMin', label: '총 경과', width: 88, sortType: 'num', renderHtml: (r) => fmtMins(r._totalMin) },
+        { key: '_breakMin', label: '휴게 차감', width: 86, sortType: 'num', renderHtml: (r) => `<span style="color:var(--text-sub);">${r._breakMin > 0 ? `-${r._breakMin}분` : '0분'}</span>` },
+        { key: '_pureMin', label: '순수시간', width: 92, sortType: 'num', renderHtml: (r) => `<strong>${fmtMins(r._pureMin)}</strong>` },
+        { key: '_uph', label: '개인 건/h', width: 108, sortType: 'num', renderHtml: (r) => `<span class="ret-chip ret-chip-ok">${r._uph.toLocaleString()} /h</span>` }
+      ]
+    });
+  }
+
+  function exportProdExcel() {
+    if (!window.MWMS_TABLE) return;
+    if (!S.prodDaily.length && !S.prodWorkers.length) {
+      toast('다운로드할 생산성 데이터가 없습니다.', 'err');
+      return;
+    }
+    const sh1 = S.prodDaily.map((d) => [
+      d.work_date, d.inbound_cnt, d.cs_cnt, d.worker_count, d.total_man_min, d.overall_uph
+    ]);
+    const sh2 = (S.prodWorkers || []).map((w) => {
+      const m = calcWorkerProdMetrics(w);
+      return [
+        w.work_date, String(w.worker_id || ''), String(w.worker_name || ''),
+        m.cnt, Number(w.cs_cnt) || 0, formatHM(w.start_at), formatHM(w.end_at),
+        m.totalMin, m.breakMin, m.pureMin, m.uph
+      ];
+    });
+    const fname = `Return_생산성_${S.prodStartDate}_${S.prodEndDate}.xlsx`;
+    const ok = window.MWMS_TABLE.exportSheetsXlsx(fname, [
+      {
+        name: '1_일별_전체생산성',
+        headers: ['입고일자', '총 입고량', 'CS Check', '실투입인원', '총공수(분)', '전체 건/h'],
+        rows: sh1, textCols: [0], colWidths: [13, 11, 10, 11, 11, 12]
+      },
+      {
+        name: '2_작업자별_생산성',
+        headers: ['입고일자', '작업자ID', '작업자명', '입고건수', 'CS Check', '시작시각', '종료시각', '총경과(분)', '휴게차감(분)', '순수시간(분)', '개인 건/h'],
+        rows: sh2, textCols: [0, 1], colWidths: [13, 12, 12, 10, 10, 10, 10, 11, 12, 12, 12]
+      }
+    ]);
+    if (ok) toast(`${fname} 다운로드 완료`);
+  }
+
+  // ================= 탭 4: CS Check =================
+  function renderCsTab() {
+    const body = document.getElementById('ret-tab-body');
+    if (!body) return;
+
+    const q = S.csQuery.trim().toLowerCase();
+    const filtered = S.csHolds.filter((c) => {
+      if (S.csStatusFilter !== 'ALL' && c.status !== S.csStatusFilter) return false;
+      if (q && !`${c.tracking_no} ${c.order_no} ${c.memo} ${c.brand} ${c.arrived_worker}`.toLowerCase().includes(q)) return false;
+      return true;
+    }).map((c) => Object.assign({}, c, {
+      _stLabel: c.status === 'WAITING' ? '입고 대기' : (c.status === 'ARRIVED' ? '입고 확인' : '인계 완료')
+    }));
+
+    body.innerHTML = `
+      <div class="ret-bar" style="align-items:stretch;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <strong style="font-size:13px;color:var(--ms-navy);">CS Check 등록 (송장번호 / 주문번호 / 전달내용)</strong>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 140px;gap:8px;align-items:stretch;">
+          <textarea id="ret-cs-paste" class="form-control" style="height:76px;padding:8px 10px;font-family:Consolas,monospace;font-size:12px;line-height:1.45;resize:vertical;" placeholder="410001234567&#9;ORD12345&#9;CS 별도 보관 요청"></textarea>
+          <button class="btn btn-primary" style="height:auto;font-size:13px;" onclick="window._retIn.submitCsBulk()">일괄 등록</button>
+        </div>
+      </div>
+
+      <div class="ret-bar">
+        <div class="ret-bar-left">
+          <select onchange="window._retIn.setCsFilter('status', this.value)">
+            <option value="ALL" ${S.csStatusFilter === 'ALL' ? 'selected' : ''}>전체 상태</option>
+            <option value="WAITING" ${S.csStatusFilter === 'WAITING' ? 'selected' : ''}>입고 대기</option>
+            <option value="ARRIVED" ${S.csStatusFilter === 'ARRIVED' ? 'selected' : ''}>입고 확인</option>
+            <option value="COMPLETED" ${S.csStatusFilter === 'COMPLETED' ? 'selected' : ''}>인계 완료</option>
+          </select>
+          <input type="text" value="${esc(S.csQuery)}" placeholder="송장번호 / 주문번호 / 전달내용 검색" style="width:250px;" oninput="window._retIn.setCsFilter('q', this.value)">
+        </div>
+      </div>
+
+      <div id="ret-mt-cs"></div>
+    `;
+
+    if (window.MWMS_TABLE) {
+      window.MWMS_TABLE.render('ret-mt-cs', {
+        tableId: 'ret_cs_holds',
+        maxHeight: '52vh',
+        emptyText: '등록된 CS Check 항목이 없습니다.',
+        toolbarLeftHtml: `<strong style="color:var(--ms-navy);">CS Check 목록 (${filtered.length}건)</strong>`,
+        rows: filtered,
+        columns: [
+          {
+            key: '_stLabel', label: '상태', width: 92,
+            renderHtml: (c) => c.status === 'WAITING'
+              ? '<span class="ret-chip ret-chip-warn">입고 대기</span>'
+              : (c.status === 'ARRIVED' ? '<span class="ret-chip ret-chip-cs">입고 확인</span>' : '<span class="ret-chip ret-chip-ok">인계 완료</span>')
+          },
+          { key: 'tracking_no', label: '송장번호', width: 140, renderHtml: (c) => `<strong style="font-family:Consolas,monospace;">${esc(c.tracking_no)}</strong>` },
+          { key: 'brand', label: '브랜드', width: 78, renderHtml: (c) => c.brand ? brandChipHtml(c.brand) : '-' },
+          { key: 'order_no', label: '주문번호', width: 130, renderHtml: (c) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(c.order_no || '-')}</span>` },
+          { key: 'memo', label: '전달내용', width: 240, renderHtml: (c) => `<span style="font-weight:700;color:#991B1B;">${esc(c.memo || '-')}</span>` },
+          { key: 'created_at', label: '등록일시', width: 132, getValue: (c) => RC().formatDT(c.created_at), renderHtml: (c) => `<span style="font-size:11.5px;color:var(--text-sub);">${RC().formatDT(c.created_at)}</span>` },
+          { key: 'arrived_at', label: '입고 확인 시각', width: 132, getValue: (c) => RC().formatDT(c.arrived_at), renderHtml: (c) => `<span style="font-size:11.5px;color:#0369A1;font-weight:700;">${RC().formatDT(c.arrived_at)}</span>` },
+          { key: 'arrived_worker', label: '확인 작업자', width: 96, getValue: (c) => c.arrived_worker || '-' },
+          {
+            key: '_act', label: '관리', width: 145, filterable: false, getValue: () => '',
+            renderHtml: (c) => `<div style="display:flex;gap:4px;">
+              ${c.status !== 'COMPLETED' ? `<button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.markCsCompleted(${c.id})">인계 완료</button>` : ''}
+              <button class="btn btn-danger-outline btn-sm" onclick="window._retIn.deleteCsHold(${c.id})">삭제</button>
+            </div>`
+          }
+        ]
+      });
+    }
+  }
+
+  async function submitCsBulk() {
+    const ta = document.getElementById('ret-cs-paste');
+    const raw = (ta ? ta.value : '').trim();
+    if (!raw) { toast('등록할 CS Check 내역을 입력해 주세요.', 'err'); return; }
+
+    const lines = raw.split(/\r?\n/);
+    const u = getUser();
+    const dedup = new Map();
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const parts = trimmed.includes('\t') ? trimmed.split('\t') : trimmed.split(',');
+      const rawTn = (parts[0] || '').trim();
+      if (/^(송장|운송장|tracking)/i.test(rawTn)) continue;
+      const tn = RC().normalizeTracking(rawTn);
+      if (!tn || tn.length < 6) continue;
+
+      const orderNo = (parts[1] || '').trim();
+      const memo = parts.slice(2).join(' ').trim();
+      const cls = RC().classifyTracking(tn, S.hanjinMap, S.brandRules);
+
+      dedup.set(tn, {
+        storerkey: S.storerkey,
+        tracking_no: tn,
+        order_no: orderNo,
+        memo,
+        brand: cls.matched ? cls.brand : '',
+        status: 'WAITING',
+        created_by: u.login_id || ''
+      });
+    }
+
+    const rows = Array.from(dedup.values());
+    if (!rows.length) { toast('유효한 송장번호가 없습니다.', 'err'); return; }
+
+    try {
+      for (let i = 0; i < rows.length; i += 200) {
+        await window.sceFetch('return_cs_holds?on_conflict=storerkey,tracking_no', {
+          method: 'POST',
+          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify(rows.slice(i, i + 200))
+        });
+      }
+      if (ta) ta.value = '';
+      await loadMasters();
+      renderTabs();
+      renderCsTab();
+      toast(`CS Check ${rows.length}건 등록 완료`);
+    } catch (err) {
+      toast('CS Check 등록 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function markCsCompleted(id) {
+    try {
+      const u = getUser();
+      await window.sceFetch(`return_cs_holds?id=eq.${id}`, {
+        method: 'PATCH',
+        headers: { 'Prefer': 'return=minimal' },
+        body: JSON.stringify({
+          status: 'COMPLETED',
+          completed_at: new Date().toISOString(),
+          completed_by: u.display_name || u.login_id || ''
+        })
+      });
+      await loadMasters();
+      renderTabs();
+      renderCsTab();
+      toast('인계 완료 처리되었습니다.');
+    } catch (err) {
+      toast('처리 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function deleteCsHold(id) {
+    if (!confirm('이 CS Check 항목을 삭제하시겠습니까?')) return;
+    try {
+      await window.sceFetch(`return_cs_holds?id=eq.${id}`, { method: 'DELETE' });
+      await loadMasters();
+      renderTabs();
+      renderCsTab();
+      toast('삭제되었습니다.');
+    } catch (err) {
+      toast('삭제 실패: ' + err.message, 'err');
+    }
+  }
+
+  // ================= 모달 1: 한진 리스트 업로드 & 미입고 확인 =================
+  function ensureHanjinModal() {
+    if (document.getElementById('modal-ret-hanjin')) return;
+    const div = document.createElement('div');
+    div.className = 'modal-backdrop';
+    div.id = 'modal-ret-hanjin';
+    div.innerHTML = `
+      <div class="modal" style="max-width:1040px;width:95vw;">
+        <div class="modal-hd">
+          <span>한진 반품 리스트 관리</span>
+          <button class="modal-close" onclick="closeModal('modal-ret-hanjin')">&times;</button>
+        </div>
+        <div class="modal-bd" id="ret-hanjin-modal-bd" style="max-height:78vh;">로딩 중...</div>
+        <div class="modal-ft">
+          <button class="btn btn-outline" onclick="closeModal('modal-ret-hanjin')">닫기</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(div);
+  }
+
+  async function openHanjinModal() {
+    ensureHanjinModal();
+    window.openModal('modal-ret-hanjin');
+    await loadMasters();
+    await renderHanjinModalBody();
+  }
+
+  async function renderHanjinModalBody() {
+    const bd = document.getElementById('ret-hanjin-modal-bd');
+    if (!bd) return;
+
     const sk = encodeURIComponent(S.storerkey);
     const sinceDate = RC().shiftYMD(-30);
     let recentScanMap = new Map();
@@ -1109,51 +1423,48 @@
       }
       return Object.assign({}, h, {
         _stCode: stCode,
-        _stLabel: !hit ? '미입고' : (isMismatch ? `브랜드 불일치(${hit.brand})` : '입고 완료'),
+        _stLabel: !hit ? '미입고' : (isMismatch ? `불일치(${hit.brand})` : '입고 완료'),
         _scanAt: hit ? RC().formatDT(hit.scanned_at) : '-',
         _scanWorker: hit ? (hit.worker_name || '-') : '-'
       });
     }).filter((row) => {
       if (S.hanjinDateFilter !== 'ALL' && row.upload_date !== S.hanjinDateFilter) return false;
       if (S.hanjinStatusFilter !== 'ALL' && row._stCode !== S.hanjinStatusFilter) return false;
-      if (q && !`${row.tracking_no} ${row.brand} ${row.contract_no} ${row.delivery_date} ${row.outbound_no} ${row.reservation_no}`.toLowerCase().includes(q)) return false;
+      if (q && !`${row.tracking_no} ${row.brand} ${row.contract_no} ${row.delivery_date} ${row.outbound_no}`.toLowerCase().includes(q)) return false;
       return true;
     });
 
-    body.innerHTML = `
+    bd.innerHTML = `
       <div id="ret-hj-drop" class="ret-dropzone" onclick="document.getElementById('ret-hj-file').click()">
         <input type="file" id="ret-hj-file" accept=".xlsx,.xls" style="display:none;" onchange="window._retIn.onHanjinFileSelected(event)">
-        <div style="font-size:15px;font-weight:900;color:var(--ms-navy);margin-bottom:4px;">한진 반품 리스트 엑셀(.xlsx) 업로드</div>
-        <div style="font-size:12px;color:var(--text-sub);">
-          원본 파일(<code>YYYYMMDD_H&M 반품리스트.xlsx</code>)을 클릭하거나 이곳으로 드래그&amp;드롭하세요. (별도 가공 불필요 · 계약번호 기준 AOS/ARK 자동 매핑 · 미분류 자동 보정)
-        </div>
+        <div style="font-size:14px;font-weight:900;color:var(--ms-navy);margin-bottom:2px;">한진 반품 리스트 엑셀(.xlsx) 업로드</div>
+        <div style="font-size:11.5px;color:var(--text-sub);">원본 파일 클릭 또는 드래그&amp;드롭 (AOS/ARK 자동 매핑)</div>
       </div>
 
-      <div class="ret-filter-bar" style="justify-content:space-between;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div class="ret-bar">
+        <div class="ret-bar-left">
           <select onchange="window._retIn.setHanjinFilter('date', this.value)">
             <option value="ALL" ${S.hanjinDateFilter === 'ALL' ? 'selected' : ''}>전체 업로드일 (최근 30일)</option>
             ${dateOpts}
           </select>
           <select onchange="window._retIn.setHanjinFilter('status', this.value)">
             <option value="ALL" ${S.hanjinStatusFilter === 'ALL' ? 'selected' : ''}>전체 상태</option>
-            <option value="UNSCANNED" ${S.hanjinStatusFilter === 'UNSCANNED' ? 'selected' : ''}>미입고만</option>
-            <option value="SCANNED" ${S.hanjinStatusFilter === 'SCANNED' ? 'selected' : ''}>입고 완료만</option>
-            <option value="MISMATCH" ${S.hanjinStatusFilter === 'MISMATCH' ? 'selected' : ''}>브랜드 불일치만</option>
+            <option value="UNSCANNED" ${S.hanjinStatusFilter === 'UNSCANNED' ? 'selected' : ''}>미입고</option>
+            <option value="SCANNED" ${S.hanjinStatusFilter === 'SCANNED' ? 'selected' : ''}>입고 완료</option>
+            <option value="MISMATCH" ${S.hanjinStatusFilter === 'MISMATCH' ? 'selected' : ''}>브랜드 불일치</option>
           </select>
-          <input type="text" value="${esc(S.hanjinQuery)}" placeholder="송장번호 / 계약번호 / 출고번호 검색" style="width:240px;" oninput="window._retIn.setHanjinFilter('q', this.value)">
+          <input type="text" value="${esc(S.hanjinQuery)}" placeholder="송장 / 계약번호 / 출고번호 검색" style="width:220px;" oninput="window._retIn.setHanjinFilter('q', this.value)">
         </div>
-        <div style="font-size:12px;font-weight:700;color:var(--text-sub);">
+        <div class="ret-bar-right" style="font-size:12px;font-weight:700;color:var(--text-sub);">
           입고 완료 <strong style="color:#059669;">${scannedCnt.toLocaleString()}</strong> ·
           미입고 <strong style="color:${unscannedCnt > 0 ? '#DC2626' : '#64748B'};">${unscannedCnt.toLocaleString()}</strong>
           ${mismatchCnt > 0 ? ` · 불일치 <strong style="color:#D97706;">${mismatchCnt}</strong>` : ''}
         </div>
       </div>
 
-      <div id="ret-mt-hanjin"></div>
+      <div id="ret-mt-hanjin-modal"></div>
     `;
 
-    // Drag & Drop 바인딩
     const dz = document.getElementById('ret-hj-drop');
     if (dz) {
       dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('dragover'); };
@@ -1168,29 +1479,28 @@
     }
 
     if (window.MWMS_TABLE) {
-      window.MWMS_TABLE.render('ret-mt-hanjin', {
+      window.MWMS_TABLE.render('ret-mt-hanjin-modal', {
         tableId: 'ret_hanjin_manifest',
-        maxHeight: '54vh',
+        maxHeight: '46vh',
         emptyText: '업로드된 한진 반품 리스트가 없습니다.',
-        toolbarLeftHtml: `<strong style="color:var(--ms-navy);">한진 반품 리스트 (${enriched.length.toLocaleString()}건)</strong>`,
+        toolbarLeftHtml: `<strong style="color:var(--ms-navy);">한진 리스트 (${enriched.length.toLocaleString()}건)</strong>`,
         rows: enriched,
         columns: [
           {
-            key: '_stLabel', label: '입고 여부', width: 112,
+            key: '_stLabel', label: '입고 여부', width: 96,
             renderHtml: (r) => r._stCode === 'UNSCANNED'
               ? '<span class="ret-chip ret-chip-err">미입고</span>'
               : (r._stCode === 'MISMATCH' ? `<span class="ret-chip ret-chip-warn">${esc(r._stLabel)}</span>` : '<span class="ret-chip ret-chip-ok">입고 완료</span>')
           },
-          { key: 'tracking_no', label: '운송장번호', width: 138, renderHtml: (r) => `<strong style="font-family:Consolas,monospace;">${esc(r.tracking_no)}</strong>` },
-          { key: 'brand', label: '브랜드', width: 76, renderHtml: (r) => brandChipHtml(r.brand) },
-          { key: 'contract_no', label: '계약번호', width: 92 },
-          { key: 'delivery_date', label: '배송일자', width: 96 },
-          { key: 'pickup_date', label: '집하일자', width: 96 },
-          { key: 'reservation_no', label: '예약번호', width: 112, renderHtml: (r) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(r.reservation_no || '-')}</span>` },
-          { key: 'outbound_no', label: '출고번호', width: 190, renderHtml: (r) => `<span style="font-family:Consolas,monospace;font-size:11px;">${esc(r.outbound_no || '-')}</span>` },
-          { key: 'upload_date', label: '업로드일', width: 96 },
-          { key: '_scanAt', label: '입고 시각', width: 136, renderHtml: (r) => `<span style="font-size:11.5px;color:var(--text-sub);">${esc(r._scanAt)}</span>` },
-          { key: '_scanWorker', label: '작업자', width: 90 }
+          { key: 'tracking_no', label: '운송장번호', width: 135, renderHtml: (r) => `<strong style="font-family:Consolas,monospace;">${esc(r.tracking_no)}</strong>` },
+          { key: 'brand', label: '브랜드', width: 74, renderHtml: (r) => brandChipHtml(r.brand) },
+          { key: 'contract_no', label: '계약번호', width: 88 },
+          { key: 'delivery_date', label: '배송일자', width: 92 },
+          { key: 'pickup_date', label: '집하일자', width: 92 },
+          { key: 'outbound_no', label: '출고번호', width: 180, renderHtml: (r) => `<span style="font-family:Consolas,monospace;font-size:11px;">${esc(r.outbound_no || '-')}</span>` },
+          { key: 'upload_date', label: '업로드일', width: 92 },
+          { key: '_scanAt', label: '입고 시각', width: 132, renderHtml: (r) => `<span style="font-size:11.5px;color:var(--text-sub);">${esc(r._scanAt)}</span>` },
+          { key: '_scanWorker', label: '작업자', width: 86 }
         ]
       });
     }
@@ -1206,12 +1516,8 @@
       const wb = XLSX.read(buf, { type: 'array' });
       const ws = wb.Sheets[wb.SheetNames[0]];
       const rawRows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
-      if (!rawRows.length) {
-        toast('엑셀 파일에 데이터가 없습니다.', 'err');
-        return;
-      }
+      if (!rawRows.length) { toast('엑셀 파일에 데이터가 없습니다.', 'err'); return; }
 
-      // 계약번호 -> 브랜드 규칙 맵
       const contractMap = new Map();
       S.brandRules.forEach((r) => {
         if (r.is_active !== false && r.rule_type === 'CONTRACT' && r.contract_no) {
@@ -1255,7 +1561,7 @@
 
       const items = Array.from(dedup.values());
       if (!items.length) {
-        toast('유효한 운송장번호를 찾을 수 없습니다. 컬럼명(운송장번호, 수하인 계약번호)을 확인해 주세요.', 'err');
+        toast('유효한 운송장번호가 없습니다.', 'err');
         return;
       }
 
@@ -1267,7 +1573,6 @@
         });
       }
 
-      // 기존 미분류 스캔 건 자동 소급 보정
       const bf = await window.sceFetch('rpc/return_backfill_from_hanjin', {
         method: 'POST',
         body: JSON.stringify({ p_storerkey: S.storerkey, p_days_back: 14 })
@@ -1276,421 +1581,22 @@
       await Promise.all([loadMasters(), loadTodayLogs(false)]);
       const aosCnt = items.filter((x) => x.brand === 'AOS').length;
       const arkCnt = items.filter((x) => x.brand === 'ARK').length;
-      const bfMsg = (bf && bf.backfilled_count > 0) ? ` · 미분류 ${bf.backfilled_count}건 자동 보정` : '';
+      const bfMsg = (bf && bf.backfilled_count > 0) ? ` · 미분류 ${bf.backfilled_count}건 보정` : '';
       toast(`한진 리스트 ${items.length}건 업로드 완료 (AOS ${aosCnt} / ARK ${arkCnt}${bfMsg})`);
-      renderHanjinTab();
+      await renderHanjinModalBody();
     } catch (err) {
       toast('한진 엑셀 업로드 실패: ' + err.message, 'err');
     }
   }
 
-  // ================= 탭 3: CS Check 관리 =================
-  function renderCsTab() {
-    const body = document.getElementById('ret-tab-body');
-    if (!body) return;
-
-    const q = S.csQuery.trim().toLowerCase();
-    const filtered = S.csHolds.filter((c) => {
-      if (S.csStatusFilter !== 'ALL' && c.status !== S.csStatusFilter) return false;
-      if (q && !`${c.tracking_no} ${c.order_no} ${c.memo} ${c.brand} ${c.arrived_worker}`.toLowerCase().includes(q)) return false;
-      return true;
-    }).map((c) => Object.assign({}, c, {
-      _stLabel: c.status === 'WAITING' ? '입고 대기' : (c.status === 'ARRIVED' ? '입고 확인' : '인계 완료')
-    }));
-
-    body.innerHTML = `
-      <div class="ret-summary-card" style="margin-bottom:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-          <strong style="font-size:13px;color:var(--ms-navy);">CS Check 별도 보관 건 등록</strong>
-          <span style="font-size:11.5px;color:var(--text-muted);">엑셀에서 [송장번호 / 주문번호 / 전달내용] 열을 복사해 그대로 붙여넣으세요. (하이픈 자동 제거)</span>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:stretch;">
-          <textarea id="ret-cs-paste" class="form-control" style="height:84px;padding:8px 10px;font-family:Consolas,monospace;font-size:12px;line-height:1.45;resize:vertical;" placeholder="410001234567&#9;ORD12345&#9;CS 확인 요청 - 별도 보관&#10;560082857132&#9;ORD67890&#9;파손 사진 촬영 필요"></textarea>
-          <button class="btn btn-primary" style="height:auto;font-size:13.5px;" onclick="window._retIn.submitCsBulk()">CS Check<br>일괄 등록</button>
-        </div>
-      </div>
-
-      <div class="ret-filter-bar">
-        <select onchange="window._retIn.setCsFilter('status', this.value)">
-          <option value="ALL" ${S.csStatusFilter === 'ALL' ? 'selected' : ''}>전체 상태</option>
-          <option value="WAITING" ${S.csStatusFilter === 'WAITING' ? 'selected' : ''}>입고 대기만</option>
-          <option value="ARRIVED" ${S.csStatusFilter === 'ARRIVED' ? 'selected' : ''}>입고 확인만</option>
-          <option value="COMPLETED" ${S.csStatusFilter === 'COMPLETED' ? 'selected' : ''}>인계 완료만</option>
-        </select>
-        <input type="text" value="${esc(S.csQuery)}" placeholder="송장번호 / 주문번호 / 전달내용 검색" style="width:260px;" oninput="window._retIn.setCsFilter('q', this.value)">
-      </div>
-
-      <div id="ret-mt-cs"></div>
-    `;
-
-    if (window.MWMS_TABLE) {
-      window.MWMS_TABLE.render('ret-mt-cs', {
-        tableId: 'ret_cs_holds',
-        maxHeight: '52vh',
-        emptyText: '등록된 CS Check 항목이 없습니다.',
-        toolbarLeftHtml: `<strong style="color:var(--ms-navy);">CS Check 목록 (${filtered.length}건)</strong>`,
-        rows: filtered,
-        columns: [
-          {
-            key: '_stLabel', label: '상태', width: 92,
-            renderHtml: (c) => c.status === 'WAITING'
-              ? '<span class="ret-chip ret-chip-warn">입고 대기</span>'
-              : (c.status === 'ARRIVED' ? '<span class="ret-chip ret-chip-cs">입고 확인</span>' : '<span class="ret-chip ret-chip-ok">인계 완료</span>')
-          },
-          { key: 'tracking_no', label: '송장번호', width: 140, renderHtml: (c) => `<strong style="font-family:Consolas,monospace;">${esc(c.tracking_no)}</strong>` },
-          { key: 'brand', label: '브랜드', width: 78, renderHtml: (c) => c.brand ? brandChipHtml(c.brand) : '-' },
-          { key: 'order_no', label: '주문번호', width: 130, renderHtml: (c) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(c.order_no || '-')}</span>` },
-          { key: 'memo', label: '전달내용', width: 240, renderHtml: (c) => `<span style="font-weight:700;color:#991B1B;">${esc(c.memo || '-')}</span>` },
-          { key: 'created_at', label: '등록일시', width: 132, getValue: (c) => RC().formatDT(c.created_at), renderHtml: (c) => `<span style="font-size:11.5px;color:var(--text-sub);">${RC().formatDT(c.created_at)}</span>` },
-          { key: 'arrived_at', label: '입고 확인 시각', width: 132, getValue: (c) => RC().formatDT(c.arrived_at), renderHtml: (c) => `<span style="font-size:11.5px;color:#0369A1;font-weight:700;">${RC().formatDT(c.arrived_at)}</span>` },
-          { key: 'arrived_worker', label: '확인 작업자', width: 96, getValue: (c) => c.arrived_worker || '-' },
-          {
-            key: '_act', label: '관리', width: 145, filterable: false, getValue: () => '',
-            renderHtml: (c) => `<div style="display:flex;gap:4px;">
-              ${c.status !== 'COMPLETED' ? `<button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.markCsCompleted(${c.id})">인계 완료</button>` : ''}
-              <button class="btn btn-danger-outline btn-sm" onclick="window._retIn.deleteCsHold(${c.id})">삭제</button>
-            </div>`
-          }
-        ]
-      });
-    }
-  }
-
-  async function submitCsBulk() {
-    const ta = document.getElementById('ret-cs-paste');
-    const raw = (ta ? ta.value : '').trim();
-    if (!raw) {
-      toast('등록할 CS Check 내역을 입력해 주세요.', 'err');
-      return;
-    }
-
-    const lines = raw.split(/\r?\n/);
-    const u = getUser();
-    const dedup = new Map();
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const parts = trimmed.includes('\t') ? trimmed.split('\t') : trimmed.split(',');
-      const rawTn = (parts[0] || '').trim();
-      if (/^(송장|운송장|tracking)/i.test(rawTn)) continue;
-
-      const tn = RC().normalizeTracking(rawTn);
-      if (!tn || tn.length < 6) continue;
-
-      const orderNo = (parts[1] || '').trim();
-      const memo = parts.slice(2).join(' ').trim();
-      const cls = RC().classifyTracking(tn, S.hanjinMap, S.brandRules);
-
-      dedup.set(tn, {
-        storerkey: S.storerkey,
-        tracking_no: tn,
-        order_no: orderNo,
-        memo,
-        brand: cls.matched ? cls.brand : '',
-        status: 'WAITING',
-        created_by: u.login_id || ''
-      });
-    }
-
-    const rows = Array.from(dedup.values());
-    if (!rows.length) {
-      toast('유효한 송장번호가 인식되지 않았습니다.', 'err');
-      return;
-    }
-
-    try {
-      for (let i = 0; i < rows.length; i += 200) {
-        await window.sceFetch('return_cs_holds?on_conflict=storerkey,tracking_no', {
-          method: 'POST',
-          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify(rows.slice(i, i + 200))
-        });
-      }
-      if (ta) ta.value = '';
-      await loadMasters();
-      renderTabs();
-      renderCsTab();
-      toast(`CS Check ${rows.length}건이 등록되었습니다.`);
-    } catch (err) {
-      toast('CS Check 등록 실패: ' + err.message, 'err');
-    }
-  }
-
-  async function markCsCompleted(id) {
-    try {
-      const u = getUser();
-      await window.sceFetch(`return_cs_holds?id=eq.${id}`, {
-        method: 'PATCH',
-        headers: { 'Prefer': 'return=minimal' },
-        body: JSON.stringify({
-          status: 'COMPLETED',
-          completed_at: new Date().toISOString(),
-          completed_by: u.display_name || u.login_id || ''
-        })
-      });
-      await loadMasters();
-      renderTabs();
-      renderCsTab();
-      toast('CS Check 인계 완료 처리되었습니다.');
-    } catch (err) {
-      toast('처리 실패: ' + err.message, 'err');
-    }
-  }
-
-  async function deleteCsHold(id) {
-    if (!confirm('이 CS Check 항목을 삭제하시겠습니까?')) return;
-    try {
-      await window.sceFetch(`return_cs_holds?id=eq.${id}`, { method: 'DELETE' });
-      await loadMasters();
-      renderTabs();
-      renderCsTab();
-      toast('삭제되었습니다.');
-    } catch (err) {
-      toast('삭제 실패: ' + err.message, 'err');
-    }
-  }
-
-  // ================= 탭 4: 이력 / 데일리 리포트 =================
-  async function loadAndRenderHistoryTab() {
-    const body = document.getElementById('ret-tab-body');
-    if (!body) return;
-    body.innerHTML = '<div class="table-card" style="padding:28px;text-align:center;color:var(--text-muted);">일별 리포트 및 입고 이력을 조회 중입니다...</div>';
-
-    const sk = encodeURIComponent(S.storerkey);
-    try {
-      const [daily, logs] = await Promise.all([
-        window.sceFetch('rpc/return_get_daily_summary', {
-          method: 'POST',
-          body: JSON.stringify({
-            p_storerkey: S.storerkey,
-            p_start_date: S.histStartDate,
-            p_end_date: S.histEndDate
-          })
-        }),
-        sceFetchAll(
-          `return_inbound_logs?storerkey=eq.${sk}&scan_date=gte.${S.histStartDate}&scan_date=lte.${S.histEndDate}&order=id.desc`,
-          20000
-        )
-      ]);
-      S.histDailyRows = Array.isArray(daily) ? daily : [];
-      S.histLogRows = Array.isArray(logs) ? logs : [];
-      renderHistoryTabUI();
-    } catch (err) {
-      body.innerHTML = `<div class="table-card" style="padding:24px;text-align:center;color:var(--danger);">조회 실패: ${esc(err.message)}</div>`;
-    }
-  }
-
-  function renderHistoryTabUI() {
-    const body = document.getElementById('ret-tab-body');
-    if (!body) return;
-
-    const sumAll = S.histDailyRows.reduce((acc, r) => {
-      acc.hm += Number(r.hm_qty) || 0;
-      acc.cos += Number(r.cos_qty) || 0;
-      acc.ark += Number(r.ark_qty) || 0;
-      acc.aos += Number(r.aos_qty) || 0;
-      acc.unclass += Number(r.unclass_qty) || 0;
-      acc.total += Number(r.total_qty) || 0;
-      acc.cs += Number(r.cs_check_qty) || 0;
-      return acc;
-    }, { hm: 0, cos: 0, ark: 0, aos: 0, unclass: 0, total: 0, cs: 0 });
-
-    const q = S.histQuery.trim().toLowerCase();
-    const filteredLogs = S.histLogRows.filter((r) => {
-      if (S.histBrandFilter !== 'ALL' && r.brand !== S.histBrandFilter) return false;
-      if (S.histRdtFilter !== 'ALL' && r.rdt_status !== S.histRdtFilter) return false;
-      if (q && !`${r.tracking_no} ${r.brand} ${r.carrier} ${r.worker_name} ${r.worker_id} ${r.cs_memo} ${r.rdt_message}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-
-    body.innerHTML = `
-      <div class="ret-filter-bar" style="justify-content:space-between;">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <strong style="font-size:12.5px;color:var(--ms-navy);">조회 기간</strong>
-          <input type="date" id="ret-h-from" value="${esc(S.histStartDate)}">
-          <span>~</span>
-          <input type="date" id="ret-h-to" value="${esc(S.histEndDate)}">
-          <button class="btn btn-primary btn-sm" onclick="window._retIn.applyHistRange()">조회</button>
-          <button class="btn btn-outline btn-sm" onclick="window._retIn.setHistPreset('TODAY')">오늘</button>
-          <button class="btn btn-outline btn-sm" onclick="window._retIn.setHistPreset('WEEK')">최근 7일</button>
-          <button class="btn btn-outline btn-sm" onclick="window._retIn.setHistPreset('MONTH')">이번 달</button>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="btn btn-navy btn-sm" onclick="window._retIn.copyPeriodDailyReport()">기간 데일리 리포트 복사</button>
-          <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.exportPeriodExcel()">엑셀(.xlsx) 다운로드</button>
-        </div>
-      </div>
-
-      <div id="ret-mt-hist-daily" style="margin-bottom:14px;"></div>
-
-      <div class="ret-filter-bar">
-        <select onchange="window._retIn.setHistFilter('brand', this.value)">
-          <option value="ALL" ${S.histBrandFilter === 'ALL' ? 'selected' : ''}>전체 브랜드</option>
-          ${['HM','COS','ARK','AOS','미분류'].map((b) => `<option value="${b}" ${S.histBrandFilter === b ? 'selected' : ''}>${b}</option>`).join('')}
-        </select>
-        <select onchange="window._retIn.setHistFilter('rdt', this.value)">
-          <option value="ALL" ${S.histRdtFilter === 'ALL' ? 'selected' : ''}>전체 RDT 상태</option>
-          <option value="DONE" ${S.histRdtFilter === 'DONE' ? 'selected' : ''}>완료</option>
-          <option value="DUPLICATE" ${S.histRdtFilter === 'DUPLICATE' ? 'selected' : ''}>기등록</option>
-          <option value="PENDING" ${S.histRdtFilter === 'PENDING' ? 'selected' : ''}>대기</option>
-          <option value="ERROR" ${S.histRdtFilter === 'ERROR' ? 'selected' : ''}>오류</option>
-        </select>
-        <input type="text" value="${esc(S.histQuery)}" placeholder="송장번호 / 작업자 / CS 메모 검색" style="width:240px;" oninput="window._retIn.setHistFilter('q', this.value)">
-      </div>
-
-      <div id="ret-mt-hist-logs"></div>
-    `;
-
-    if (!window.MWMS_TABLE) return;
-
-    window.MWMS_TABLE.render('ret-mt-hist-daily', {
-      tableId: 'ret_hist_daily_summary',
-      maxHeight: '260px',
-      emptyText: '해당 기간의 일별 브랜드 입고 집계 데이터가 없습니다.',
-      toolbarLeftHtml: `<strong style="color:var(--ms-navy);">1. 일별 · 브랜드별 입고량 (고객사 데일리 리포트용 — 영구 보관)</strong>`,
-      toolbarRightHtml: `<span style="font-size:11.5px;font-weight:700;color:var(--ms-navy);">기간 합계: HM ${sumAll.hm.toLocaleString()} · COS ${sumAll.cos.toLocaleString()} · ARK ${sumAll.ark.toLocaleString()} · AOS ${sumAll.aos.toLocaleString()} · 총 ${sumAll.total.toLocaleString()}건</span>`,
-      rows: S.histDailyRows,
-      columns: [
-        { key: 'scan_date', label: '입고일자', width: 112, renderHtml: (r) => `<strong>${esc(r.scan_date)}</strong>` },
-        { key: 'hm_qty', label: 'HM', width: 92, sortType: 'num', renderHtml: (r) => `<strong style="color:#991B1B;">${Number(r.hm_qty || 0).toLocaleString()}</strong>` },
-        { key: 'cos_qty', label: 'COS', width: 92, sortType: 'num', renderHtml: (r) => `<strong>${Number(r.cos_qty || 0).toLocaleString()}</strong>` },
-        { key: 'ark_qty', label: 'ARK', width: 92, sortType: 'num', renderHtml: (r) => `<strong style="color:#14532D;">${Number(r.ark_qty || 0).toLocaleString()}</strong>` },
-        { key: 'aos_qty', label: 'AOS', width: 92, sortType: 'num', renderHtml: (r) => `<strong style="color:#5B21B6;">${Number(r.aos_qty || 0).toLocaleString()}</strong>` },
-        { key: 'unclass_qty', label: '미분류', width: 82, sortType: 'num', renderHtml: (r) => `<span style="color:${r.unclass_qty > 0 ? '#D97706' : 'var(--text-muted)'};font-weight:700;">${Number(r.unclass_qty || 0).toLocaleString()}</span>` },
-        { key: 'total_qty', label: '합계', width: 105, sortType: 'num', renderHtml: (r) => `<strong style="color:#0369A1;font-size:13.5px;">${Number(r.total_qty || 0).toLocaleString()}</strong>` },
-        { key: 'cs_check_qty', label: 'CS Check', width: 92, sortType: 'num', renderHtml: (r) => `<span style="color:${r.cs_check_qty > 0 ? '#DC2626' : 'var(--text-muted)'};font-weight:800;">${Number(r.cs_check_qty || 0).toLocaleString()}</span>` }
-      ]
-    });
-
-    window.MWMS_TABLE.render('ret-mt-hist-logs', {
-      tableId: 'ret_hist_inbound_logs',
-      maxHeight: '46vh',
-      emptyText: '조건에 맞는 입고 상세 이력이 없습니다.',
-      toolbarLeftHtml: `<strong style="color:var(--ms-navy);">2. 반품 입고 증빙 상세 이력 (${filteredLogs.length.toLocaleString()}건)</strong>`,
-      rows: filteredLogs,
-      columns: [
-        { key: 'scan_date', label: '일자', width: 96 },
-        { key: 'scanned_at', label: '스캔 일시', width: 136, getValue: (r) => RC().formatDT(r.scanned_at), renderHtml: (r) => `<span style="font-size:11.5px;color:var(--text-sub);">${RC().formatDT(r.scanned_at)}</span>` },
-        { key: 'tracking_no', label: '송장번호', width: 140, renderHtml: (r) => `<strong style="font-family:Consolas,monospace;">${esc(r.tracking_no)}</strong>` },
-        { key: 'brand', label: '브랜드', width: 82, renderHtml: (r) => brandChipHtml(r.brand) },
-        { key: 'carrier', label: '택배사', width: 72 },
-        { key: 'classify_source', label: '분류 기준', width: 90, getValue: (r) => classifySourceLabel(r.classify_source) },
-        { key: 'is_cs_check', label: 'CS Check', width: 88, getValue: (r) => r.is_cs_check ? 'Y' : '', renderHtml: (r) => r.is_cs_check ? '<span class="ret-chip ret-chip-cs">CS Check</span>' : '-' },
-        { key: 'cs_memo', label: 'CS 전달내용', width: 165, getValue: (r) => r.cs_memo || '-' },
-        { key: 'worker_name', label: '작업자', width: 96, getValue: (r) => r.worker_name || r.worker_id },
-        { key: 'rdt_status', label: 'RDT 상태', width: 84, renderHtml: (r) => rdtStatusChipHtml(r.rdt_status, r.rdt_message) },
-        { key: 'rdt_message', label: 'RDT 결과', width: 155, getValue: (r) => r.rdt_message || '-' },
-        {
-          key: '_edit', label: '브랜드 변경', width: 92, filterable: false, getValue: () => '',
-          renderHtml: (r) => `<select style="height:24px;font-size:11px;border:1px solid var(--border);border-radius:3px;" onchange="window._retIn.changeLogBrand(${r.id}, this.value)">
-            ${['HM','COS','ARK','AOS','미분류'].map((b) => `<option value="${b}" ${r.brand === b ? 'selected' : ''}>${b}</option>`).join('')}
-          </select>`
-        }
-      ]
-    });
-  }
-
-  // ================= 데일리 리포트 복사 & 엑셀 다운로드 =================
-  async function copyText(text, okMsg) {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      }
-      toast(okMsg);
-    } catch (e) {
-      toast('클립보드 복사에 실패했습니다.', 'err');
-    }
-  }
-
-  function copyTodayDailyReport() {
-    const s = S.todaySummary;
-    const lines = [
-      ['입고일자', 'HM', 'COS', 'ARK', 'AOS', '미분류', '합계', 'CS Check'].join('\t'),
-      [S.scanDate, s.hm, s.cos, s.ark, s.aos, s.unclass, s.total, s.cs].join('\t')
-    ];
-    copyText(lines.join('\r\n'), `[${S.scanDate}] 일별 브랜드 입고 리포트가 복사되었습니다.`);
-  }
-
-  function copyPeriodDailyReport() {
-    if (!S.histDailyRows.length) { toast('복사할 데이터가 없습니다.', 'err'); return; }
-    const lines = [['입고일자', 'HM', 'COS', 'ARK', 'AOS', '미분류', '합계', 'CS Check'].join('\t')];
-    S.histDailyRows.forEach((r) => {
-      lines.push([r.scan_date, r.hm_qty, r.cos_qty, r.ark_qty, r.aos_qty, r.unclass_qty, r.total_qty, r.cs_check_qty].join('\t'));
-    });
-    copyText(lines.join('\r\n'), `${S.histStartDate}~${S.histEndDate} 데일리 리포트가 복사되었습니다.`);
-  }
-
-  function exportExcelInternal(dailyRows, logRows, filename) {
-    if (!window.MWMS_TABLE) return;
-    const sh1 = dailyRows.map((r) => [
-      r.scan_date, Number(r.hm_qty) || 0, Number(r.cos_qty) || 0, Number(r.ark_qty) || 0,
-      Number(r.aos_qty) || 0, Number(r.unclass_qty) || 0, Number(r.total_qty) || 0, Number(r.cs_check_qty) || 0
-    ]);
-    const sh2 = logRows.map((r) => [
-      r.scan_date, RC().formatDT(r.scanned_at), String(r.tracking_no || ''), String(r.brand || ''),
-      String(r.carrier || ''), classifySourceLabel(r.classify_source),
-      r.is_cs_check ? 'Y' : '', String(r.cs_order_no || ''), String(r.cs_memo || ''),
-      String(r.worker_id || ''), String(r.worker_name || ''),
-      String(r.rdt_status || ''), String(r.rdt_message || ''), RC().formatDT(r.rdt_processed_at)
-    ]);
-    const sh3 = S.csHolds.map((c) => [
-      c.status === 'WAITING' ? '입고 대기' : (c.status === 'ARRIVED' ? '입고 확인' : '인계 완료'),
-      String(c.tracking_no || ''), String(c.brand || ''), String(c.order_no || ''), String(c.memo || ''),
-      RC().formatDT(c.created_at), RC().formatDT(c.arrived_at), String(c.arrived_worker || '')
-    ]);
-
-    const ok = window.MWMS_TABLE.exportSheetsXlsx(filename, [
-      {
-        name: '1_일별_브랜드집계',
-        headers: ['입고일자', 'HM', 'COS', 'ARK', 'AOS', '미분류', '합계', 'CS Check'],
-        rows: sh1, textCols: [0], colWidths: [13, 10, 10, 10, 10, 10, 12, 11]
-      },
-      {
-        name: '2_입고_상세내역',
-        headers: ['입고일자', '스캔일시', '송장번호', '브랜드', '택배사', '분류기준', 'CS Check', 'CS 주문번호', 'CS 전달내용', '작업자ID', '작업자명', 'RDT상태', 'RDT결과', 'RDT처리시각'],
-        rows: sh2, textCols: [0, 1, 2, 7, 9], colWidths: [12, 20, 16, 9, 9, 11, 10, 16, 26, 12, 12, 11, 22, 20]
-      },
-      {
-        name: '3_CS_Check',
-        headers: ['상태', '송장번호', '브랜드', '주문번호', '전달내용', '등록일시', '입고확인시각', '확인작업자'],
-        rows: sh3, textCols: [1, 3], colWidths: [11, 16, 9, 16, 28, 20, 20, 12]
-      }
-    ]);
-    if (ok) toast(`${filename} 다운로드 완료`);
-  }
-
-  function exportTodayExcel() {
-    const s = S.todaySummary;
-    const daily = [{
-      scan_date: S.scanDate,
-      hm_qty: s.hm, cos_qty: s.cos, ark_qty: s.ark, aos_qty: s.aos,
-      unclass_qty: s.unclass, total_qty: s.total, cs_check_qty: s.cs
-    }];
-    exportExcelInternal(daily, S.todayLogs, `Return_Inbound_${S.scanDate}.xlsx`);
-  }
-
-  function exportPeriodExcel() {
-    exportExcelInternal(S.histDailyRows, S.histLogRows, `Return_Inbound_${S.histStartDate}_${S.histEndDate}.xlsx`);
-  }
-
-  // ================= RDT 재연결 모달 =================
+  // ================= 모달 2: RDT 세션 연결 / 재연결 =================
   function ensureRdtReconnectModal() {
     if (document.getElementById('modal-ret-rdt')) return;
     const div = document.createElement('div');
     div.className = 'modal-backdrop';
     div.id = 'modal-ret-rdt';
     div.innerHTML = `
-      <div class="modal" style="max-width:420px;">
+      <div class="modal" style="max-width:460px;">
         <div class="modal-hd">
           <span>RDT 세션 연결 / 재연결</span>
           <button class="modal-close" onclick="closeModal('modal-ret-rdt')">&times;</button>
@@ -1698,18 +1604,15 @@
         <form onsubmit="window._retIn.submitRdtReconnect(event)">
           <div class="modal-bd">
             <div id="ret-rdt-modal-info" style="background:#F8FAFC;border:1px solid var(--border-light);border-radius:5px;padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.6;"></div>
-            <div class="form-group" style="margin-bottom:6px;">
-              <label>RDT 비밀번호 (미입력 시 브릿지 캐시 비밀번호로 재접속 시도)</label>
+            <div class="form-group" style="margin-bottom:12px;">
+              <label>RDT 비밀번호 (미입력 시 캐시 비밀번호로 재접속)</label>
               <input type="password" id="ret-rdt-pw-inp" class="form-control" placeholder="RDT 비밀번호 입력" autocomplete="current-password">
             </div>
-            <div style="font-size:11px;color:var(--text-muted);line-height:1.45;">
-              ※ 입력된 비밀번호는 RDT 로그인 직후 DB에서 즉시 삭제됩니다.<br>
-              ※ 연결이 끊긴 상태에서도 입고 스캔은 큐에 정상 적재되며, 재연결 시 자동으로 순차 처리됩니다.
-            </div>
+            <div id="ret-rdt-all-sessions"></div>
           </div>
           <div class="modal-ft">
             <button type="button" class="btn btn-outline" onclick="closeModal('modal-ret-rdt')">닫기</button>
-            <button type="submit" class="btn btn-primary">RDT 연결 / 재연결</button>
+            <button type="submit" class="btn btn-primary">RDT 재연결</button>
           </div>
         </form>
       </div>
@@ -1721,13 +1624,26 @@
     ensureRdtReconnectModal();
     const u = getUser();
     const meta = RC().getRdtStatusMeta(S.myRdtSession ? S.myRdtSession.status : 'OFFLINE');
-    const msg = (S.myRdtSession && S.myRdtSession.status_message) ? S.myRdtSession.status_message : '아직 연결되지 않았습니다.';
+    const msg = (S.myRdtSession && S.myRdtSession.status_message) ? S.myRdtSession.status_message : '-';
     document.getElementById('ret-rdt-modal-info').innerHTML =
-      `작업자 ID: <strong>${esc(u.login_id)}</strong> (${esc(u.display_name)})<br>` +
-      `현재 상태: <strong style="color:${meta.color};">${esc(meta.label)}</strong><br>` +
-      `상태 메시지: ${esc(msg)}`;
+      `작업자: <strong>${esc(u.display_name)} (${esc(u.login_id)})</strong><br>` +
+      `현재 상태: <strong style="color:${meta.color};">${esc(meta.label)}</strong> · ${esc(msg)}`;
     const pwInp = document.getElementById('ret-rdt-pw-inp');
     if (pwInp) pwInp.value = RC().getRdtPassword() || '';
+
+    const allEl = document.getElementById('ret-rdt-all-sessions');
+    if (allEl) {
+      if (S.allRdtSessions.length) {
+        allEl.innerHTML = `<div style="font-size:11.5px;font-weight:800;color:var(--ms-navy);margin-bottom:5px;">활성 작업자 세션 (${S.allRdtSessions.length})</div>` +
+          `<div style="display:flex;flex-wrap:wrap;gap:5px;">` +
+          S.allRdtSessions.map((s) => {
+            const m = RC().getRdtStatusMeta(s.status);
+            return `<span style="padding:3px 7px;border-radius:4px;font-size:11px;font-weight:700;background:${m.bg};color:${m.color};border:1px solid ${m.border};" title="${esc(s.status_message || '')}">${esc(s.worker_name || s.worker_id)} · ${esc(m.label.replace('RDT ', ''))}</span>`;
+          }).join('') + `</div>`;
+      } else {
+        allEl.innerHTML = '';
+      }
+    }
     window.openModal('modal-ret-rdt');
   }
 
@@ -1738,49 +1654,14 @@
     try {
       await RC().requestRdtSessionConnect(S.storerkey, u.login_id, u.display_name || u.login_id, pw || null);
       window.closeModal('modal-ret-rdt');
-      toast('RDT 재연결 요청을 전송했습니다. 잠시 후 상태를 확인하세요.');
+      toast('RDT 재연결 요청을 전송했습니다.');
       await refreshBridgeAndSessions();
     } catch (err) {
       toast('RDT 재연결 요청 실패: ' + err.message, 'err');
     }
   }
 
-  // ================= 브랜드 퀵 바코드 인쇄 =================
-  function printQuickBrandBarcodes() {
-    const win = window.open('', '_blank', 'width=760,height=560');
-    if (!win) { toast('팝업이 차단되었습니다. 팝업 허용 후 다시 시도해 주세요.', 'err'); return; }
-    const items = [
-      { code: 'BRAND_HM',  label: 'HM',  sub: '에이치엠', color: '#DC2626' },
-      { code: 'BRAND_COS', label: 'COS', sub: '코스',     color: '#0F172A' },
-      { code: 'BRAND_ARK', label: 'ARK', sub: '아르켓',   color: '#15803D' },
-      { code: 'BRAND_AOS', label: 'AOS', sub: '앤아더',   color: '#7C3AED' }
-    ];
-    win.document.open();
-    win.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>Return 브랜드 퀵 바코드</title>
-<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.0/dist/JsBarcode.all.min.js"><\/script>
-<style>
-  body { font-family: 'Malgun Gothic', sans-serif; padding: 20px; background: #F1F5F9; text-align: center; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 680px; margin: 16px auto; }
-  .card { background: #fff; border: 3px solid #000; border-radius: 8px; padding: 14px; }
-  .ttl { font-size: 32px; font-weight: 900; margin-bottom: 4px; }
-  .sub { font-size: 13px; font-weight: 700; color: #475569; margin-bottom: 10px; }
-  @media print { body { background: #fff; padding: 0; } .no-pr { display: none; } }
-</style></head><body>
-<div class="no-pr"><button onclick="window.print()" style="padding:10px 24px;font-size:15px;font-weight:800;background:#00243D;color:#fff;border:none;border-radius:6px;cursor:pointer;">인쇄하기 (Ctrl+P)</button>
-<p style="font-size:12.5px;color:#475569;">미분류 송장 팝업이 떴을 때 화면 터치 대신 아래 바코드를 스캔하면 즉시 브랜드가 확정됩니다.</p></div>
-<div class="grid">
-${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div class="ttl" style="color:${it.color};">${it.label}</div><div class="sub">${it.sub} (${it.code})</div><svg id="bc-${i}"></svg></div>`).join('')}
-</div>
-<script>
-  window.onload = function() {
-    var list = ${JSON.stringify(items)};
-    list.forEach(function(it, i) { JsBarcode('#bc-' + i, it.code, { format: 'CODE128', width: 2.2, height: 55, displayValue: true }); });
-  };
-<\/script></body></html>`);
-    win.document.close();
-  }
-
-  // ================= 설정 모달 (대역대/계약번호 마스터 + RDT 서버/용량 관리) =================
+  // ================= 모달 3: 설정 (대역대·계약번호 / 브랜드 퀵 바코드 75x50·65x30 / 시스템) =================
   function ensureSettingsModal() {
     if (document.getElementById('modal-ret-settings')) return;
     const div = document.createElement('div');
@@ -1793,8 +1674,9 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
           <button class="modal-close" onclick="closeModal('modal-ret-settings')">&times;</button>
         </div>
         <div class="modal-bd" style="max-height:78vh;">
-          <div style="display:flex;gap:6px;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;">
-            <button id="ret-st-RULES" class="btn btn-navy btn-sm" onclick="window._retIn.switchSettingsTab('RULES')">대역대 · 계약번호 규칙</button>
+          <div style="display:flex;gap:6px;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;flex-wrap:wrap;">
+            <button id="ret-st-RULES" class="btn btn-navy btn-sm" onclick="window._retIn.switchSettingsTab('RULES')">대역대 · 계약번호</button>
+            <button id="ret-st-BARCODE" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('BARCODE')">브랜드 바코드 출력</button>
             <button id="ret-st-SYS" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('SYS')">RDT 접속 · 용량 관리</button>
           </div>
           <div id="ret-settings-body"></div>
@@ -1817,11 +1699,12 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
 
   function switchSettingsTab(tab) {
     S.settingsTab = tab;
-    ['RULES', 'SYS'].forEach((t) => {
+    ['RULES', 'BARCODE', 'SYS'].forEach((t) => {
       const b = document.getElementById('ret-st-' + t);
       if (b) b.className = 'btn btn-sm ' + (t === tab ? 'btn-navy' : 'btn-outline');
     });
     if (tab === 'RULES') renderSettingsRules();
+    else if (tab === 'BARCODE') renderSettingsBarcode();
     else renderSettingsSys();
   }
 
@@ -1871,12 +1754,12 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
           </div>
         </div>
         <div id="ret-rl-contract-wrap" style="display:none;">
-          <label style="display:block;font-size:11px;font-weight:700;margin-bottom:3px;">수하인 계약번호</label>
-          <input type="text" id="ret-rl-contract" class="form-control" style="height:32px;width:140px;font-family:Consolas,monospace;" placeholder="6479331">
+          <label style="display:block;font-size:11px;font-weight:700;margin-bottom:3px;">계약번호</label>
+          <input type="text" id="ret-rl-contract" class="form-control" style="height:32px;width:130px;font-family:Consolas,monospace;" placeholder="6479331">
         </div>
         <div style="flex:1;min-width:110px;">
           <label style="display:block;font-size:11px;font-weight:700;margin-bottom:3px;">비고</label>
-          <input type="text" id="ret-rl-note" class="form-control" style="height:32px;" placeholder="신규 대역대 등">
+          <input type="text" id="ret-rl-note" class="form-control" style="height:32px;" placeholder="비고">
         </div>
         <button class="btn btn-primary" onclick="window._retIn.addRule()">추가</button>
       </div>
@@ -1892,11 +1775,131 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
     `;
   }
 
+  function renderSettingsBarcode() {
+    const body = document.getElementById('ret-settings-body');
+    const items = [
+      { code: 'BRAND_HM',  label: 'HM',  sub: '에이치엠', color: '#DC2626' },
+      { code: 'BRAND_COS', label: 'COS', sub: '코스',     color: '#0F172A' },
+      { code: 'BRAND_ARK', label: 'ARK', sub: '아르켓',   color: '#15803D' },
+      { code: 'BRAND_AOS', label: 'AOS', sub: '앤아더',   color: '#7C3AED' }
+    ];
+
+    body.innerHTML = `
+      <div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#F8FAFC;border:1px solid var(--border);border-radius:5px;padding:12px;">
+          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+            <strong style="font-size:12.5px;color:var(--ms-navy);">라벨 규격 선택</strong>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:700;cursor:pointer;">
+              <input type="radio" name="ret-bc-size" value="75x50" ${S.barcodeSize === '75x50' ? 'checked' : ''} onchange="window._retIn.setBarcodeSize('75x50')">
+              <span>75 × 50 mm</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:700;cursor:pointer;">
+              <input type="radio" name="ret-bc-size" value="65x30" ${S.barcodeSize === '65x30' ? 'checked' : ''} onchange="window._retIn.setBarcodeSize('65x30')">
+              <span>65 × 30 mm</span>
+            </label>
+          </div>
+          <button class="btn btn-navy" onclick="window._retIn.printQuickBrandBarcodes()">브랜드 라벨 출력 (4장)</button>
+        </div>
+
+        <div class="ret-bc-preview-grid">
+          ${items.map((it) => `
+            <div class="ret-bc-preview-card" style="border-color:${it.color};">
+              <div style="font-size:22px;font-weight:900;color:${it.color};">${it.label}</div>
+              <div style="font-size:11.5px;font-weight:700;color:var(--text-sub);margin:2px 0 6px;">${it.sub}</div>
+              <div style="font-family:Consolas,monospace;font-size:11.5px;font-weight:800;background:#F1F5F9;padding:3px 6px;border-radius:4px;">${it.code}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function printQuickBrandBarcodes() {
+    const isSmall = S.barcodeSize === '65x30';
+    const w = isSmall ? 65 : 75;
+    const h = isSmall ? 30 : 50;
+    const titlePx = isSmall ? 18 : 26;
+    const subPx = isSmall ? 10 : 12;
+    const bcH = isSmall ? 34 : 58;
+    const bcW = isSmall ? 1.5 : 1.9;
+    const bcFont = isSmall ? 10 : 12;
+
+    const win = window.open('', '_blank', 'width=820,height=620');
+    if (!win) { toast('팝업이 차단되었습니다.', 'err'); return; }
+
+    const items = [
+      { code: 'BRAND_HM',  label: 'HM',  sub: '에이치엠' },
+      { code: 'BRAND_COS', label: 'COS', sub: '코스' },
+      { code: 'BRAND_ARK', label: 'ARK', sub: '아르켓' },
+      { code: 'BRAND_AOS', label: 'AOS', sub: '앤아더' }
+    ];
+
+    win.document.open();
+    win.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">
+<title>Return 브랜드 바코드 (${w}x${h}mm)</title>
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.0/dist/JsBarcode.all.min.js"><\/script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Malgun Gothic', Arial, sans-serif; background: #E2E8F0; padding: 18px; }
+  .ctrl { background: #fff; padding: 14px; border-radius: 8px; text-align: center; margin-bottom: 18px; }
+  .btn-pr { background: #00243D; color: #fff; border: none; padding: 10px 22px; font-size: 15px; font-weight: 800; border-radius: 6px; cursor: pointer; }
+  .grid { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
+  .lbl {
+    width: ${w}mm; height: ${h}mm; background: #fff; color: #000;
+    border: 1px solid #000; padding: ${isSmall ? '1.5mm 2mm' : '3mm 3mm'};
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    overflow: hidden;
+  }
+  .hd {
+    width: 100%; display: flex; align-items: baseline; justify-content: space-between;
+    border-bottom: 1.5px solid #000; padding-bottom: ${isSmall ? '0.6mm' : '1.2mm'};
+  }
+  .brand { font-size: ${titlePx}px; font-weight: 900; line-height: 1; }
+  .sub { font-size: ${subPx}px; font-weight: 800; color: #111; }
+  .bc-wrap { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; }
+  .bc-wrap svg { max-width: 100%; max-height: 100%; display: block; }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .ctrl { display: none; }
+    .grid { display: block; }
+    .lbl { margin: 0; border: none; page-break-after: always; }
+    @page { size: ${w}mm ${h}mm; margin: 0; }
+  }
+</style></head><body>
+<div class="ctrl">
+  <button class="btn-pr" onclick="window.print()">인쇄하기 (Ctrl + P) — ${w}×${h}mm (4장)</button>
+</div>
+<div class="grid">
+${items.map((it, i) => `
+  <div class="lbl">
+    <div class="hd"><span class="brand">${it.label}</span><span class="sub">${it.sub}</span></div>
+    <div class="bc-wrap"><svg id="bc-${i}"></svg></div>
+  </div>`).join('')}
+</div>
+<script>
+  window.onload = function() {
+    var list = ${JSON.stringify(items)};
+    list.forEach(function(it, i) {
+      JsBarcode('#bc-' + i, it.code, {
+        format: 'CODE128',
+        width: ${bcW},
+        height: ${bcH},
+        fontSize: ${bcFont},
+        margin: 0,
+        displayValue: true
+      });
+    });
+    setTimeout(function() { window.print(); }, 400);
+  };
+<\/script></body></html>`);
+    win.document.close();
+  }
+
   function renderSettingsSys() {
     const body = document.getElementById('ret-settings-body');
     body.innerHTML = `
       <div style="max-width:480px;">
-        <div style="font-size:13px;font-weight:800;color:var(--ms-navy);margin-bottom:8px;">Return RDT 서버 접속 정보 (RETURN_RDT_CONN)</div>
+        <div style="font-size:13px;font-weight:800;color:var(--ms-navy);margin-bottom:8px;">Return RDT 서버 접속 정보</div>
         <div style="display:grid;grid-template-columns:1fr 110px;gap:8px;margin-bottom:10px;">
           <div>
             <label style="display:block;font-size:11px;font-weight:700;margin-bottom:3px;">Host / IP</label>
@@ -1907,15 +1910,15 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
             <input type="text" id="ret-cfg-port" class="form-control" value="${esc(S.rdtConnCfg.port)}">
           </div>
         </div>
-        <button class="btn btn-primary" onclick="window._retIn.saveRdtConnConfig()">RDT 접속 정보 저장</button>
+        <button class="btn btn-primary" onclick="window._retIn.saveRdtConnConfig()">저장</button>
 
         <hr style="margin:18px 0;border:none;border-top:1px solid var(--border-light);">
 
-        <div style="font-size:13px;font-weight:800;color:var(--ms-navy);margin-bottom:6px;">Supabase 용량 정리 (일별 브랜드 집계는 영구 보존)</div>
+        <div style="font-size:13px;font-weight:800;color:var(--ms-navy);margin-bottom:6px;">Supabase 용량 정리</div>
         <p style="font-size:12px;color:var(--text-sub);line-height:1.5;margin-bottom:10px;">
-          180일 경과 입고 원본 로그 및 90일 경과 한진 반품 리스트를 정리합니다. 고객사 데일리 리포트용 <strong>일별·브랜드별 입고 집계</strong>는 삭제되지 않고 영구 보관됩니다.
+          180일 경과 입고 원본 로그 및 90일 경과 한진 리스트를 정리합니다. (일별 현황·생산성 아카이브 보존)
         </p>
-        <button class="btn btn-danger-outline" onclick="window._retIn.runManualCleanup()">오래된 원본 데이터 정리 실행</button>
+        <button class="btn btn-danger-outline" onclick="window._retIn.runManualCleanup()">오래된 원본 정리</button>
       </div>
     `;
   }
@@ -1930,15 +1933,12 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
     if (rule_type === 'RANGE') {
       const s = (document.getElementById('ret-rl-start').value || '').trim().replace(/\D/g, '');
       const e = (document.getElementById('ret-rl-end').value || '').trim().replace(/\D/g, '');
-      if (!s || !e || Number(s) > Number(e)) {
-        toast('시작 번호와 종료 번호를 올바르게 입력해 주세요.', 'err');
-        return;
-      }
+      if (!s || !e || Number(s) > Number(e)) { toast('시작/종료 번호를 확인해 주세요.', 'err'); return; }
       payload.range_start = Number(s);
       payload.range_end = Number(e);
     } else {
       const cno = (document.getElementById('ret-rl-contract').value || '').trim();
-      if (!cno) { toast('수하인 계약번호를 입력해 주세요.', 'err'); return; }
+      if (!cno) { toast('계약번호를 입력해 주세요.', 'err'); return; }
       payload.contract_no = cno;
     }
 
@@ -1950,7 +1950,7 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
       });
       await loadMasters();
       renderSettingsRules();
-      toast('브랜드 규칙이 추가되었습니다.');
+      toast('규칙이 추가되었습니다.');
     } catch (err) {
       toast('추가 실패: ' + err.message, 'err');
     }
@@ -1964,7 +1964,7 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
         body: JSON.stringify({ is_active: !!active, updated_at: new Date().toISOString() })
       });
       await loadMasters();
-      toast('규칙 상태가 저장되었습니다.');
+      toast('저장되었습니다.');
     } catch (err) {
       toast('저장 실패: ' + err.message, 'err');
     }
@@ -1999,33 +1999,120 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
         })
       });
       S.rdtConnCfg = { host, port };
-      toast('Return RDT 서버 정보가 저장되었습니다. 다음 재연결부터 적용됩니다.');
+      toast('저장되었습니다.');
     } catch (err) {
       toast('저장 실패: ' + err.message, 'err');
     }
   }
 
   async function runManualCleanup() {
-    if (!confirm('180일 경과 입고 원본 로그 및 90일 경과 한진 리스트를 정리하시겠습니까?\n(일별 브랜드 집계는 영구 보존됩니다.)')) return;
+    if (!confirm('180일 경과 입고 로그 및 90일 경과 한진 리스트를 정리하시겠습니까?')) return;
     try {
       const res = await window.sceFetch('rpc/return_cleanup_old_data', {
         method: 'POST',
         body: JSON.stringify({ p_storerkey: S.storerkey, p_keep_logs_days: 180, p_keep_manifest_days: 90 })
       });
-      toast(`정리 완료 (입고로그 ${res?.deleted_logs || 0}건, 한진리스트 ${res?.deleted_manifest || 0}건 삭제)`);
+      toast(`정리 완료 (입고로그 ${res?.deleted_logs || 0}건, 한진리스트 ${res?.deleted_manifest || 0}건)`);
     } catch (err) {
       toast('정리 실패: ' + err.message, 'err');
     }
+  }
+
+  // ================= 데일리 리포트 복사 & 엑셀 =================
+  async function copyText(text, okMsg) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      toast(okMsg);
+    } catch (e) {
+      toast('복사 실패', 'err');
+    }
+  }
+
+  function copyTodayDailyReport() {
+    const s = S.todaySummary;
+    const lines = [
+      ['입고일자', 'HM', 'COS', 'ARK', 'AOS', '미분류', '합계', 'CS Check'].join('\t'),
+      [S.scanDate, s.hm, s.cos, s.ark, s.aos, s.unclass, s.total, s.cs].join('\t')
+    ];
+    copyText(lines.join('\r\n'), `[${S.scanDate}] 데일리 리포트 복사 완료`);
+  }
+
+  function copyPeriodDailyReport() {
+    if (!S.dailyRows.length) { toast('복사할 데이터가 없습니다.', 'err'); return; }
+    const lines = [['입고일자', 'HM', 'COS', 'ARK', 'AOS', '미분류', '합계', 'CS Check'].join('\t')];
+    S.dailyRows.forEach((r) => {
+      lines.push([r.scan_date, r.hm_qty, r.cos_qty, r.ark_qty, r.aos_qty, r.unclass_qty, r.total_qty, r.cs_check_qty].join('\t'));
+    });
+    copyText(lines.join('\r\n'), `${S.dailyStartDate}~${S.dailyEndDate} 데일리 리포트 복사 완료`);
+  }
+
+  function exportTodayExcel() {
+    if (!window.MWMS_TABLE) return;
+    const s = S.todaySummary;
+    const sh1 = [[S.scanDate, s.hm, s.cos, s.ark, s.aos, s.unclass, s.total, s.cs]];
+    const sh2 = S.todayLogs.map((r) => [
+      r.scan_date, RC().formatDT(r.scanned_at), String(r.tracking_no || ''), String(r.brand || ''),
+      String(r.carrier || ''), classifySourceLabel(r.classify_source),
+      r.is_cs_check ? 'Y' : '', String(r.cs_order_no || ''), String(r.cs_memo || ''),
+      String(r.worker_id || ''), String(r.worker_name || ''),
+      isRdtDoneStatus(r.rdt_status) ? '완료' : '지연', RC().formatDT(r.rdt_processed_at)
+    ]);
+    const fname = `Return_입고스캔_${S.scanDate}.xlsx`;
+    const ok = window.MWMS_TABLE.exportSheetsXlsx(fname, [
+      {
+        name: '1_일별_브랜드집계',
+        headers: ['입고일자', 'HM', 'COS', 'ARK', 'AOS', '미분류', '합계', 'CS Check'],
+        rows: sh1, textCols: [0], colWidths: [13, 10, 10, 10, 10, 10, 12, 11]
+      },
+      {
+        name: '2_입고_상세내역',
+        headers: ['입고일자', '스캔일시', '송장번호', '브랜드', '택배사', '분류기준', 'CS Check', 'CS 주문번호', 'CS 전달내용', '작업자ID', '작업자명', 'RDT상태', 'RDT처리시각'],
+        rows: sh2, textCols: [0, 1, 2, 7, 9], colWidths: [12, 20, 16, 9, 9, 11, 10, 16, 26, 12, 12, 10, 20]
+      }
+    ]);
+    if (ok) toast(`${fname} 다운로드 완료`);
+  }
+
+  function exportDailyExcel() {
+    if (!window.MWMS_TABLE || !S.dailyRows.length) { toast('다운로드할 데이터가 없습니다.', 'err'); return; }
+    const sh1 = S.dailyRows.map((r) => [
+      r.scan_date, Number(r.hm_qty) || 0, Number(r.cos_qty) || 0, Number(r.ark_qty) || 0,
+      Number(r.aos_qty) || 0, Number(r.unclass_qty) || 0, Number(r.total_qty) || 0, Number(r.cs_check_qty) || 0
+    ]);
+    const fname = `Return_일별현황_${S.dailyStartDate}_${S.dailyEndDate}.xlsx`;
+    const ok = window.MWMS_TABLE.exportSheetsXlsx(fname, [
+      {
+        name: '일별_브랜드현황',
+        headers: ['입고일자', 'HM', 'COS', 'ARK', 'AOS', '미분류', '합계', 'CS Check'],
+        rows: sh1, textCols: [0], colWidths: [13, 10, 10, 10, 10, 10, 12, 11]
+      }
+    ]);
+    if (ok) toast(`${fname} 다운로드 완료`);
   }
 
   // ================= 공개 핸들러 =================
   window._retIn = {
     checkBridge: async () => {
       await refreshBridgeAndSessions();
-      toast(S.bridgeOnline ? 'Return RDT 브릿지 동기화 정상' : '현재 비동기화 상태입니다. 서버에서 return_rdt_bridge.js 실행을 확인하세요.', S.bridgeOnline ? 'ok' : 'err');
+      toast(S.bridgeOnline ? '동기화 연결 정상' : '현재 비동기화 상태입니다.', S.bridgeOnline ? 'ok' : 'err');
     },
     reloadAll: async () => {
-      await Promise.all([loadMasters(), refreshBridgeAndSessions(), loadTodayLogs(true)]);
+      await Promise.all([loadMasters(), refreshBridgeAndSessions()]);
+      if (S.currentTab === 'SCAN') await loadTodayLogs(true);
+      else if (S.currentTab === 'DAILY') { await loadAndRenderDailyTab(); toast('최신 현황을 불러왔습니다.'); }
+      else if (S.currentTab === 'PROD') { await loadAndRenderProdTab(); toast('최신 현황을 불러왔습니다.'); }
+      else { renderTabs(); renderCsTab(); toast('최신 현황을 불러왔습니다.'); }
     },
     switchTab: (tab) => {
       S.currentTab = tab;
@@ -2037,23 +2124,68 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
       S.scanDate = val;
       await loadTodayLogs(false);
     },
-    toggleTts: () => {
-      S.ttsEnabled = !S.ttsEnabled;
-      if (S.ttsEnabled) RC().unlockTTS();
-      else RC().stopTTS();
-      const btn = document.getElementById('ret-tts-btn');
-      if (btn) btn.textContent = S.ttsEnabled ? '🔊 브랜드 음성 ON' : '🔇 브랜드 음성 OFF';
-    },
-    handlePcScan,
-    handleUnclassQuickScan,
-    selectUnclassBrand,
-    cancelUnclassModal,
-    closeCsLockModal,
     changeLogBrand,
-    retryTodayRdtErrors,
     reassignPendingToMe,
     copyTodayDailyReport,
     exportTodayExcel,
+
+    // 일별 현황 & 차트
+    applyDailyRange: () => {
+      const s = document.getElementById('ret-d-from')?.value || RC().todayYMD();
+      const e = document.getElementById('ret-d-to')?.value || s;
+      S.dailyStartDate = s <= e ? s : e;
+      S.dailyEndDate = s <= e ? e : s;
+      loadAndRenderDailyTab();
+    },
+    setDailyPreset: (preset) => {
+      const today = RC().todayYMD();
+      if (preset === '7D') { S.dailyStartDate = RC().shiftYMD(-6); S.dailyEndDate = today; }
+      else if (preset === '14D') { S.dailyStartDate = RC().shiftYMD(-13); S.dailyEndDate = today; }
+      else { S.dailyStartDate = firstOfMonthYMD(); S.dailyEndDate = today; }
+      loadAndRenderDailyTab();
+    },
+    setChartMode: (mode) => {
+      S.chartMode = mode;
+      if (mode === 'TOTAL') S.chartFocusBrand = null;
+      renderDailyTabUI();
+    },
+    toggleChartBrand: (brand) => {
+      if (!brand) S.chartFocusBrand = null;
+      else S.chartFocusBrand = (S.chartFocusBrand === brand) ? null : brand;
+      renderDailyLineChart();
+    },
+    copyPeriodDailyReport,
+    exportDailyExcel,
+
+    // 생산성 현황
+    applyProdRange: () => {
+      const s = document.getElementById('ret-pr-from')?.value || RC().todayYMD();
+      const e = document.getElementById('ret-pr-to')?.value || s;
+      S.prodStartDate = s <= e ? s : e;
+      S.prodEndDate = s <= e ? e : s;
+      loadAndRenderProdTab();
+    },
+    setProdPreset: (preset) => {
+      const today = RC().todayYMD();
+      if (preset === 'WEEK') { S.prodStartDate = RC().shiftYMD(-6); S.prodEndDate = today; }
+      else if (preset === 'MONTH') { S.prodStartDate = firstOfMonthYMD(); S.prodEndDate = today; }
+      else { S.prodStartDate = today; S.prodEndDate = today; }
+      loadAndRenderProdTab();
+    },
+    exportProdExcel,
+
+    // CS Check
+    submitCsBulk,
+    setCsFilter: (k, v) => {
+      if (k === 'status') S.csStatusFilter = v;
+      else if (k === 'q') S.csQuery = v;
+      renderCsTab();
+    },
+    markCsCompleted,
+    deleteCsHold,
+
+    // 한진 리스트 모달
+    openHanjinModal,
     onHanjinFileSelected: (e) => {
       const f = e.target.files && e.target.files[0];
       e.target.value = '';
@@ -2063,43 +2195,16 @@ ${items.map((it, i) => `<div class="card" style="border-color:${it.color};"><div
       if (k === 'date') S.hanjinDateFilter = v;
       else if (k === 'status') S.hanjinStatusFilter = v;
       else if (k === 'q') S.hanjinQuery = v;
-      renderHanjinTab();
+      renderHanjinModalBody();
     },
-    submitCsBulk,
-    setCsFilter: (k, v) => {
-      if (k === 'status') S.csStatusFilter = v;
-      else if (k === 'q') S.csQuery = v;
-      renderCsTab();
-    },
-    markCsCompleted,
-    deleteCsHold,
-    applyHistRange: () => {
-      const s = document.getElementById('ret-h-from')?.value || RC().todayYMD();
-      const e = document.getElementById('ret-h-to')?.value || s;
-      S.histStartDate = s <= e ? s : e;
-      S.histEndDate = s <= e ? e : s;
-      loadAndRenderHistoryTab();
-    },
-    setHistPreset: (preset) => {
-      const today = RC().todayYMD();
-      if (preset === 'WEEK') { S.histStartDate = RC().shiftYMD(-6); S.histEndDate = today; }
-      else if (preset === 'MONTH') { S.histStartDate = firstOfMonthYMD(); S.histEndDate = today; }
-      else { S.histStartDate = today; S.histEndDate = today; }
-      loadAndRenderHistoryTab();
-    },
-    setHistFilter: (k, v) => {
-      if (k === 'brand') S.histBrandFilter = v;
-      else if (k === 'rdt') S.histRdtFilter = v;
-      else if (k === 'q') S.histQuery = v;
-      renderHistoryTabUI();
-    },
-    copyPeriodDailyReport,
-    exportPeriodExcel,
+
+    // RDT 재연결 & 설정
     openRdtReconnectModal,
     submitRdtReconnect,
-    printQuickBrandBarcodes,
     openSettings,
     switchSettingsTab,
+    setBarcodeSize: (sz) => { S.barcodeSize = sz; },
+    printQuickBrandBarcodes,
     onRuleTypeChange: () => {
       const t = document.getElementById('ret-rl-type').value;
       document.getElementById('ret-rl-range-wrap').style.display = t === 'RANGE' ? 'flex' : 'none';

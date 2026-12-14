@@ -1372,7 +1372,7 @@
         <div class="ret-pda-rdt-row">
           <span id="retPdaWorkerLabel" style="color:#00243D;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">-</span>
           <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
-            <span id="retPdaPendingBadge" style="color:#64748B;">RDT 대기 0건</span>
+            <span id="retPdaRdtCounts" style="color:#475569;">완료 0 · 지연 0</span>
             <span id="retPdaRdtBadge" class="ret-pda-rdt-badge" onclick="window.RETURN_PDA && window.RETURN_PDA.openRdtModal()">RDT 확인 중</span>
           </div>
         </div>
@@ -1641,6 +1641,13 @@
       try {
         var z = new URLSearchParams(window.location.search).get('zone');
         return (z && /^PTL[1-8]$/i.test(z.trim())) ? z.trim().toUpperCase() : '';
+      } catch (e) { return ''; }
+    })();
+
+    var URL_TARGET_MODULE = (function() {
+      try {
+        var m = new URLSearchParams(window.location.search).get('module');
+        return m ? m.trim().toLowerCase() : '';
       } catch (e) { return ''; }
     })();
 
@@ -1933,6 +1940,12 @@
         if (zb) {
           zb.textContent = URL_TARGET_ZONE + ' 동 연결 대기 — 본인 작업자 아이디로 로그인하세요';
           zb.style.display = 'block';
+        }
+      } else if (URL_TARGET_MODULE === 'return') {
+        var rb = document.getElementById('pdaZoneParamBanner');
+        if (rb) {
+          rb.textContent = '입고 Scan 연결 대기 — 본인 작업자 아이디로 로그인하세요';
+          rb.style.display = 'block';
         }
       }
 
@@ -2264,6 +2277,11 @@
         } catch (e) {}
         showOnlyView('ptlZoneSelectView');
         renderPtlZoneGrid();
+        return;
+      }
+
+      if (URL_TARGET_MODULE === 'return' && window.RETURN_PDA && allowedStorers.some(function(s) { return s.storerkey === 'HMOMNI'; })) {
+        await window.RETURN_PDA.open();
         return;
       }
 
