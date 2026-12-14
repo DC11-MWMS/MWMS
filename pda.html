@@ -1759,6 +1759,7 @@
     }
 
     async function bootPda() {
+      bindPdaQrLoginHandlers();
       loadPtlTtsConfig();
       updateTtsButtonUI();
       updatePtlTtsButtonUI();
@@ -1794,14 +1795,105 @@
       setTimeout(function() { document.getElementById('pdaLoginId').focus(); }, 100);
     }
 
+    var pdaQrSplitTimer = null;
+    var pdaLoginBusy = false;
+
+    function parsePdaQrCredential(raw) {
+      var s = String(raw || '').trim();
+      if (!s) return null;
+      var parts = s.split(/[\t\r\n]+|\s+/).filter(Boolean);
+      if (parts.length >= 2) {
+        return { id: parts[0], pw: parts.slice(1).join('') };
+      }
+      return null;
+    }
+
+    function applyPdaQrSplitIfNeeded() {
+      var idEl = document.getElementById('pdaLoginId');
+      var pwEl = document.getElementById('pdaLoginPw');
+      if (!idEl || !pwEl) return false;
+      var parsed = parsePdaQrCredential(idEl.value);
+      if (!parsed) return false;
+      idEl.value = parsed.id;
+      pwEl.value = parsed.pw;
+      return true;
+    }
+
+    function bindPdaQrLoginHandlers() {
+      var idEl = document.getElementById('pdaLoginId');
+      var pwEl = document.getElementById('pdaLoginPw');
+      if (!idEl || !pwEl || idEl.dataset.qrBound === '1') return;
+      idEl.dataset.qrBound = '1';
+
+      idEl.addEventListener('keydown', function(e) {
+        if (e.key === 'Tab' || e.keyCode === 9) {
+          e.preventDefault();
+          if (pdaQrSplitTimer) { clearTimeout(pdaQrSplitTimer); pdaQrSplitTimer = null; }
+          if (applyPdaQrSplitIfNeeded()) {
+            handlePdaLogin();
+          } else {
+            idEl.value = idEl.value.trim();
+            pwEl.focus();
+          }
+          return;
+        }
+        if (e.key === 'Enter' || e.keyCode === 13) {
+          e.preventDefault();
+          if (pdaQrSplitTimer) { clearTimeout(pdaQrSplitTimer); pdaQrSplitTimer = null; }
+          if (applyPdaQrSplitIfNeeded()) {
+            handlePdaLogin();
+            return;
+          }
+          var curId = idEl.value.trim();
+          idEl.value = curId;
+          if (!curId) return;
+          if (!pwEl.value) {
+            pwEl.focus();
+          } else {
+            handlePdaLogin();
+          }
+        }
+      });
+
+      idEl.addEventListener('input', function() {
+        if (pdaQrSplitTimer) { clearTimeout(pdaQrSplitTimer); pdaQrSplitTimer = null; }
+        if (parsePdaQrCredential(idEl.value)) {
+          pdaQrSplitTimer = setTimeout(function() {
+            pdaQrSplitTimer = null;
+            if (applyPdaQrSplitIfNeeded()) {
+              handlePdaLogin();
+            }
+          }, 220);
+        }
+      });
+
+      pwEl.addEventListener('keydown', function(e) {
+        // QR 양식(ID + 줄바꿈 + 탭 + PW)에서 비밀번호 칸 진입 직후 빈 칸의 stray Tab 무시
+        if ((e.key === 'Tab' || e.keyCode === 9) && !pwEl.value) {
+          e.preventDefault();
+          return;
+        }
+        if (e.key === 'Enter' || e.keyCode === 13) {
+          e.preventDefault();
+          handlePdaLogin();
+        }
+      });
+    }
+
     async function handlePdaLogin(e) {
-      e.preventDefault();
-      var loginId = document.getElementById('pdaLoginId').value.trim();
-      var pw = document.getElementById('pdaLoginPw').value;
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      if (pdaQrSplitTimer) { clearTimeout(pdaQrSplitTimer); pdaQrSplitTimer = null; }
+      applyPdaQrSplitIfNeeded();
+
+      var idEl = document.getElementById('pdaLoginId');
+      var pwEl = document.getElementById('pdaLoginPw');
+      var loginId = idEl ? idEl.value.trim() : '';
+      var pw = pwEl ? pwEl.value.trim() : '';
       var btn = document.getElementById('pdaLoginBtn');
       document.getElementById('pdaAuthAlert').classList.remove('show');
-      if (!loginId || !pw) return;
+      if (!loginId || !pw || pdaLoginBusy) return;
 
+      pdaLoginBusy = true;
       btn.disabled = true;
       btn.textContent = '확인 중...';
       try {
@@ -1820,11 +1912,15 @@
           throw new Error('PTL1~8은 전광판 전용 공용 계정입니다. 작업자 본인 아이디로 로그인해 주세요.');
         }
         savePdaSession({ login_id: u.login_id, activeStorer: u.default_storerkey || 'HMOMNI' });
-        document.getElementById('pdaLoginPw').value = '';
+        if (pwEl) pwEl.value = '';
         await hydratePdaSession(u.login_id);
       } catch (err) {
         showAuthAlert(err.message || '로그인 실패');
+        if (idEl) { idEl.value = ''; }
+        if (pwEl) { pwEl.value = ''; }
+        setTimeout(function() { if (idEl) idEl.focus(); }, 80);
       } finally {
+        pdaLoginBusy = false;
         btn.disabled = false;
         btn.textContent = '로그인';
       }
@@ -1907,7 +2003,12 @@
       clearPdaSession();
       authUser = null;
       worker = '';
+      var idEl = document.getElementById('pdaLoginId');
+      var pwEl = document.getElementById('pdaLoginPw');
+      if (idEl) idEl.value = '';
+      if (pwEl) pwEl.value = '';
       showOnlyView('authView');
+      setTimeout(function() { if (idEl) idEl.focus(); }, 100);
     }
 
     function openOsoModule() {
@@ -5410,7 +5511,9 @@
     function isB2bOgActive(og) {
       var k = String(og || '').trim().toUpperCase();
       if (!k) return true;
-      return b2bState.activeOrderGroups.indexOf(k) !== -1;
+      return k.split(',').some(function(part) {
+        return b2bState.activeOrderGroups.indexOf(part.trim()) !== -1;
+      });
     }
 
     function renderB2bOgFilterButtons() {
@@ -5927,14 +6030,7 @@
       }
     });
 
-    function applyB2bCountsFromRes(res) {
-      if (!res || res.total_count === undefined) return;
-      b2bState.totalCount = Number(res.total_count) || 0;
-      b2bState.checkedCount = Number(res.checked_count) || 0;
-      b2bState.toteTotal = Number(res.tote_total) || 0;
-      b2bState.toteChecked = Number(res.tote_checked) || 0;
-      b2bState.hangTotal = Number(res.hang_total) || 0;
-      b2bState.hangChecked = Number(res.hang_checked) || 0;
+    function updateB2bCachedStoreCounts() {
       var cached = (b2bState.storesCache || []).find(function(x) { return x.store_code === b2bState.storeCode; });
       if (cached) {
         cached.total_totes = b2bState.totalCount;
@@ -5945,6 +6041,49 @@
         cached.hang_checked = b2bState.hangChecked;
       }
       renderB2bScanHeader();
+    }
+
+    async function syncB2bActiveStoreCounts(scanRes, isNewlyChecked) {
+      if (!b2bState.storeCode) return false;
+      try {
+        var rows = await window.sceFetch(
+          'b2b_ship_totes?storerkey=eq.' + encodeURIComponent(b2bState.storerkey)
+          + '&ship_date=eq.' + encodeURIComponent(b2bState.shipDate)
+          + '&store_code=eq.' + encodeURIComponent(b2bState.storeCode)
+          + '&select=ordergroup,ctn_type,is_checked&limit=1000'
+        );
+        var total = 0, checked = 0, toteTot = 0, toteChk = 0, hangTot = 0, hangChk = 0;
+        (Array.isArray(rows) ? rows : []).forEach(function(t) {
+          if (!isB2bOgActive(t.ordergroup)) return;
+          total += 1;
+          var isHang = String(t.ctn_type || '').toUpperCase() === 'HANG';
+          if (isHang) hangTot += 1;
+          else toteTot += 1;
+          if (t.is_checked) {
+            checked += 1;
+            if (isHang) hangChk += 1;
+            else toteChk += 1;
+          }
+        });
+        b2bState.totalCount = total;
+        b2bState.checkedCount = checked;
+        b2bState.toteTotal = toteTot;
+        b2bState.toteChecked = toteChk;
+        b2bState.hangTotal = hangTot;
+        b2bState.hangChecked = hangChk;
+        updateB2bCachedStoreCounts();
+        return (total > 0 && checked >= total);
+      } catch (e) {
+        // 단건 조회 일시 실패 시에도 비활성 OrderGroup(NCG 등)이 섞인 RPC total_count를 덮어쓰지 않고 로컬만 안전 보정
+        if (isNewlyChecked && scanRes) {
+          var isHang = String(scanRes.ctn_type || '').toUpperCase() === 'HANG';
+          b2bState.checkedCount = Math.min(b2bState.totalCount, b2bState.checkedCount + 1);
+          if (isHang) b2bState.hangChecked = Math.min(b2bState.hangTotal, b2bState.hangChecked + 1);
+          else b2bState.toteChecked = Math.min(b2bState.toteTotal, b2bState.toteChecked + 1);
+          updateB2bCachedStoreCounts();
+        }
+        return (b2bState.totalCount > 0 && b2bState.checkedCount >= b2bState.totalCount);
+      }
     }
 
     async function handleB2bStoreDoneModal() {
@@ -6019,9 +6158,6 @@
           p_worker_name: worker,
           p_require_waybill: b2bState.requireWaybill
         });
-        b2bState.isScanning = false;
-        applyB2bCountsFromRes(res);
-
         if (res && res.ok && res.code === 'OK') {
           triggerB2bFlash('ok');
           beep(true);
@@ -6029,7 +6165,10 @@
           setB2bHeroState('ok', '정상 검수 (' + (res.ctn_type || 'TOTE') + ')', res.tote_id, '검수 완료');
           document.getElementById('b2bStatus').innerHTML = '<span style="color:#15803D;">정상 검수 완료 · 다음 토트 스캔</span>';
 
-          if (res.store_done) {
+          var isStoreDone = await syncB2bActiveStoreCounts(res, true);
+          b2bState.isScanning = false;
+
+          if (isStoreDone) {
             handleB2bStoreDoneModal();
             return;
           }
@@ -6040,6 +6179,8 @@
           updateB2bScanInputMode();
           setB2bHeroState('waybill', '송장 스캔 대기 (' + (res.ctn_type || 'TOTE') + ')', res.tote_id, '택배 송장(10자리 이상)을 스캔해 주세요');
           document.getElementById('b2bStatus').innerHTML = '<span style="color:#1D4ED8;">토트 확인됨 · 택배 송장을 스캔하세요</span>';
+          await syncB2bActiveStoreCounts(res, false);
+          b2bState.isScanning = false;
         } else if (res && res.code === 'DUPLICATE') {
           triggerB2bFlash('dup');
           beepDup();
@@ -6048,7 +6189,10 @@
             + (res.waybill_no ? (' · 송장: ' + res.waybill_no) : '');
           setB2bHeroState('dup', '중복 스캔', res.tote_id || code, dupSub);
           document.getElementById('b2bStatus').innerHTML = '<span style="color:#B45309;">이미 검수된 토트입니다 (다음 스캔 가능)</span>';
+          await syncB2bActiveStoreCounts(res, false);
+          b2bState.isScanning = false;
         } else if (res && res.code === 'MISMATCH') {
+          b2bState.isScanning = false;
           setB2bHeroState('err', '매장 불일치', res.actual_store || '-', '스캔 토트: ' + (res.tote_id || code));
           document.getElementById('b2bStatus').innerHTML = '<span style="color:#DC2626;">매장 불일치 · 이동 필요</span>';
           showB2bLockAlert(
@@ -6060,6 +6204,7 @@
           );
           return;
         } else if (res && res.code === 'INCIDENT') {
+          b2bState.isScanning = false;
           setB2bHeroState('err', '인시던스 케이스', res.tote_id || code, 'DropID ≠ CaseID');
           document.getElementById('b2bStatus').innerHTML = '<span style="color:#DC2626;">인시던스 케이스 확인 필요</span>';
           showB2bLockAlert(
@@ -6071,6 +6216,7 @@
           );
           return;
         } else {
+          b2bState.isScanning = false;
           setB2bHeroState('err', '당일 미출고 매장', code, '당일 출고 데이터 없음');
           document.getElementById('b2bStatus').innerHTML = '<span style="color:#DC2626;">당일 미출고 매장</span>';
           showB2bLockAlert(
@@ -6118,9 +6264,6 @@
           p_worker_id: authUser.login_id,
           p_worker_name: worker
         });
-        b2bState.isScanning = false;
-        applyB2bCountsFromRes(res);
-
         if (res && res.ok) {
           b2bState.pendingWaybillTote = '';
           updateB2bScanInputMode();
@@ -6130,11 +6273,15 @@
           setB2bHeroState('ok', '송장 검수 완료 (' + (res.ctn_type || 'TOTE') + ')', res.tote_id, '송장: ' + res.waybill_no);
           document.getElementById('b2bStatus').innerHTML = '<span style="color:#15803D;">토트 + 송장 등록 완료 · 다음 토트 스캔</span>';
 
-          if (res.store_done) {
+          var isWbStoreDone = await syncB2bActiveStoreCounts(res, true);
+          b2bState.isScanning = false;
+
+          if (isWbStoreDone) {
             handleB2bStoreDoneModal();
             return;
           }
         } else if (res && res.code === 'DUP_WAYBILL') {
+          b2bState.isScanning = false;
           showB2bLockAlert(
             '중복 송장',
             '',
@@ -6142,6 +6289,7 @@
           );
           return;
         } else {
+          b2bState.isScanning = false;
           b2bState.pendingWaybillTote = '';
           updateB2bScanInputMode();
           showB2bLockAlert('송장 등록 실패', '', (res && res.message) ? res.message : '등록 중 오류가 발생했습니다.');

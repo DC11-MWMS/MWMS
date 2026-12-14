@@ -1037,6 +1037,7 @@
 
   // ================= 초기 진입 =================
   async function boot() {
+    bindPcQrLoginHandlers();
     if (window.SCE_CONFIG) {
       document.getElementById('footer-center').textContent = window.SCE_CONFIG.CENTER_NAME || 'DC11-1';
       document.getElementById('footer-ver').textContent = window.SCE_CONFIG.APP_VERSION || '1.2.0';
@@ -1067,17 +1068,99 @@
     document.getElementById('app-view').style.display = 'none';
   }
 
-  // ================= 로그인 / 로그아웃 =================
+  // ================= 로그인 / 로그아웃 (QR 원스캔 로그인 지원) =================
+  let pcQrSplitTimer = null;
+  let pcLoginBusy = false;
+
+  function parsePcQrCredential(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    const parts = s.split(/[\t\r\n]+|\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return { id: parts[0], pw: parts.slice(1).join('') };
+    }
+    return null;
+  }
+
+  function applyPcQrSplitIfNeeded() {
+    const idEl = document.getElementById('login-id');
+    const pwEl = document.getElementById('login-pw');
+    if (!idEl || !pwEl) return false;
+    const parsed = parsePcQrCredential(idEl.value);
+    if (!parsed) return false;
+    idEl.value = parsed.id;
+    pwEl.value = parsed.pw;
+    return true;
+  }
+
+  function bindPcQrLoginHandlers() {
+    const idEl = document.getElementById('login-id');
+    const pwEl = document.getElementById('login-pw');
+    if (!idEl || !pwEl || idEl.dataset.qrBound === '1') return;
+    idEl.dataset.qrBound = '1';
+
+    idEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' || e.keyCode === 9) {
+        e.preventDefault();
+        if (pcQrSplitTimer) { clearTimeout(pcQrSplitTimer); pcQrSplitTimer = null; }
+        if (applyPcQrSplitIfNeeded()) {
+          handleLogin();
+        } else {
+          idEl.value = idEl.value.trim();
+          pwEl.focus();
+        }
+        return;
+      }
+      if (e.key === 'Enter' || e.keyCode === 13) {
+        e.preventDefault();
+        if (pcQrSplitTimer) { clearTimeout(pcQrSplitTimer); pcQrSplitTimer = null; }
+        if (applyPcQrSplitIfNeeded()) {
+          handleLogin();
+          return;
+        }
+        const curId = idEl.value.trim();
+        idEl.value = curId;
+        if (!curId) return;
+        if (!pwEl.value) pwEl.focus();
+        else handleLogin();
+      }
+    });
+
+    idEl.addEventListener('input', () => {
+      if (pcQrSplitTimer) { clearTimeout(pcQrSplitTimer); pcQrSplitTimer = null; }
+      if (parsePcQrCredential(idEl.value)) {
+        pcQrSplitTimer = setTimeout(() => {
+          pcQrSplitTimer = null;
+          if (applyPcQrSplitIfNeeded()) handleLogin();
+        }, 220);
+      }
+    });
+
+    pwEl.addEventListener('keydown', (e) => {
+      if ((e.key === 'Tab' || e.keyCode === 9) && !pwEl.value) {
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Enter' || e.keyCode === 13) {
+        e.preventDefault();
+        handleLogin();
+      }
+    });
+  }
+
   async function handleLogin(e) {
-    e.preventDefault();
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (pcQrSplitTimer) { clearTimeout(pcQrSplitTimer); pcQrSplitTimer = null; }
     if (!checkConfigLoaded()) return;
 
+    applyPcQrSplitIfNeeded();
     const loginId = document.getElementById('login-id').value.trim();
-    const pw = document.getElementById('login-pw').value;
+    const pw = document.getElementById('login-pw').value.trim();
     const remember = document.getElementById('login-remember').checked;
     const btn = document.getElementById('btn-login');
 
-    if (!loginId || !pw) return;
+    if (!loginId || !pw || pcLoginBusy) return;
+    pcLoginBusy = true;
     btn.disabled = true;
     btn.textContent = '확인 중...';
     document.getElementById('login-alert').className = 'login-alert';
@@ -1106,6 +1189,7 @@
     } catch (err) {
       showLoginAlert(err.message || '로그인 중 오류가 발생했습니다.', 'err');
     } finally {
+      pcLoginBusy = false;
       btn.disabled = false;
       btn.textContent = '로그인';
     }

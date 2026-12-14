@@ -356,7 +356,7 @@
   function isOrderGroupActive(og) {
     const k = String(og || '').trim().toUpperCase();
     if (!k) return true;
-    return S.activeOrderGroups.includes(k);
+    return k.split(',').some((part) => S.activeOrderGroups.includes(part.trim()));
   }
 
   function rebuildActiveDatasets() {
