@@ -639,11 +639,11 @@
       <form id="login-form" onsubmit="handleLogin(event)">
         <div class="form-group">
           <label for="login-id">아이디 (ID / 사번)</label>
-          <input type="text" id="login-id" class="form-control" placeholder="예: admin, PTL1" autocomplete="username" required autofocus>
+          <input type="text" id="login-id" class="form-control" placeholder="예: admin, PTL1" autocomplete="username" autocorrect="off" autocapitalize="off" spellcheck="false" required autofocus>
         </div>
         <div class="form-group">
           <label for="login-pw">비밀번호</label>
-          <input type="password" id="login-pw" class="form-control" placeholder="비밀번호 입력" autocomplete="current-password" required>
+          <input type="password" id="login-pw" class="form-control" placeholder="비밀번호 입력" autocomplete="current-password" autocorrect="off" autocapitalize="off" spellcheck="false" required>
         </div>
         <div class="login-row">
           <label><input type="checkbox" id="login-remember" checked> 로그인 상태 유지</label>
@@ -654,7 +654,7 @@
       <div id="login-alert" class="login-alert"></div>
       <div class="login-footer">
         <span>PDA 단말</span>
-        <a href="./pda.html">PDA 화면 이동 →</a>
+        <a href="./pda.html" tabindex="-1">PDA 화면 이동 →</a>
       </div>
     </div>
   </div>
@@ -1068,9 +1068,39 @@
     document.getElementById('app-view').style.display = 'none';
   }
 
-  // ================= 로그인 / 로그아웃 (QR 원스캔 로그인 지원) =================
-  let pcQrSplitTimer = null;
+  // ================= 로그인 / 로그아웃 (DataMatrix/QR 원스캔 로그인 지원) =================
   let pcLoginBusy = false;
+  const pcQrScan = {
+    idFirstAt: 0,
+    idLastAt: 0,
+    idPrevLen: 0,
+    idBurst: false,
+    jumpAt: 0,
+    lastSepAt: 0,
+    confirmedScanner: false,
+    pwFirstAt: 0,
+    pwLastAt: 0,
+    pwPrevLen: 0,
+    pwBurst: false,
+    splitTimer: null,
+    autoSubmitTimer: null
+  };
+
+  function resetPcQrScanState() {
+    if (pcQrScan.splitTimer) { clearTimeout(pcQrScan.splitTimer); pcQrScan.splitTimer = null; }
+    if (pcQrScan.autoSubmitTimer) { clearTimeout(pcQrScan.autoSubmitTimer); pcQrScan.autoSubmitTimer = null; }
+    pcQrScan.idFirstAt = 0;
+    pcQrScan.idLastAt = 0;
+    pcQrScan.idPrevLen = 0;
+    pcQrScan.idBurst = false;
+    pcQrScan.jumpAt = 0;
+    pcQrScan.lastSepAt = 0;
+    pcQrScan.confirmedScanner = false;
+    pcQrScan.pwFirstAt = 0;
+    pcQrScan.pwLastAt = 0;
+    pcQrScan.pwPrevLen = 0;
+    pcQrScan.pwBurst = false;
+  }
 
   function parsePcQrCredential(raw) {
     const s = String(raw || '').trim();
@@ -1093,64 +1123,182 @@
     return true;
   }
 
+  function isPcCtrlSepKey(e) {
+    if (!e || !e.ctrlKey || e.altKey) return false;
+    const k = String(e.key || '').toLowerCase();
+    const kc = e.keyCode || 0;
+    return k === 'j' || k === 'i' || k === 'm' || kc === 74 || kc === 73 || kc === 77;
+  }
+
+  function handlePcLoginSepKey(targetEl, isTabKey, isCtrlSep) {
+    const idEl = document.getElementById('login-id');
+    const pwEl = document.getElementById('login-pw');
+    if (!idEl || !pwEl) return;
+    const now = Date.now();
+
+    if (targetEl === idEl) {
+      if (pcQrScan.splitTimer) { clearTimeout(pcQrScan.splitTimer); pcQrScan.splitTimer = null; }
+      if (applyPcQrSplitIfNeeded()) {
+        handleLogin();
+        return;
+      }
+      const curId = idEl.value.trim();
+      idEl.value = curId;
+      if (!curId) return;
+
+      const idElapsed = pcQrScan.idFirstAt ? (now - pcQrScan.idFirstAt) : 9999;
+      const isFastId = isCtrlSep || pcQrScan.idBurst || (curId.length >= 3 && idElapsed <= 650);
+
+      if (isFastId) {
+        pcQrScan.confirmedScanner = true;
+        pcQrScan.jumpAt = now;
+        pcQrScan.lastSepAt = now;
+        pcQrScan.pwFirstAt = 0;
+        pcQrScan.pwLastAt = 0;
+        pcQrScan.pwPrevLen = 0;
+        pcQrScan.pwBurst = false;
+        pwEl.value = '';
+        pwEl.focus();
+      } else if (!isTabKey && pwEl.value) {
+        handleLogin();
+      } else {
+        pcQrScan.confirmedScanner = false;
+        pcQrScan.jumpAt = now;
+        pcQrScan.lastSepAt = now;
+        pwEl.focus();
+      }
+      return;
+    }
+
+    if (targetEl === pwEl) {
+      if (!pwEl.value) {
+        if (isCtrlSep || (pcQrScan.jumpAt && (now - pcQrScan.jumpAt) <= 1500)) {
+          pcQrScan.confirmedScanner = true;
+          pcQrScan.lastSepAt = now;
+        }
+        return;
+      }
+      if (!isTabKey) {
+        if (pcQrScan.autoSubmitTimer) { clearTimeout(pcQrScan.autoSubmitTimer); pcQrScan.autoSubmitTimer = null; }
+        handleLogin();
+      }
+    }
+  }
+
   function bindPcQrLoginHandlers() {
     const idEl = document.getElementById('login-id');
     const pwEl = document.getElementById('login-pw');
     if (!idEl || !pwEl || idEl.dataset.qrBound === '1') return;
     idEl.dataset.qrBound = '1';
 
+    // USB HID 스캐너가 ASCII 0x0A(LF)/0x09(TAB)를 Ctrl+J/Ctrl+I로 보낼 때 크롬 다운로드 창 열림 차단
+    document.addEventListener('keydown', (e) => {
+      const lv = document.getElementById('login-view');
+      if (!lv || lv.style.display === 'none') return;
+      if (isPcCtrlSepKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const k = String(e.key || '').toLowerCase();
+        const isTabCtrl = (k === 'i' || e.keyCode === 73);
+        handlePcLoginSepKey(e.target, isTabCtrl, true);
+      }
+    }, true);
+
     idEl.addEventListener('keydown', (e) => {
+      if (isPcCtrlSepKey(e)) return;
       if (e.key === 'Tab' || e.keyCode === 9) {
         e.preventDefault();
-        if (pcQrSplitTimer) { clearTimeout(pcQrSplitTimer); pcQrSplitTimer = null; }
-        if (applyPcQrSplitIfNeeded()) {
-          handleLogin();
-        } else {
-          idEl.value = idEl.value.trim();
-          pwEl.focus();
-        }
+        handlePcLoginSepKey(idEl, true, false);
         return;
       }
       if (e.key === 'Enter' || e.keyCode === 13) {
         e.preventDefault();
-        if (pcQrSplitTimer) { clearTimeout(pcQrSplitTimer); pcQrSplitTimer = null; }
-        if (applyPcQrSplitIfNeeded()) {
-          handleLogin();
-          return;
-        }
-        const curId = idEl.value.trim();
-        idEl.value = curId;
-        if (!curId) return;
-        if (!pwEl.value) pwEl.focus();
-        else handleLogin();
+        handlePcLoginSepKey(idEl, false, false);
       }
     });
 
     idEl.addEventListener('input', () => {
-      if (pcQrSplitTimer) { clearTimeout(pcQrSplitTimer); pcQrSplitTimer = null; }
-      if (parsePcQrCredential(idEl.value)) {
-        pcQrSplitTimer = setTimeout(() => {
-          pcQrSplitTimer = null;
+      const now = Date.now();
+      if (pcQrScan.splitTimer) { clearTimeout(pcQrScan.splitTimer); pcQrScan.splitTimer = null; }
+      const val = idEl.value || '';
+      if (!val) {
+        pcQrScan.idFirstAt = 0;
+        pcQrScan.idLastAt = 0;
+        pcQrScan.idPrevLen = 0;
+        pcQrScan.idBurst = false;
+        return;
+      }
+      const delta = val.length - pcQrScan.idPrevLen;
+      if (!pcQrScan.idFirstAt) pcQrScan.idFirstAt = now;
+      if (delta >= 2 || (pcQrScan.idLastAt && (now - pcQrScan.idLastAt) <= 95)) {
+        pcQrScan.idBurst = true;
+      }
+      pcQrScan.idLastAt = now;
+      pcQrScan.idPrevLen = val.length;
+
+      if (parsePcQrCredential(val)) {
+        pcQrScan.splitTimer = setTimeout(() => {
+          pcQrScan.splitTimer = null;
           if (applyPcQrSplitIfNeeded()) handleLogin();
         }, 220);
       }
     });
 
     pwEl.addEventListener('keydown', (e) => {
-      if ((e.key === 'Tab' || e.keyCode === 9) && !pwEl.value) {
-        e.preventDefault();
+      if (isPcCtrlSepKey(e)) return;
+      if (e.key === 'Tab' || e.keyCode === 9) {
+        const now = Date.now();
+        if (!pwEl.value || pcQrScan.confirmedScanner || (pcQrScan.lastSepAt && (now - pcQrScan.lastSepAt) <= 1500)) {
+          e.preventDefault();
+          handlePcLoginSepKey(pwEl, true, false);
+        }
         return;
       }
       if (e.key === 'Enter' || e.keyCode === 13) {
         e.preventDefault();
-        handleLogin();
+        handlePcLoginSepKey(pwEl, false, false);
+      }
+    });
+
+    pwEl.addEventListener('input', () => {
+      const now = Date.now();
+      if (pcQrScan.autoSubmitTimer) { clearTimeout(pcQrScan.autoSubmitTimer); pcQrScan.autoSubmitTimer = null; }
+      const val = pwEl.value || '';
+      if (!val) {
+        pcQrScan.pwFirstAt = 0;
+        pcQrScan.pwLastAt = 0;
+        pcQrScan.pwPrevLen = 0;
+        pcQrScan.pwBurst = false;
+        return;
+      }
+      const delta = val.length - pcQrScan.pwPrevLen;
+      if (!pcQrScan.pwFirstAt) pcQrScan.pwFirstAt = now;
+      if (delta >= 2 || (pcQrScan.pwLastAt && (now - pcQrScan.pwLastAt) <= 95)) {
+        pcQrScan.pwBurst = true;
+      }
+      pcQrScan.pwLastAt = now;
+      pcQrScan.pwPrevLen = val.length;
+
+      const curId = idEl.value.trim();
+      const curPw = val.trim();
+      const recentJump = pcQrScan.lastSepAt > 0 && (now - pcQrScan.lastSepAt) <= 2200;
+      const firstFast = pcQrScan.lastSepAt > 0 && (pcQrScan.pwFirstAt - pcQrScan.lastSepAt) <= 900;
+      const pwFast = pcQrScan.pwBurst || (curPw.length >= 3 && (now - pcQrScan.pwFirstAt) <= 650);
+
+      if (curId.length >= 2 && curPw.length >= 2 && ((pcQrScan.confirmedScanner && recentJump) || (recentJump && firstFast && pwFast))) {
+        pcQrScan.autoSubmitTimer = setTimeout(() => {
+          pcQrScan.autoSubmitTimer = null;
+          if (!pcLoginBusy && idEl.value.trim() && pwEl.value.trim()) {
+            handleLogin();
+          }
+        }, 320);
       }
     });
   }
 
   async function handleLogin(e) {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
-    if (pcQrSplitTimer) { clearTimeout(pcQrSplitTimer); pcQrSplitTimer = null; }
+    resetPcQrScanState();
     if (!checkConfigLoaded()) return;
 
     applyPcQrSplitIfNeeded();
