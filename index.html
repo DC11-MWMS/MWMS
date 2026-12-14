@@ -14,6 +14,8 @@
 <script src="./ptl_core.js"></script>
 <script src="./ptl.js"></script>
 <script src="./b2b_ship.js"></script>
+<script src="./return_core.js"></script>
+<script src="./return_inbound.js"></script>
 <style>
   :root {
     --ms-topbar: #3196C4;
@@ -953,7 +955,7 @@
       groupId: 'RETURN',
       label: 'Return',
       items: [
-        { id: 'RET_PLACEHOLDER', label: '준비 중', storers: ['ALL'], roles: ['ADMIN','MANAGER','WORKER'], disabled: true }
+        { id: 'RET_INBOUND_SCAN', label: '입고 Scan', storers: ['HMOMNI'], roles: ['ADMIN','MANAGER','WORKER'] }
       ]
     },
     {
@@ -1326,6 +1328,7 @@
       if (u.password_hash !== inputHash) {
         throw new Error('비밀번호가 일치하지 않습니다.');
       }
+      if (window.RETURN_CORE) window.RETURN_CORE.setRdtPassword(pw);
 
       await window.sceFetch('app_users?id=eq.' + u.id, {
         method: 'PATCH',
@@ -1394,6 +1397,8 @@
     if (typeof window.cleanupLaborTimers === 'function') window.cleanupLaborTimers();
     if (typeof window.cleanupPtlTimers === 'function') window.cleanupPtlTimers();
     if (typeof window.cleanupB2bShipTimers === 'function') window.cleanupB2bShipTimers();
+    if (typeof window.cleanupReturnInboundTimers === 'function') window.cleanupReturnInboundTimers();
+    if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
     window.clearSceSession();
     state.user = null;
     state.currentPage = 'HOME';
@@ -1517,6 +1522,9 @@
     if (state.currentPage === 'OB_SHIPPING_CHECK' && pageId !== 'OB_SHIPPING_CHECK' && typeof window.cleanupB2bShipTimers === 'function') {
       window.cleanupB2bShipTimers();
     }
+    if (state.currentPage === 'RET_INBOUND_SCAN' && pageId !== 'RET_INBOUND_SCAN' && typeof window.cleanupReturnInboundTimers === 'function') {
+      window.cleanupReturnInboundTimers();
+    }
     state.currentPage = pageId;
     renderTopbar();
 
@@ -1539,6 +1547,13 @@
         window.renderB2bShipPage();
       } else {
         showToast('b2b_ship.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
+        renderHomePage();
+      }
+    } else if (pageId === 'RET_INBOUND_SCAN') {
+      if (typeof window.renderReturnInboundPage === 'function') {
+        window.renderReturnInboundPage();
+      } else {
+        showToast('return_inbound.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
         renderHomePage();
       }
     } else if (pageId === 'LAB_STAMP_MONITOR') {
@@ -1574,11 +1589,13 @@
     const osoBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_OSO_MANUAL')">OSO Manual Picking</button>` : '';
     const shipBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_SHIPPING_CHECK')">Shipping Check</button>` : '';
     const ptlBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('OB_MANUAL_PTL')">Manual PTL</button>` : '';
+    const retBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('RET_INBOUND_SCAN')">입고 Scan</button>` : '';
     const laborBtn = hasHm ? `<button class="btn btn-navy" onclick="navigate('LAB_STAMP_MONITOR')">작업 및 타각 현황</button>` : '';
     const adminBtns = `<div style="display:flex;gap:8px;flex-wrap:wrap;">
       ${osoBtn}
       ${shipBtn}
       ${ptlBtn}
+      ${retBtn}
       ${laborBtn}
       ${u.role === 'ADMIN' ? `<button class="btn btn-primary" onclick="navigate('SETTINGS_USERS')">사용자 및 권한 관리</button>
       <button class="btn btn-outline" onclick="navigate('SETTINGS_STORERS')">브랜드(StorerKey) 관리</button>` : ''}

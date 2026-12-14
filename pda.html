@@ -10,6 +10,8 @@
   <title>DC11 MWMS - PDA</title>
   <script src="./config.js"></script>
   <script src="./ptl_core.js"></script>
+  <script src="./return_core.js"></script>
+  <script src="./return_pda.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     html {
@@ -137,7 +139,7 @@
     .btn-skip { background-color: #0284c7; margin-top: 6px; }
     .btn-skip:active { background-color: #0369a1; }
 
-    #authView, #homeView, #sheetSelectView, #loginView, #pdaView, #sortingView, #ptlZoneSelectView, #ptlSortView, #b2bStoreSelectView, #b2bScanView { display: none; }
+    #authView, #homeView, #sheetSelectView, #loginView, #pdaView, #sortingView, #ptlZoneSelectView, #ptlSortView, #b2bStoreSelectView, #b2bScanView, #retScanView { display: none; }
     #status, #sortStatus { margin-top: 5px; font-size: 14px; font-weight: bold; text-align: center; min-height: 20px; word-break: break-all; }
     .progress-container { width: 100%; border-radius: 10px; height: 11px; margin: 6px 0 2px 0; overflow: hidden; background: #475569; }
     .progress-bar { background-color: #10b981; height: 100%; width: 0%; transition: width 0.15s ease-in-out; }
@@ -836,6 +838,72 @@
       .ptl-cell.pulse-pop { animation: ptlPulseRing 0.32s ease-out; }
     }
 
+    /* ========================================================= */
+    /* Return > 입고 Scan — 화이트톤(Light Mode) 전용 스타일       */
+    /* ========================================================= */
+    .module-tile.ret-tile {
+      background: linear-gradient(135deg, #B45309 0%, #D97706 100%);
+      border: 2px solid #FBBF24;
+    }
+    .ret-pda-rdt-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 7px;
+      padding: 5px 8px; margin-bottom: 5px; font-size: 11.5px; font-weight: 800;
+    }
+    .ret-pda-rdt-badge {
+      display: inline-block; padding: 2px 8px; border-radius: 99px;
+      border: 1px solid #CBD5E1; font-size: 11px; font-weight: 900;
+      background: #F1F5F9; color: #475569; cursor: pointer;
+    }
+    .ret-pda-summary {
+      display: flex; justify-content: space-between; align-items: center; gap: 4px;
+      background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 7px;
+      padding: 5px 8px; margin-bottom: 6px; font-size: 11.5px; font-weight: 700; color: #334155;
+      font-variant-numeric: tabular-nums;
+    }
+    .ret-pda-summary b { font-weight: 900; }
+    .ret-pda-hero-box {
+      border-radius: 14px; padding: 14px 10px 16px; min-height: 178px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; border: 3.5px solid #CBD5E1; background: #F1F5F9; color: #475569;
+      margin-bottom: 7px; transition: background-color 0.12s, border-color 0.12s;
+    }
+    .ret-pda-hero-pill {
+      display: inline-block; padding: 4px 12px; border-radius: 99px;
+      font-size: 13px; font-weight: 900; margin-bottom: 6px;
+    }
+    .ret-pda-hero-main {
+      font-size: clamp(64px, 22vw, 96px); font-weight: 900; line-height: 0.95;
+      letter-spacing: 1px; margin: 4px 0;
+    }
+    .ret-pda-hero-main.msg {
+      font-size: clamp(24px, 7.5vw, 34px); letter-spacing: -0.5px; padding: 10px 0;
+    }
+    .ret-pda-hero-sub {
+      font-size: 13.5px; font-weight: 800; font-family: Consolas, 'Malgun Gothic', monospace;
+      margin-top: 4px; word-break: break-all;
+    }
+    .ret-pda-scan-input {
+      border: 2.5px solid #D97706 !important; background: #FFFFFF !important;
+      color: #0F172A !important; font-size: 15px !important; padding: 9px 10px !important;
+    }
+    .ret-pda-brand-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0;
+    }
+    .ret-pda-brand-btn {
+      margin-top: 0; padding: 16px 8px; font-size: 24px; font-weight: 900;
+      border-radius: 10px; border: 3px solid transparent;
+    }
+    .ret-pda-cs-box {
+      background: #FEF2F2 !important; border: 4px solid #DC2626 !important;
+      color: #7F1D1D !important; max-width: 380px !important; padding: 18px 14px !important;
+    }
+    .ret-pda-cs-memo {
+      background: #FFFFFF; border: 2px solid #FCA5A5; border-radius: 8px;
+      padding: 10px; font-size: 14px; font-weight: 900; color: #7F1D1D;
+      margin: 10px 0 14px; white-space: pre-wrap; word-break: break-word; line-height: 1.45;
+    }
+
     /* 공통 모달 */
     .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(15, 23, 42, 0.82); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 12px; opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
     .modal-overlay.active { opacity: 1; pointer-events: auto; }
@@ -1290,6 +1358,43 @@
         <div id="b2bStatus" style="margin-top:5px;font-size:12.5px;font-weight:800;text-align:center;min-height:18px;color:#475569;">스캔 대기 중</div>
       </div>
     </div>
+
+    <!-- [5] Return > 입고 Scan 화면 (화이트톤) -->
+    <div id="retScanView">
+      <div class="ptl-card" id="retPdaCard">
+        <div class="ptl-toolbar">
+          <button class="ptl-tb-btn blue" onclick="window.RETURN_PDA && window.RETURN_PDA.goBackToHome()">◀ 홈</button>
+          <button id="retPdaTtsBtn" class="ptl-tb-btn tts-on" onclick="window.RETURN_PDA && window.RETURN_PDA.toggleTts()">🔊 ON</button>
+          <button class="ptl-tb-btn purple" onclick="window.RETURN_PDA && window.RETURN_PDA.openRdtModal()">RDT재연결</button>
+          <button class="ptl-tb-btn green" onclick="window.RETURN_PDA && window.RETURN_PDA.refresh()">새로고침</button>
+        </div>
+
+        <div class="ret-pda-rdt-row">
+          <span id="retPdaWorkerLabel" style="color:#00243D;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">-</span>
+          <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+            <span id="retPdaPendingBadge" style="color:#64748B;">RDT 대기 0건</span>
+            <span id="retPdaRdtBadge" class="ret-pda-rdt-badge" onclick="window.RETURN_PDA && window.RETURN_PDA.openRdtModal()">RDT 확인 중</span>
+          </div>
+        </div>
+
+        <div id="retPdaSummaryStrip" class="ret-pda-summary">
+          <span>HM <b>0</b></span><span>COS <b>0</b></span><span>ARK <b>0</b></span><span>AOS <b>0</b></span><span style="color:#00243D;">총 <b>0</b></span>
+        </div>
+
+        <div id="retPdaHeroBox" class="ret-pda-hero-box">
+          <span id="retPdaHeroPill" class="ret-pda-hero-pill">스캔 대기</span>
+          <div id="retPdaHeroMain" class="ret-pda-hero-main msg">-</div>
+          <div id="retPdaHeroSub" class="ret-pda-hero-sub">반품 택배 송장 바코드를 스캔해 주세요</div>
+        </div>
+
+        <div style="display:flex;gap:5px;margin-top:4px;">
+          <input type="text" id="retPdaScanInput" class="ret-pda-scan-input" placeholder="반품 송장 바코드 스캔 (10~12자리)" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" translate="no" autofocus style="flex:1;margin-top:0;">
+          <button id="kbRetScanBtn" onclick="toggleKeyboard('retPdaScanInput', this)" style="width:44px;margin-top:0;background-color:#475569;padding:0;font-size:18px;">⌨</button>
+        </div>
+
+        <div id="retPdaStatus" style="margin-top:5px;font-size:12.5px;font-weight:800;text-align:center;min-height:18px;color:#475569;">스캔 대기 중</div>
+      </div>
+    </div>
   </div>
 
   <!-- 공통 알림/확인 모달 -->
@@ -1388,6 +1493,54 @@
       <div class="modal-title" style="text-align:center;" id="b2bMissingTitle">미스캔 토트 목록</div>
       <div id="b2bMissingList" class="store-remain-list"></div>
       <button class="modal-btn modal-btn-confirm" style="width:100%;background:#00243D;" onclick="closeB2bMissingModal()">닫기</button>
+    </div>
+  </div>
+
+  <!-- Return 미분류 브랜드 즉시 선택 모달 -->
+  <div class="modal-overlay" id="retPdaUnclassModal">
+    <div class="modal-box ptl-modal-box" style="max-width:380px;">
+      <div class="modal-title" style="margin-bottom:4px;">미분류 송장 — 브랜드 선택</div>
+      <div id="retPdaUnclassTracking" style="font-size:17px;font-weight:900;font-family:Consolas,monospace;color:#0369A1;margin-bottom:6px;">-</div>
+      <div style="font-size:12px;color:#B45309;font-weight:800;margin-bottom:6px;">브랜드 버튼 터치 또는 퀵 바코드 스캔</div>
+      <input type="text" id="retPdaQuickInput" class="ptl-scan-input" placeholder="브랜드 퀵 바코드 스캔" inputmode="none" autocomplete="off" style="margin-top:0;margin-bottom:4px;font-size:13px !important;padding:7px !important;">
+      <div class="ret-pda-brand-grid">
+        <button class="ret-pda-brand-btn" style="background:#FEE2E2;border-color:#DC2626;color:#991B1B;" onclick="window.RETURN_PDA && window.RETURN_PDA.selectUnclassBrand('HM')">HM</button>
+        <button class="ret-pda-brand-btn" style="background:#E2E8F0;border-color:#0F172A;color:#0F172A;" onclick="window.RETURN_PDA && window.RETURN_PDA.selectUnclassBrand('COS')">COS</button>
+        <button class="ret-pda-brand-btn" style="background:#DCFCE7;border-color:#15803D;color:#14532D;" onclick="window.RETURN_PDA && window.RETURN_PDA.selectUnclassBrand('ARK')">ARK</button>
+        <button class="ret-pda-brand-btn" style="background:#EDE9FE;border-color:#7C3AED;color:#5B21B6;" onclick="window.RETURN_PDA && window.RETURN_PDA.selectUnclassBrand('AOS')">AOS</button>
+      </div>
+      <div class="modal-buttons" style="margin-top:6px;">
+        <button class="modal-btn" style="background:#64748B;color:#fff;font-size:13.5px;" onclick="window.RETURN_PDA && window.RETURN_PDA.selectUnclassBrand('미분류')">미분류 보류</button>
+        <button class="modal-btn" style="background:#E2E8F0;color:#334155;font-size:13.5px;" onclick="window.RETURN_PDA && window.RETURN_PDA.cancelUnclassModal()">취소</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Return CS Check 강제 잠금 경고 모달 -->
+  <div class="modal-overlay" id="retPdaCsModal">
+    <div class="modal-box ret-pda-cs-box">
+      <div style="font-size:21px;font-weight:900;color:#DC2626;margin-bottom:6px;">CS Check — 별도 보관</div>
+      <div style="display:flex;justify-content:center;gap:6px;margin-bottom:6px;">
+        <span id="retPdaCsBrand" style="background:#DC2626;color:#fff;padding:3px 10px;border-radius:6px;font-size:14px;font-weight:900;">-</span>
+        <span style="background:#DCFCE7;color:#166534;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:800;">입고·RDT 큐 등록 완료</span>
+      </div>
+      <div style="font-size:14px;font-weight:800;color:#0F172A;font-family:Consolas,monospace;">송장: <span id="retPdaCsTracking">-</span></div>
+      <div style="font-size:13px;font-weight:700;color:#475569;margin-top:2px;">주문: <span id="retPdaCsOrder">-</span></div>
+      <div id="retPdaCsMemo" class="ret-pda-cs-memo">-</div>
+      <button class="modal-btn" style="width:100%;background:#DC2626;color:#fff;font-size:16px;padding:13px;" onclick="window.RETURN_PDA && window.RETURN_PDA.unlockCsModal()">확인 및 별도 보관 완료</button>
+    </div>
+  </div>
+
+  <!-- Return RDT 세션 재연결 모달 -->
+  <div class="modal-overlay" id="retPdaRdtModal">
+    <div class="modal-box ptl-modal-box" style="max-width:360px;">
+      <div class="modal-title" style="margin-bottom:8px;">RDT 세션 연결 / 재연결</div>
+      <div id="retPdaRdtInfo" style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;padding:10px;margin-bottom:10px;font-size:13px;text-align:left;line-height:1.5;"></div>
+      <input type="password" id="retPdaRdtPwInput" class="ptl-scan-input" placeholder="RDT 비밀번호 (미입력 시 캐시 재시도)" autocomplete="current-password" style="margin-top:0;margin-bottom:10px;">
+      <div class="modal-buttons">
+        <button class="modal-btn modal-btn-cancel" onclick="window.RETURN_PDA && window.RETURN_PDA.closeRdtModal()">닫기</button>
+        <button class="modal-btn" style="background:#00243D;color:#fff;" onclick="window.RETURN_PDA && window.RETURN_PDA.submitRdtReconnect()">RDT 재연결</button>
+      </div>
     </div>
   </div>
 
@@ -1545,7 +1698,7 @@
       var allViews = [
         'authView', 'homeView', 'sheetSelectView', 'loginView',
         'pdaView', 'sortingView', 'ptlZoneSelectView', 'ptlSortView',
-        'b2bStoreSelectView', 'b2bScanView'
+        'b2bStoreSelectView', 'b2bScanView', 'retScanView'
       ];
       allViews.forEach(function(id) {
         var el = document.getElementById(id);
@@ -1553,7 +1706,8 @@
       });
       var isLight = (
         viewId === 'ptlZoneSelectView' || viewId === 'ptlSortView' ||
-        viewId === 'b2bStoreSelectView' || viewId === 'b2bScanView'
+        viewId === 'b2bStoreSelectView' || viewId === 'b2bScanView' ||
+        viewId === 'retScanView'
       );
       document.documentElement.classList.toggle('ptl-light-mode', isLight);
       document.body.classList.toggle('ptl-light-mode', isLight);
@@ -1727,6 +1881,11 @@
         }
         clearPdaWorkState();
         openB2bShipModule();
+        return true;
+      }
+
+      if (st.mode === 'RETURN_INBOUND' && window.RETURN_PDA) {
+        await window.RETURN_PDA.open(st);
         return true;
       }
 
@@ -2049,6 +2208,7 @@
         var u = rows[0];
         if (!u.is_active) throw new Error('비활성화된 계정입니다. 관리자에게 문의하세요.');
         if (u.password_hash !== window.sceSha256(pw)) throw new Error('비밀번호가 일치하지 않습니다.');
+        if (window.RETURN_CORE) window.RETURN_CORE.setRdtPassword(pw);
 
         window.sceFetch('app_users?id=eq.' + u.id, {
           method: 'PATCH',
@@ -2136,6 +2296,12 @@
           + '<div class="tile-title"><span>Manual PTL</span><span style="font-size:12px;background:#42B0D5;color:#00243D;padding:2px 7px;border-radius:4px;">HMOMNI</span></div>'
           + '<div class="tile-sub">PTL 1~8동 분류 작업</div>'
           + '</button>';
+
+        html += '<div class="hub-section-lbl">RETURN</div>';
+        html += '<button class="module-tile ret-tile" onclick="window.RETURN_PDA && window.RETURN_PDA.open()">'
+          + '<div class="tile-title"><span>입고 Scan</span><span style="font-size:12px;background:#00243D;padding:2px 7px;border-radius:4px;">HMOMNI</span></div>'
+          + '<div class="tile-sub">반품 입고 스캔 · 브랜드 분류 · CS Check · RDT 연동</div>'
+          + '</button>';
       } else {
         html += '<div style="padding:14px;background:#0f172a;border-radius:8px;color:#fbbf24;font-size:13px;text-align:center;">현재 계정에 HMOMNI 브랜드 권한이 없습니다.<br>관리자에게 문의하세요.</div>';
       }
@@ -2147,6 +2313,8 @@
     function pdaLogout() {
       clearPdaWorkState();
       leavePtlZonePresence();
+      if (window.RETURN_PDA) window.RETURN_PDA.leave();
+      if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
       clearPdaSession();
       authUser = null;
       worker = '';
@@ -2564,6 +2732,7 @@
         if (document.getElementById('ptlMainContent').style.display !== 'none' && document.getElementById('ptlSortView').style.display === 'block' && !ptlState.isScanning) ptlInput.focus();
         if (document.getElementById('b2bStoreSelectView').style.display === 'block' && !b2bState.locked) b2bStoreInput.focus();
         if (document.getElementById('b2bScanView').style.display === 'block' && !b2bState.locked && !b2bState.isScanning) b2bScanInput.focus();
+        if (window.RETURN_PDA && window.RETURN_PDA.isActive()) window.RETURN_PDA.focusScanInput();
       }, 100);
     }
 
@@ -6507,12 +6676,16 @@
       if (document.getElementById('ptlTtsModal').classList.contains('active')) return;
       if (document.getElementById('b2bAlertModal').classList.contains('active')) return;
       if (document.getElementById('b2bMissingModal').classList.contains('active')) return;
+      if (document.getElementById('retPdaUnclassModal').classList.contains('active')) return;
+      if (document.getElementById('retPdaCsModal').classList.contains('active')) return;
+      if (document.getElementById('retPdaRdtModal').classList.contains('active')) return;
 
       if (document.getElementById('pdaMainContent').style.display !== 'none' && document.getElementById('pdaView').style.display === 'block' && tg !== 'BUTTON' && tg !== 'INPUT') input.focus();
       if (document.getElementById('sortMainContent').style.display !== 'none' && document.getElementById('sortingView').style.display === 'block' && !isSortLiveChecking && tg !== 'BUTTON' && tg !== 'INPUT') sortInput.focus();
       if (document.getElementById('ptlMainContent').style.display !== 'none' && document.getElementById('ptlSortView').style.display === 'block' && !ptlState.isScanning && tg !== 'BUTTON' && tg !== 'INPUT') ptlInput.focus();
       if (document.getElementById('b2bStoreSelectView').style.display === 'block' && !b2bState.locked && tg !== 'BUTTON' && tg !== 'INPUT') b2bStoreInput.focus();
       if (document.getElementById('b2bScanView').style.display === 'block' && !b2bState.locked && !b2bState.isScanning && tg !== 'BUTTON' && tg !== 'INPUT') b2bScanInput.focus();
+      if (window.RETURN_PDA && window.RETURN_PDA.isActive() && tg !== 'BUTTON' && tg !== 'INPUT') window.RETURN_PDA.focusScanInput();
     });
 
     window.addEventListener('resize', function() {
@@ -6527,6 +6700,7 @@
 
     window.addEventListener('beforeunload', function() {
       leavePtlZonePresence();
+      if (window.RETURN_PDA) window.RETURN_PDA.leave();
     });
 
     window.addEventListener('DOMContentLoaded', bootPda);
