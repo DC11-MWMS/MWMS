@@ -1,8 +1,9 @@
 // =========================================================
-// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.2.1)
-// - v1.2.0: 시프티(Shiftee) 근태 수동 연동 + LEFT JOIN 통합 그리드 + EM CSV/전체 CSV 다운로드 + 출근부 미등록 패널
+// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.3.0)
+// - v1.3.0: 시프티 2단계 권한 제어(시프티 활성화 / 시프티 전체 데이터 조회 및 다운로드) +
+//           단일 CSV 다운로드 + 시프티 Raw 전체 조회·CSV 다운로드 모달 + 설정 내 ADMIN 권한 관리 탭
+// - v1.2.1: 시프티(Shiftee) 근태 수동 연동 + LEFT JOIN 통합 그리드 + 출근부 미등록 패널
 // - v1.1.3: 로그 최적화 — 15초 반복 상태 확인 제거 (진입·버튼·배지 클릭 시 온디맨드 확인)
-// - v1.1.0: 엑셀 스타일 컬럼 너비 조절(드래그 리사이즈 · 더블클릭 기본 복원 · 브라우저 자동 저장)
 // =========================================================
 (function () {
   const esc = window.escHtml || function (s) {
@@ -11,44 +12,53 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   };
 
-  const COL_NAMES = [
+  const BASE_COL_NAMES = [
     'No.', '상태', '직군', '배정', '매칭ID',
-    '이름', '세부/근태', '조출·비고', '공정코드', '활동시간',
+    '이름', '세부/근태', '조출·비고', '공정코드', '활동시간'
+  ];
+  const SHIFTEE_COL_NAMES = [
     '시프티상태', 'SHIFT', 'WORKING HOURS', 'START TIME', 'END TIME',
     'OT HOURS', '시프티휴가', '시프티출퇴근', '시프티지점'
   ];
+  const FULL_COL_NAMES = BASE_COL_NAMES.concat(SHIFTEE_COL_NAMES);
 
   const SHIFTEE_COL_START = 10;
-  const DEFAULT_COL_WIDTHS = [
-    50, 138, 68, 86, 108, 96, 130, 180, 175, 130,
-    118, 92, 106, 92, 92, 82, 112, 138, 150
-  ];
+  const BASE_DEFAULT_COL_WIDTHS = [50, 138, 68, 86, 108, 96, 130, 180, 175, 130];
+  const SHIFTEE_DEFAULT_COL_WIDTHS = [118, 92, 106, 92, 92, 82, 112, 138, 150];
+  const FULL_DEFAULT_COL_WIDTHS = BASE_DEFAULT_COL_WIDTHS.concat(SHIFTEE_DEFAULT_COL_WIDTHS);
+
   const MIN_COL_WIDTH = 42;
   const MAX_COL_WIDTH = 600;
 
   const AUTO_CFG_KEY = 'dc11_mwms_labor_auto_v1';
   const COL_WIDTH_KEY_V1 = 'dc11_mwms_labor_col_widths_v1';
-  const COL_WIDTH_KEY = 'dc11_mwms_labor_col_widths_v2';
+  const COL_WIDTH_KEY_V2 = 'dc11_mwms_labor_col_widths_v2';
 
   const L = {
     mounted: false,
     storerkey: 'HMOMNI',
     workDate: '',
+    perm: { view: false, raw: false },
     rosterData: [],
     stampMap: new Map(),
     excludedMap: new Map(),
     shifteeRows: [],
     shifteeMeta: null,
+    shifteeMatchedRowIds: new Set(),
+    shifteeMatchedEmpIds: new Set(),
     shifteeUnmatchedRows: [],
     shifteeUnmatchedOpen: false,
     shifteeLoaded: false,
+    shifteeRawFiltered: [],
+    permUsersCache: [],
+    permSchemaMissing: false,
     meta: null,
     sqlConfig: null,
     allRows: [],
     visibleRows: [],
-    colFilters: {},       // { colIdx(1..18): Set<string> }
-    colWidths: DEFAULT_COL_WIDTHS.slice(),
-    sortCol: 0,           // 0 = 기본 버킷순, 1..18 = 컬럼 인덱스
+    colFilters: {},       // { colIdx(1..N): Set<string> }
+    colWidths: BASE_DEFAULT_COL_WIDTHS.slice(),
+    sortCol: 0,           // 0 = 기본 버킷순, 1..N = 컬럼 인덱스
     sortDir: '',          // 'asc' | 'desc'
     selectedSet: new Set(),
     lastRowIdx: -1,
@@ -144,27 +154,83 @@
     } catch (e) {}
   }
 
+  function hasShifteeView() {
+    return !!(L.perm && (L.perm.view || L.perm.raw));
+  }
+
+  function hasShifteeRaw() {
+    return !!(L.perm && L.perm.raw);
+  }
+
+  function getColNames() {
+    return hasShifteeView() ? FULL_COL_NAMES : BASE_COL_NAMES;
+  }
+
+  function getDefaultColWidths() {
+    return hasShifteeView() ? FULL_DEFAULT_COL_WIDTHS : BASE_DEFAULT_COL_WIDTHS;
+  }
+
+  function getColWidthKey() {
+    return hasShifteeView() ? COL_WIDTH_KEY_V2 : COL_WIDTH_KEY_V1;
+  }
+
+  async function loadUserShifteePerm() {
+    const loginId = getUserLoginId();
+    const u = window.mwms ? window.mwms.getUser() : null;
+    let rawFlag = !!(u && u.can_shiftee_raw);
+    let viewFlag = !!(u && (u.can_shiftee_view || rawFlag));
+    if (loginId) {
+      try {
+        const rows = await window.sceFetch(
+          `app_users?login_id=eq.${encodeURIComponent(loginId)}&select=can_shiftee_view,can_shiftee_raw&limit=1`
+        );
+        if (rows && rows.length) {
+          rawFlag = !!rows[0].can_shiftee_raw;
+          viewFlag = !!(rows[0].can_shiftee_view || rawFlag);
+        }
+      } catch (e) {
+        // 컬럼 미생성 시 안전하게 기본값(비노출) 유지
+        rawFlag = false;
+        viewFlag = false;
+      }
+    }
+    L.perm = { view: viewFlag, raw: rawFlag };
+    if (!viewFlag) {
+      for (const k of Object.keys(L.colFilters)) {
+        if (Number(k) >= SHIFTEE_COL_START) delete L.colFilters[k];
+      }
+      if (L.sortCol >= SHIFTEE_COL_START) {
+        L.sortCol = 0;
+        L.sortDir = '';
+      }
+    }
+  }
+
   function loadColWidths() {
-    L.colWidths = DEFAULT_COL_WIDTHS.slice();
+    const defW = getDefaultColWidths();
+    const colCnt = defW.length;
+    L.colWidths = defW.slice();
     try {
-      const raw = localStorage.getItem(COL_WIDTH_KEY);
+      const raw = localStorage.getItem(getColWidthKey());
       if (raw) {
         const arr = JSON.parse(raw);
-        if (Array.isArray(arr) && arr.length === COL_NAMES.length) {
+        if (Array.isArray(arr) && arr.length === colCnt) {
           L.colWidths = arr.map((w, idx) => {
             const n = parseInt(w, 10);
-            return (isFinite(n) && n >= MIN_COL_WIDTH && n <= MAX_COL_WIDTH) ? n : DEFAULT_COL_WIDTHS[idx];
+            return (isFinite(n) && n >= MIN_COL_WIDTH && n <= MAX_COL_WIDTH) ? n : defW[idx];
           });
           return;
         }
       }
-      const rawV1 = localStorage.getItem(COL_WIDTH_KEY_V1);
-      if (rawV1) {
-        const arr1 = JSON.parse(rawV1);
-        if (Array.isArray(arr1) && arr1.length === SHIFTEE_COL_START) {
-          for (let i = 0; i < SHIFTEE_COL_START; i++) {
-            const n = parseInt(arr1[i], 10);
-            if (isFinite(n) && n >= MIN_COL_WIDTH && n <= MAX_COL_WIDTH) L.colWidths[i] = n;
+      if (hasShifteeView()) {
+        const rawV1 = localStorage.getItem(COL_WIDTH_KEY_V1);
+        if (rawV1) {
+          const arr1 = JSON.parse(rawV1);
+          if (Array.isArray(arr1) && arr1.length === SHIFTEE_COL_START) {
+            for (let i = 0; i < SHIFTEE_COL_START; i++) {
+              const n = parseInt(arr1[i], 10);
+              if (isFinite(n) && n >= MIN_COL_WIDTH && n <= MAX_COL_WIDTH) L.colWidths[i] = n;
+            }
           }
         }
       }
@@ -173,7 +239,7 @@
 
   function saveColWidths() {
     try {
-      localStorage.setItem(COL_WIDTH_KEY, JSON.stringify(L.colWidths));
+      localStorage.setItem(getColWidthKey(), JSON.stringify(L.colWidths));
     } catch (e) {}
   }
 
@@ -219,13 +285,13 @@
 
   // ================= 스타일 주입 =================
   function ensureStyles() {
-    if (document.getElementById('labor-styles-v120')) return;
-    ['labor-styles', 'labor-styles-v113'].forEach((id) => {
+    if (document.getElementById('labor-styles-v130')) return;
+    ['labor-styles', 'labor-styles-v113', 'labor-styles-v120'].forEach((id) => {
       const old = document.getElementById(id);
       if (old) old.remove();
     });
     const st = document.createElement('style');
-    st.id = 'labor-styles-v120';
+    st.id = 'labor-styles-v130';
     st.textContent = `
       body.lb-resizing-col, body.lb-resizing-col * {
         cursor: col-resize !important;
@@ -444,6 +510,40 @@
         padding: 6px 9px; border-bottom: 1px solid #FEE2E2; white-space: nowrap; color: var(--text-main);
       }
       .lb-unreg-table tr:hover td { background: #FFFBFB; }
+
+      /* 시프티 Raw 모달 & 권한 관리 스타일 */
+      .btn-sft-raw { background: #5B21B6; color: #fff; border-color: #5B21B6; }
+      .btn-sft-raw:hover { background: #4C1D95; border-color: #4C1D95; }
+      .lb-raw-toolbar {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+      }
+      .lb-raw-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .lb-raw-filters input, .lb-raw-filters select {
+        height: 30px; padding: 0 9px; border: 1px solid var(--border);
+        border-radius: 4px; font-size: 12px; background: #fff; color: var(--text-main);
+      }
+      .lb-raw-scroll {
+        max-height: 58vh; overflow: auto; border: 1px solid var(--border); border-radius: 4px;
+      }
+      .lb-raw-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      .lb-raw-table th {
+        position: sticky; top: 0; z-index: 2; background: #EEF6F6; color: #115E59;
+        padding: 7px 9px; border-bottom: 1px solid var(--border); white-space: nowrap; font-weight: 700;
+      }
+      .lb-raw-table td {
+        padding: 6px 9px; border-bottom: 1px solid var(--border-light); white-space: nowrap;
+      }
+      .lb-raw-table tr:hover td { background: #F5FAFD; }
+      .lb-match-pill {
+        display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700;
+      }
+      .lb-match-yes { background: #E6F4EA; color: #15803D; }
+      .lb-match-no { background: #FCE8E6; color: #B91C1C; }
+      .lb-perm-box {
+        background: #F8FAFC; border: 1px solid var(--border); border-radius: 4px;
+        padding: 10px 12px; margin-bottom: 12px;
+      }
     `;
     document.head.appendChild(st);
   }
@@ -453,7 +553,6 @@
     ensureStyles();
     cleanupListenersAndTimers();
     loadAutoConfig();
-    loadColWidths();
 
     L.mounted = true;
     L.storerkey = resolveStorer();
@@ -461,6 +560,10 @@
     L.selectedSet.clear();
     L.lastRowIdx = -1;
     L.lastColIdx = -1;
+
+    await loadUserShifteePerm();
+    if (!L.mounted) return;
+    loadColWidths();
 
     document.getElementById('workspace').innerHTML = `
       <div class="breadcrumb">
@@ -486,13 +589,14 @@
           <input type="date" id="lb-date" class="lb-date" value="${esc(L.workDate)}" onchange="window._lb.onDateChange(this.value)">
           <button id="lb-btn-roster" class="btn btn-navy" onclick="window._lb.syncRosterRemote()">출근부 갱신</button>
           <button id="lb-btn-stamp" class="btn btn-primary" onclick="window._lb.syncStampsRemote()">현황 갱신</button>
-          <button id="lb-btn-shiftee" class="btn btn-shiftee" onclick="window._lb.syncShifteeRemote()" title="시프티 근태·일정 데이터를 수동으로 가져옵니다 (어제~조회일 2일 치)">시프티 갱신</button>
+          <button id="lb-btn-shiftee" class="btn btn-shiftee" style="${hasShifteeView() ? '' : 'display:none;'}" onclick="window._lb.syncShifteeRemote()" title="시프티 근태·일정 데이터를 수동으로 가져옵니다 (어제~조회일 2일 치)">시프티 갱신</button>
           <button id="lb-btn-reload" class="btn btn-outline" onclick="window._lb.loadFromSupabase(true)" title="저장된 최신 현황을 다시 불러옵니다">새로고침</button>
           <button id="lb-btn-clear" class="btn btn-outline" onclick="window._lb.clearFilters()">필터 초기화</button>
         </div>
         <div class="lb-bar-right">
-          <button class="btn btn-outline btn-sm" onclick="window._lb.downloadEmCsv()" title="현재 필터 적용된 행을 EM 양식(A~G열 고정 + 우측 참고 컬럼) CSV로 다운로드">EM CSV</button>
-          <button class="btn btn-outline btn-sm" onclick="window._lb.downloadAllCsv()" title="현재 필터 적용된 전체 19개 컬럼을 CSV로 다운로드">전체 CSV</button>
+          <button id="lb-btn-csv" class="btn btn-outline btn-sm" onclick="window._lb.downloadMainCsv()" title="현재 필터 적용된 현황을 CSV로 다운로드">CSV 다운로드</button>
+          <button id="lb-btn-sft-raw-view" class="btn btn-sft-raw btn-sm" style="${hasShifteeRaw() ? '' : 'display:none;'}" onclick="window._lb.openShifteeRawModal()" title="타각현황 JOIN과 무관하게 시프티 전체 Raw 데이터를 조회합니다">시프티 Raw 조회</button>
+          <button id="lb-btn-sft-raw-csv" class="btn btn-outline btn-sm" style="${hasShifteeRaw() ? '' : 'display:none;'}" onclick="window._lb.downloadShifteeRawCsv(false)" title="조회일 시프티 전체 Raw 데이터를 CSV로 다운로드합니다">시프티 Raw CSV</button>
           <input type="file" id="lb-excel-input" accept=".xlsx,.xls" style="display:none;" onchange="window._lb.onManualExcelUpload(event)">
           <button class="btn btn-outline btn-sm" onclick="document.getElementById('lb-excel-input').click()" title="출근부 엑셀 파일 직접 업로드">엑셀 업로드</button>
           <button class="btn btn-outline btn-sm" onclick="window._lb.resetAllColWidths()" title="컬럼 너비를 기본값으로 되돌립니다">너비 초기화</button>
@@ -550,7 +654,7 @@
             <colgroup id="lb-colgroup"></colgroup>
             <thead id="lb-thead"></thead>
             <tbody id="lb-tbody">
-              <tr><td colspan="${COL_NAMES.length}" class="empty-row">데이터를 불러오는 중입니다...</td></tr>
+              <tr><td colspan="${getColNames().length}" class="empty-row">데이터를 불러오는 중입니다...</td></tr>
             </tbody>
           </table>
         </div>
@@ -591,6 +695,7 @@
               <button class="lb-tab active" data-tab="excl" onclick="window._lb.switchSettingsTab('excl')">타각 제외 ID</button>
               <button class="lb-tab" data-tab="auto" onclick="window._lb.switchSettingsTab('auto')">자동 갱신</button>
               <button class="lb-tab" data-tab="sql" onclick="window._lb.switchSettingsTab('sql')">조회 쿼리 / 출근부 경로</button>
+              <button id="lb-tab-btn-sftperm" class="lb-tab" data-tab="sftperm" style="display:none;" onclick="window._lb.switchSettingsTab('sftperm')">시프티 권한</button>
             </div>
 
             <!-- 탭 1: 제외 ID -->
@@ -648,9 +753,117 @@
                 <button id="lb-btn-sql-save" class="btn btn-primary" onclick="window._lb.saveSqlConfig()">쿼리 및 경로 저장</button>
               </div>
             </div>
+
+            <!-- 탭 4: 시프티 권한 (ADMIN 전용) -->
+            <div id="lb-stab-sftperm" style="display:none;">
+              <p style="font-size:12px;color:var(--text-sub);margin-bottom:10px;line-height:1.5;">
+                시프티 근태 정보는 민감 정보로, 아래 권한이 체크된 ID만 열람할 수 있습니다. (ADMIN 본인도 필요 시 체크 · Settings &gt; 사용자 및 권한 관리와 동일하게 연동됩니다)
+              </p>
+              <div id="lb-sftperm-schema-warn" style="display:none;background:#FCE8E6;color:#991B1B;border:1px solid #F6C7C2;border-radius:4px;padding:9px 11px;font-size:12px;margin-bottom:10px;">
+                app_users 테이블에 시프티 권한 컬럼(can_shiftee_view, can_shiftee_raw)이 아직 생성되지 않았습니다. Supabase SQL Editor에서 ALTER TABLE SQL을 먼저 실행해 주세요.
+              </div>
+              <div class="lb-perm-box">
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+                  <input type="text" id="lb-sp-id" list="lb-sftperm-datalist" class="form-control" style="flex:1;min-width:170px;height:32px;" placeholder="로그인 ID 입력 또는 선택">
+                  <datalist id="lb-sftperm-datalist"></datalist>
+                  <button class="btn btn-primary" onclick="window._lb.saveShifteePermFromForm()">권한 저장</button>
+                </div>
+                <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;font-weight:600;color:var(--text-main);">
+                  <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input type="checkbox" id="lb-sp-view" checked onchange="window._lb.onPermFormChkChange('view')"> 시프티 활성화
+                  </label>
+                  <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input type="checkbox" id="lb-sp-raw" onchange="window._lb.onPermFormChkChange('raw')"> 시프티 전체 데이터 조회 및 다운로드
+                  </label>
+                </div>
+              </div>
+              <div class="lb-excl-list" style="max-height:240px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>로그인 ID</th>
+                      <th>이름</th>
+                      <th style="width:76px;">등급</th>
+                      <th style="width:96px;text-align:center;">시프티 활성화</th>
+                      <th style="width:155px;text-align:center;">전체 데이터 조회·다운</th>
+                      <th style="width:64px;text-align:center;">해제</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lb-sftperm-tbody"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
           <div class="modal-ft">
             <button class="btn btn-outline" onclick="window.closeModal('modal-labor-settings')">닫기</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 시프티 전체 Raw 데이터 조회 모달 (시프티 전체 데이터 조회 및 다운로드 권한 전용) -->
+      <div class="modal-backdrop" id="modal-shiftee-raw">
+        <div class="modal" style="max-width:1280px;width:96%;">
+          <div class="modal-hd">
+            <span id="lb-raw-modal-title">시프티 전체 Raw 데이터</span>
+            <button class="modal-close" onclick="window.closeModal('modal-shiftee-raw')">&times;</button>
+          </div>
+          <div class="modal-bd">
+            <div class="lb-raw-toolbar">
+              <div class="lb-raw-filters">
+                <input type="text" id="lb-raw-q" style="width:200px;" placeholder="UID / 성명 / 지점 / 직무 검색..." oninput="window._lb.renderShifteeRawTable()">
+                <select id="lb-raw-center" onchange="window._lb.renderShifteeRawTable()">
+                  <option value="">센터 전체</option>
+                  <option value="DC11-1">DC11-1</option>
+                  <option value="DC11-2">DC11-2</option>
+                  <option value="공통(Daily)">공통(Daily)</option>
+                  <option value="기타">기타</option>
+                </select>
+                <select id="lb-raw-match" onchange="window._lb.renderShifteeRawTable()">
+                  <option value="">매칭 여부 전체</option>
+                  <option value="NO">타각현황 미매칭(누락 확인)</option>
+                  <option value="YES">타각현황 매칭됨</option>
+                </select>
+                <select id="lb-raw-status" onchange="window._lb.renderShifteeRawTable()">
+                  <option value="">시프티상태 전체</option>
+                </select>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span id="lb-raw-count" style="font-size:12px;font-weight:700;color:var(--ms-navy);margin-right:4px;">0건</span>
+                <button class="btn btn-outline btn-sm" onclick="window._lb.copyShifteeRawRows()">목록 복사</button>
+                <button class="btn btn-shiftee btn-sm" onclick="window._lb.downloadShifteeRawCsv(true)">Raw CSV 다운로드</button>
+              </div>
+            </div>
+            <div class="lb-raw-scroll">
+              <table class="lb-raw-table">
+                <thead>
+                  <tr>
+                    <th style="width:44px;text-align:center;">No.</th>
+                    <th>타각매칭</th>
+                    <th>센터구분</th>
+                    <th>시프티지점</th>
+                    <th>직무</th>
+                    <th>UID</th>
+                    <th>성명</th>
+                    <th>시프티상태</th>
+                    <th>SHIFT</th>
+                    <th style="text-align:right;">WORKING HOURS</th>
+                    <th>START TIME</th>
+                    <th>END TIME</th>
+                    <th style="text-align:right;">OT HOURS</th>
+                    <th>원본일정</th>
+                    <th>시프티출근</th>
+                    <th>시프티퇴근</th>
+                    <th>시프티휴가</th>
+                    <th>유급시간</th>
+                    <th>비고</th>
+                  </tr>
+                </thead>
+                <tbody id="lb-raw-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="modal-ft">
+            <button class="btn btn-outline" onclick="window.closeModal('modal-shiftee-raw')">닫기</button>
           </div>
         </div>
       </div>
@@ -721,7 +934,7 @@
     closeFilterPop();
     closeCtxMenu();
     const ths = document.querySelectorAll('#lb-thead th');
-    if (ths.length === COL_NAMES.length) {
+    if (ths.length === getColNames().length) {
       ths.forEach((th, idx) => {
         if (th.offsetWidth >= MIN_COL_WIDTH) L.colWidths[idx] = th.offsetWidth;
       });
@@ -732,7 +945,7 @@
     L.resizing = {
       colIdx,
       startX: e.clientX,
-      startW: L.colWidths[colIdx] || DEFAULT_COL_WIDTHS[colIdx],
+      startW: L.colWidths[colIdx] || getDefaultColWidths()[colIdx],
       handleEl
     };
     document.body.classList.add('lb-resizing-col');
@@ -741,15 +954,17 @@
   function resetSingleColWidth(e, colIdx) {
     e.stopPropagation();
     e.preventDefault();
-    L.colWidths[colIdx] = DEFAULT_COL_WIDTHS[colIdx];
+    const defW = getDefaultColWidths();
+    const names = getColNames();
+    L.colWidths[colIdx] = defW[colIdx];
     L.lastResizeAt = Date.now();
     applyColWidthsToDom();
     saveColWidths();
-    window.showToast(`[${COL_NAMES[colIdx]}] 열 너비가 기본값으로 복원되었습니다.`);
+    window.showToast(`[${names[colIdx]}] 열 너비가 기본값으로 복원되었습니다.`);
   }
 
   function resetAllColWidths() {
-    L.colWidths = DEFAULT_COL_WIDTHS.slice();
+    L.colWidths = getDefaultColWidths().slice();
     applyColWidthsToDom();
     saveColWidths();
     window.showToast('컬럼 너비가 초기화되었습니다.');
@@ -927,6 +1142,10 @@
 
   async function syncShifteeRemote() {
     if (L.busy) return;
+    if (!hasShifteeView()) {
+      window.showToast('시프티 권한이 없는 계정입니다.', 'err');
+      return;
+    }
     await checkBridgeHeartbeat();
     if (!L.bridgeOnline) {
       if (!confirm('현재 비동기화 상태입니다. 그래도 시프티 갱신을 요청하시겠습니까?')) return;
@@ -953,19 +1172,40 @@
     }
   }
 
+  function applyPermButtonsVisibility() {
+    const canView = hasShifteeView();
+    const canRaw = hasShifteeRaw();
+    const bSft = document.getElementById('lb-btn-shiftee');
+    const bRawView = document.getElementById('lb-btn-sft-raw-view');
+    const bRawCsv = document.getElementById('lb-btn-sft-raw-csv');
+    if (bSft) bSft.style.display = canView ? '' : 'none';
+    if (bRawView) bRawView.style.display = canRaw ? '' : 'none';
+    if (bRawCsv) bRawCsv.style.display = canRaw ? '' : 'none';
+  }
+
   // ================= Supabase 공유 데이터 로드 =================
   async function loadFromSupabase(showNotify) {
     const sk = encodeURIComponent(L.storerkey);
     const wd = encodeURIComponent(L.workDate);
     try {
-      const [rosters, stamps, excluded, metas, shifteeRows, shifteeMetas] = await Promise.all([
+      const canView = hasShifteeView();
+      const reqs = [
         window.sceFetch(`labor_rosters?storerkey=eq.${sk}&work_date=eq.${wd}&order=row_seq.asc&limit=5000`),
         window.sceFetch(`labor_stamps?storerkey=eq.${sk}&work_date=eq.${wd}&limit=5000`),
         window.sceFetch(`labor_excluded_ids?storerkey=eq.${sk}&order=worker_id.asc&limit=2000`),
-        window.sceFetch(`labor_sync_meta?storerkey=eq.${sk}&work_date=eq.${wd}&limit=1`),
-        window.sceFetch(`labor_shiftee?work_date=eq.${wd}&limit=5000`).catch(() => []),
-        window.sceFetch(`labor_shiftee_meta?work_date=eq.${wd}&limit=1`).catch(() => [])
-      ]);
+        window.sceFetch(`labor_sync_meta?storerkey=eq.${sk}&work_date=eq.${wd}&limit=1`)
+      ];
+      if (canView) {
+        reqs.push(
+          window.sceFetch(`labor_shiftee?work_date=eq.${wd}&limit=5000`).catch(() => []),
+          window.sceFetch(`labor_shiftee_meta?work_date=eq.${wd}&limit=1`).catch(() => [])
+        );
+      }
+
+      const resArr = await Promise.all(reqs);
+      const [rosters, stamps, excluded, metas] = resArr;
+      const shifteeRows = canView ? resArr[4] : [];
+      const shifteeMetas = canView ? resArr[5] : [];
 
       L.rosterData = rosters || [];
       L.stampMap = new Map();
@@ -975,10 +1215,11 @@
       (excluded || []).forEach((ex) => L.excludedMap.set(String(ex.worker_id || '').toUpperCase(), ex.memo || ''));
 
       L.meta = (metas && metas.length) ? metas[0] : null;
-      L.shifteeRows = Array.isArray(shifteeRows) ? shifteeRows : [];
-      L.shifteeMeta = (Array.isArray(shifteeMetas) && shifteeMetas.length) ? shifteeMetas[0] : null;
-      L.shifteeLoaded = L.shifteeRows.length > 0 || !!(L.shifteeMeta && L.shifteeMeta.synced_at && !L.shifteeMeta.last_error);
+      L.shifteeRows = (canView && Array.isArray(shifteeRows)) ? shifteeRows : [];
+      L.shifteeMeta = (canView && Array.isArray(shifteeMetas) && shifteeMetas.length) ? shifteeMetas[0] : null;
+      L.shifteeLoaded = canView && (L.shifteeRows.length > 0 || !!(L.shifteeMeta && L.shifteeMeta.synced_at && !L.shifteeMeta.last_error));
 
+      applyPermButtonsVisibility();
       rebuildAndRender();
       if (showNotify) window.showToast('최신 현황을 불러왔습니다.');
     } catch (err) {
@@ -1141,19 +1382,21 @@
 
   // ================= 7단계 상태 분류 & 렌더링 =================
   function rebuildAndRender() {
+    const canView = hasShifteeView();
+    const canRaw = hasShifteeRaw();
     const isToday = L.workDate === todayYMD();
     const isDBLoaded = !!(L.meta && L.meta.stamp_synced_at) || L.stampMap.size > 0;
 
     const rosterIdSet = new Set();
     L.rosterData.forEach((item) => rosterIdSet.add(String(item.worker_id || '').toUpperCase()));
 
-    const sftIdx = buildShifteeIndexes();
+    const sftIdx = canView ? buildShifteeIndexes() : { byUid: new Map(), byName: new Map() };
     const matchedEmpIds = new Set();
     const matchedRowIds = new Set();
 
     const buckets = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] };
 
-    // [A] 출근부 기준 매칭 (LEFT JOIN: MWMS 타각 현황 유지 + 시프티 데이터 병합)
+    // [A] 출근부 기준 매칭 (권한자만 시프티 LEFT JOIN 병합)
     for (const item of L.rosterData) {
       const id = String(item.worker_id || '(ID미배정)').toUpperCase();
       const st = isDBLoaded ? L.stampMap.get(id) : null;
@@ -1227,15 +1470,18 @@
         }
       }
 
-      const sftMatch = matchShifteeForRow(
-        item.worker_type, id, item.worker_name, sftIdx, matchedEmpIds, matchedRowIds
-      );
-
-      buckets[bucket].push([
+      const baseRow = [
         '', statusText, item.worker_type || '', item.team || '', id,
-        item.worker_name || '', item.detail || '', item.note || '', taskText, hourText,
-        ...shifteeColsFromMatch(sftMatch)
-      ]);
+        item.worker_name || '', item.detail || '', item.note || '', taskText, hourText
+      ];
+      if (canView) {
+        const sftMatch = matchShifteeForRow(
+          item.worker_type, id, item.worker_name, sftIdx, matchedEmpIds, matchedRowIds
+        );
+        buckets[bucket].push(baseRow.concat(shifteeColsFromMatch(sftMatch)));
+      } else {
+        buckets[bucket].push(baseRow);
+      }
     }
 
     // [B] DB에는 있으나 출근부에 없는 ID
@@ -1251,39 +1497,43 @@
         else if (st.last_any_type === 'END') dbDetail = '705 종료 완료';
 
         const memoName = isExcluded ? (L.excludedMap.get(dbID) || '제외 등록') : '(출근부 없음)';
-        const sftMatch = matchShifteeForRow(
-          '미등록', dbID, isExcluded ? memoName : '', sftIdx, matchedEmpIds, matchedRowIds
-        );
+        const baseRow = isExcluded
+          ? ['', '타각제외', '미등록', '-', dbID, memoName, dbDetail, '출근부 없음', taskText, hourText]
+          : ['', '추가 사용 ID', '미등록', '-', dbID, '(출근부 없음)', dbDetail, '제외 대상 시 우클릭 등록', taskText, hourText];
 
-        if (isExcluded) {
-          buckets[7].push([
-            '', '타각제외', '미등록', '-', dbID, memoName, dbDetail, '출근부 없음', taskText, hourText,
-            ...shifteeColsFromMatch(sftMatch)
-          ]);
+        if (canView) {
+          const sftMatch = matchShifteeForRow(
+            '미등록', dbID, isExcluded ? memoName : '', sftIdx, matchedEmpIds, matchedRowIds
+          );
+          buckets[isExcluded ? 7 : 4].push(baseRow.concat(shifteeColsFromMatch(sftMatch)));
         } else {
-          buckets[4].push([
-            '', '추가 사용 ID', '미등록', '-', dbID, '(출근부 없음)', dbDetail, '제외 대상 시 우클릭 등록', taskText, hourText,
-            ...shifteeColsFromMatch(sftMatch)
-          ]);
+          buckets[isExcluded ? 7 : 4].push(baseRow);
         }
       }
     }
 
-    // [C] 출근부 미등록(시프티 출근): 시프티 출근 타각은 있으나 MWMS 타각 현황에 매칭되지 않은 인원
-    L.shifteeUnmatchedRows = L.shifteeRows
-      .filter((s) => {
-        if (!isShifteeClockedIn(s)) return false;
-        if (s.id != null && matchedRowIds.has(s.id)) return false;
-        if (s.shiftee_emp_id && matchedEmpIds.has(String(s.shiftee_emp_id))) return false;
-        return true;
-      })
-      .sort((a, b) => {
-        const cCmp = String(a.center_group || '').localeCompare(String(b.center_group || ''), 'ko');
-        if (cCmp !== 0) return cCmp;
-        const lCmp = String(a.location_name || '').localeCompare(String(b.location_name || ''), 'ko');
-        if (lCmp !== 0) return lCmp;
-        return String(a.emp_name || '').localeCompare(String(b.emp_name || ''), 'ko');
-      });
+    L.shifteeMatchedRowIds = matchedRowIds;
+    L.shifteeMatchedEmpIds = matchedEmpIds;
+
+    // [C] 출근부 미등록(시프티 출근): 시프티 전체 데이터 권한자만 표시
+    if (canRaw) {
+      L.shifteeUnmatchedRows = L.shifteeRows
+        .filter((s) => {
+          if (!isShifteeClockedIn(s)) return false;
+          if (s.id != null && matchedRowIds.has(s.id)) return false;
+          if (s.shiftee_emp_id && matchedEmpIds.has(String(s.shiftee_emp_id))) return false;
+          return true;
+        })
+        .sort((a, b) => {
+          const cCmp = String(a.center_group || '').localeCompare(String(b.center_group || ''), 'ko');
+          if (cCmp !== 0) return cCmp;
+          const lCmp = String(a.location_name || '').localeCompare(String(b.location_name || ''), 'ko');
+          if (lCmp !== 0) return lCmp;
+          return String(a.emp_name || '').localeCompare(String(b.emp_name || ''), 'ko');
+        });
+    } else {
+      L.shifteeUnmatchedRows = [];
+    }
 
     L.allRows = [
       ...buckets[1], ...buckets[2], ...buckets[3],
@@ -1301,7 +1551,7 @@
     const arrowEl = document.getElementById('lb-unreg-arrow');
     if (!box || !tbody) return;
 
-    const list = L.shifteeUnmatchedRows || [];
+    const list = hasShifteeRaw() ? (L.shifteeUnmatchedRows || []) : [];
     if (!list.length) {
       box.classList.remove('show', 'open');
       tbody.innerHTML = '';
@@ -1339,6 +1589,7 @@
   }
 
   function toggleUnregPanel(forceOpen) {
+    if (!hasShifteeRaw()) return;
     L.shifteeUnmatchedOpen = (typeof forceOpen === 'boolean') ? forceOpen : !L.shifteeUnmatchedOpen;
     renderUnregPanel();
   }
@@ -1347,6 +1598,7 @@
     for (const key of Object.keys(L.colFilters)) {
       const cIdx = Number(key);
       if (cIdx === skipCol) continue;
+      if (cIdx >= row.length) continue;
       const allowed = L.colFilters[cIdx];
       if (!allowed.has(normFilterVal(row[cIdx]))) return false;
     }
@@ -1367,8 +1619,9 @@
   function renderHeader() {
     const thead = document.getElementById('lb-thead');
     if (!thead) return;
+    const colNames = getColNames();
     let html = '<tr>';
-    COL_NAMES.forEach((name, idx) => {
+    colNames.forEach((name, idx) => {
       const resizerHtml = `<span class="lb-col-resizer" data-resize-col="${idx}" title="드래그: 너비 조절 / 더블클릭: 기본 너비" onmousedown="window._lb.startColResize(event, ${idx})" ondblclick="window._lb.resetSingleColWidth(event, ${idx})" onclick="event.stopPropagation()"></span>`;
       if (idx === 0) {
         html += `<th style="text-align:center;">${esc(name)}${resizerHtml}</th>`;
@@ -1398,11 +1651,14 @@
   }
 
   function renderTable() {
+    const canView = hasShifteeView();
+    const canRaw = hasShifteeRaw();
+    const colNames = getColNames();
     renderColgroup();
     renderHeader();
 
     let rows = L.allRows.filter((r) => rowMatchesFilters(r, -1));
-    if (L.sortCol >= 1) {
+    if (L.sortCol >= 1 && L.sortCol < colNames.length) {
       const c = L.sortCol;
       const dir = L.sortDir === 'desc' ? -1 : 1;
       rows = rows.slice().sort((a, b) =>
@@ -1420,7 +1676,7 @@
       const emptyMsg = L.allRows.length
         ? '필터 조건에 맞는 항목이 없습니다.'
         : '조회된 출근부/타각 데이터가 없습니다. [출근부 갱신] 또는 [현황 갱신]을 눌러 주세요.';
-      tbody.innerHTML = `<tr><td colspan="${COL_NAMES.length}" class="empty-row">${esc(emptyMsg)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${colNames.length}" class="empty-row">${esc(emptyMsg)}</td></tr>`;
     } else {
       const htmlArr = rows.map((r, i) => {
         if (r[2] !== '미등록') cntRoster++;
@@ -1434,15 +1690,28 @@
         else if (st === '타각 종료 완료') cntEnded++;
         else if (st === '타각제외') cntExcl++;
 
-        const sftSt = r[10] || '-';
-        if (L.shifteeLoaded && r[2] !== '미등록') {
-          if (sftSt === '미매칭') cntSftUnmatched++;
-          else if (sftSt !== '-') cntSftMatched++;
+        let sftCellsHtml = '';
+        if (canView) {
+          const sftSt = r[10] || '-';
+          if (L.shifteeLoaded && r[2] !== '미등록') {
+            if (sftSt === '미매칭') cntSftUnmatched++;
+            else if (sftSt !== '-') cntSftMatched++;
+          }
+          const sftBadgeHtml = (sftSt && sftSt !== '-')
+            ? `<span class="lb-sft ${shifteeBadgeClass(sftSt)}">${esc(sftSt)}</span>`
+            : `<span style="color:var(--text-muted);">-</span>`;
+          sftCellsHtml = `
+            <td class="lb-sft-sep" data-col="10" title="${esc(sftSt)}">${sftBadgeHtml}</td>
+            <td data-col="11" title="${esc(r[11] || '')}">${esc(r[11] || '')}</td>
+            <td data-col="12" title="${esc(r[12] || '')}" style="text-align:right;font-variant-numeric:tabular-nums;font-weight:600;">${esc(r[12] || '')}</td>
+            <td data-col="13" title="${esc(r[13] || '')}" style="font-variant-numeric:tabular-nums;">${esc(r[13] || '')}</td>
+            <td data-col="14" title="${esc(r[14] || '')}" style="font-variant-numeric:tabular-nums;">${esc(r[14] || '')}</td>
+            <td data-col="15" title="${esc(r[15] || '')}" style="text-align:right;font-variant-numeric:tabular-nums;${Number(r[15]) > 0 ? 'color:#B45309;font-weight:700;' : ''}">${esc(r[15] || '')}</td>
+            <td data-col="16" title="${esc(r[16] || '')}" style="color:#6B21A8;">${esc(r[16] || '')}</td>
+            <td data-col="17" title="${esc(r[17] || '')}" style="font-variant-numeric:tabular-nums;color:var(--text-sub);">${esc(r[17] || '')}</td>
+            <td data-col="18" title="${esc(r[18] || '')}" style="color:var(--text-sub);">${esc(r[18] || '')}</td>
+          `;
         }
-
-        const sftCellHtml = (sftSt && sftSt !== '-')
-          ? `<span class="lb-sft ${shifteeBadgeClass(sftSt)}">${esc(sftSt)}</span>`
-          : `<span style="color:var(--text-muted);">-</span>`;
 
         return `<tr data-row="${i}">
           <td class="lb-num" data-col="0">${i + 1}</td>
@@ -1455,15 +1724,7 @@
           <td data-col="7" title="${esc(r[7])}" style="color:var(--text-sub);">${esc(r[7])}</td>
           <td data-col="8" title="${esc(r[8])}" style="font-family:Consolas,monospace;font-size:12px;">${esc(r[8])}</td>
           <td data-col="9" title="${esc(r[9])}" style="font-variant-numeric:tabular-nums;">${esc(r[9])}</td>
-          <td class="lb-sft-sep" data-col="10" title="${esc(sftSt)}">${sftCellHtml}</td>
-          <td data-col="11" title="${esc(r[11])}">${esc(r[11])}</td>
-          <td data-col="12" title="${esc(r[12])}" style="text-align:right;font-variant-numeric:tabular-nums;font-weight:600;">${esc(r[12])}</td>
-          <td data-col="13" title="${esc(r[13])}" style="font-variant-numeric:tabular-nums;">${esc(r[13])}</td>
-          <td data-col="14" title="${esc(r[14])}" style="font-variant-numeric:tabular-nums;">${esc(r[14])}</td>
-          <td data-col="15" title="${esc(r[15])}" style="text-align:right;font-variant-numeric:tabular-nums;${Number(r[15]) > 0 ? 'color:#B45309;font-weight:700;' : ''}">${esc(r[15])}</td>
-          <td data-col="16" title="${esc(r[16])}" style="color:#6B21A8;">${esc(r[16])}</td>
-          <td data-col="17" title="${esc(r[17])}" style="font-variant-numeric:tabular-nums;color:var(--text-sub);">${esc(r[17])}</td>
-          <td data-col="18" title="${esc(r[18])}" style="color:var(--text-sub);">${esc(r[18])}</td>
+          ${sftCellsHtml}
         </tr>`;
       });
       tbody.innerHTML = htmlArr.join('');
@@ -1483,10 +1744,10 @@
     const isDBLoaded = !!(L.meta && L.meta.stamp_synced_at) || L.stampMap.size > 0;
     const totalRoster = L.rosterData.length;
     const unregCnt = L.shifteeUnmatchedRows.length;
-    const sftKpiHtml = L.shifteeLoaded ? `
+    const sftKpiHtml = (canView && L.shifteeLoaded) ? `
       <span class="lb-kpi k-sft-ok">시프티 매칭 <b>${cntSftMatched}</b></span>
       ${cntSftUnmatched > 0 ? `<span class="lb-kpi k-sft-miss">시프티 미매칭 <b>${cntSftUnmatched}</b></span>` : ''}
-      ${unregCnt > 0 ? `<span class="lb-kpi k-sft-unreg" onclick="window._lb.toggleUnregPanel()" title="클릭하여 출근부 미등록(시프티 출근) 목록 펼치기/접기">출근부 미등록(시프티 출근) <b>${unregCnt}</b></span>` : ''}
+      ${(canRaw && unregCnt > 0) ? `<span class="lb-kpi k-sft-unreg" onclick="window._lb.toggleUnregPanel()" title="클릭하여 출근부 미등록(시프티 출근) 목록 펼치기/접기">출근부 미등록(시프티 출근) <b>${unregCnt}</b></span>` : ''}
     ` : '';
 
     const kpiEl = document.getElementById('lb-kpis');
@@ -1518,11 +1779,14 @@
       const rTime = L.meta && L.meta.roster_synced_at ? formatTimeHMS(L.meta.roster_synced_at) : '미로드';
       const rSrc = L.meta && L.meta.roster_source ? ` (${L.meta.roster_source})` : '';
       const sTime = L.meta && L.meta.stamp_synced_at ? formatTimeHMS(L.meta.stamp_synced_at) : '미조회';
-      const sftTime = L.shifteeMeta && L.shifteeMeta.synced_at ? formatTimeHMS(L.shifteeMeta.synced_at) : '미조회';
-      const sftErr = L.shifteeMeta && L.shifteeMeta.last_error ? L.shifteeMeta.last_error : '';
-      const sftInfoHtml = sftErr
-        ? `<span style="color:var(--danger);font-weight:700;" title="${esc(sftErr)}">시프티: 오류 (${esc(sftTime)})</span>`
-        : `<span>시프티: <strong>${esc(sftTime)}</strong>${L.shifteeRows.length ? ` (${L.shifteeRows.length}건)` : ''}</span>`;
+      let sftInfoHtml = '';
+      if (canView) {
+        const sftTime = L.shifteeMeta && L.shifteeMeta.synced_at ? formatTimeHMS(L.shifteeMeta.synced_at) : '미조회';
+        const sftErr = L.shifteeMeta && L.shifteeMeta.last_error ? L.shifteeMeta.last_error : '';
+        sftInfoHtml = sftErr
+          ? `<span style="color:var(--danger);font-weight:700;" title="${esc(sftErr)}">시프티: 오류 (${esc(sftTime)})</span>`
+          : `<span>시프티: <strong>${esc(sftTime)}</strong>${L.shifteeRows.length ? ` (${L.shifteeRows.length}건)` : ''}</span>`;
+      }
       metaEl.innerHTML = `
         <span>출근부: <strong>${esc(rTime)}</strong>${esc(rSrc)}</span>
         <span>현황: <strong>${esc(sTime)}</strong></span>
@@ -1532,7 +1796,7 @@
     }
   }
 
-  // ================= CSV 다운로드 (EM CSV / 전체 CSV / 미등록 CSV) =================
+  // ================= CSV 다운로드 & 시프티 Raw 전체 조회 모달 =================
   function csvCell(v) {
     const s = String(v == null ? '' : v);
     if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
@@ -1555,48 +1819,200 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function downloadEmCsv() {
+  function downloadMainCsv() {
     if (!L.visibleRows.length) {
       window.showToast('다운로드할 데이터가 없습니다.', 'err');
+      return;
+    }
+    const colNames = getColNames();
+    const headers = ['DATE', ...colNames];
+    const body = L.visibleRows.map((r, i) => [L.workDate, String(i + 1), ...r.slice(1, colNames.length)]);
+    const prefix = hasShifteeView() ? 'MWMS_Labor_Shiftee' : 'MWMS_Labor';
+    triggerCsvDownload(`${prefix}_${L.workDate}_${L.storerkey}.csv`, headers, body);
+    window.showToast(`CSV 다운로드 완료 (${body.length}건)`);
+  }
+
+  function isShifteeRowMatched(s) {
+    if (!s) return false;
+    if (s.id != null && L.shifteeMatchedRowIds.has(s.id)) return true;
+    if (s.shiftee_emp_id && L.shifteeMatchedEmpIds.has(String(s.shiftee_emp_id))) return true;
+    return false;
+  }
+
+  function getSortedShifteeRawRows() {
+    return (L.shifteeRows || []).slice().sort((a, b) => {
+      const cCmp = String(a.center_group || '').localeCompare(String(b.center_group || ''), 'ko');
+      if (cCmp !== 0) return cCmp;
+      const lCmp = String(a.location_name || '').localeCompare(String(b.location_name || ''), 'ko');
+      if (lCmp !== 0) return lCmp;
+      return String(a.emp_name || '').localeCompare(String(b.emp_name || ''), 'ko');
+    });
+  }
+
+  function openShifteeRawModal() {
+    if (!hasShifteeRaw()) {
+      window.showToast('시프티 전체 데이터 조회 권한이 없습니다.', 'err');
+      return;
+    }
+    const titleEl = document.getElementById('lb-raw-modal-title');
+    if (titleEl) titleEl.textContent = `시프티 전체 Raw 데이터 (${L.workDate} · 총 ${L.shifteeRows.length}건)`;
+
+    const qEl = document.getElementById('lb-raw-q');
+    const cEl = document.getElementById('lb-raw-center');
+    const mEl = document.getElementById('lb-raw-match');
+    const stEl = document.getElementById('lb-raw-status');
+    if (qEl) qEl.value = '';
+    if (cEl) cEl.value = '';
+    if (mEl) mEl.value = '';
+    if (stEl) {
+      const statuses = Array.from(new Set(L.shifteeRows.map((s) => String(s.stamp_status || '').trim()).filter(Boolean)))
+        .sort((a, b) => a.localeCompare(b, 'ko'));
+      stEl.innerHTML = '<option value="">시프티상태 전체</option>' +
+        statuses.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+      stEl.value = '';
+    }
+
+    renderShifteeRawTable();
+    window.openModal('modal-shiftee-raw');
+  }
+
+  function renderShifteeRawTable() {
+    if (!hasShifteeRaw()) return;
+    const q = (document.getElementById('lb-raw-q')?.value || '').trim().toLowerCase();
+    const center = document.getElementById('lb-raw-center')?.value || '';
+    const matchMode = document.getElementById('lb-raw-match')?.value || '';
+    const stVal = document.getElementById('lb-raw-status')?.value || '';
+
+    const allSorted = getSortedShifteeRawRows();
+    const filtered = allSorted.filter((s) => {
+      if (center && (s.center_group || '') !== center) return false;
+      if (stVal && (s.stamp_status || '') !== stVal) return false;
+      const matched = isShifteeRowMatched(s);
+      if (matchMode === 'YES' && !matched) return false;
+      if (matchMode === 'NO' && matched) return false;
+      if (q) {
+        const hay = `${s.shiftee_uid || ''} ${s.emp_name || ''} ${s.location_name || ''} ${s.position_name || ''} ${s.leave_name || ''} ${s.stamp_status || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    L.shifteeRawFiltered = filtered;
+    const cntEl = document.getElementById('lb-raw-count');
+    if (cntEl) {
+      const unmCnt = filtered.filter((s) => !isShifteeRowMatched(s)).length;
+      cntEl.textContent = `표시 ${filtered.length} / 전체 ${allSorted.length}건 (미매칭 ${unmCnt}건)`;
+    }
+
+    const tbody = document.getElementById('lb-raw-tbody');
+    if (!tbody) return;
+    if (!filtered.length) {
+      const msg = allSorted.length ? '조건에 맞는 시프티 데이터가 없습니다.' : '조회된 시프티 데이터가 없습니다. 먼저 [시프티 갱신]을 눌러 주세요.';
+      tbody.innerHTML = `<tr><td colspan="19" class="empty-row">${esc(msg)}</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered.map((s, i) => {
+      const matched = isShifteeRowMatched(s);
+      const matchBadge = matched
+        ? '<span class="lb-match-pill lb-match-yes">매칭</span>'
+        : '<span class="lb-match-pill lb-match-no">미매칭</span>';
+      return `<tr>
+        <td style="text-align:center;color:var(--text-muted);">${i + 1}</td>
+        <td>${matchBadge}</td>
+        <td>${esc(s.center_group || '')}</td>
+        <td>${esc(s.location_name || '')}</td>
+        <td>${esc(s.position_name || '')}</td>
+        <td style="font-weight:700;">${esc(s.shiftee_uid || '')}</td>
+        <td style="font-weight:700;">${esc(s.emp_name || '')}</td>
+        <td><span class="lb-sft ${shifteeBadgeClass(s.stamp_status)}">${esc(s.stamp_status || '-')}</span></td>
+        <td>${esc(s.shift_label || '')}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;font-weight:600;">${esc(formatShifteeNum(s.working_hours))}</td>
+        <td style="font-variant-numeric:tabular-nums;">${esc(s.start_time || '')}</td>
+        <td style="font-variant-numeric:tabular-nums;">${esc(s.end_time || '')}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;${Number(s.ot_hours) > 0 ? 'color:#B45309;font-weight:700;' : ''}">${esc(formatShifteeNum(s.ot_hours))}</td>
+        <td style="font-variant-numeric:tabular-nums;color:var(--text-sub);">${esc(s.orig_schedule || '')}</td>
+        <td style="font-variant-numeric:tabular-nums;">${esc(s.actual_clock_in || '')}</td>
+        <td style="font-variant-numeric:tabular-nums;">${esc(s.actual_clock_out || '')}</td>
+        <td style="color:#6B21A8;">${esc(s.leave_name || '')}</td>
+        <td>${esc(s.leave_paid_hours || '')}</td>
+        <td style="color:var(--text-sub);">${esc(s.note || '')}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function downloadShifteeRawCsv(useModalFilter) {
+    if (!hasShifteeRaw()) {
+      window.showToast('시프티 전체 데이터 다운로드 권한이 없습니다.', 'err');
+      return;
+    }
+    const list = useModalFilter ? (L.shifteeRawFiltered || []) : getSortedShifteeRawRows();
+    if (!list.length) {
+      window.showToast('다운로드할 시프티 Raw 데이터가 없습니다. 먼저 [시프티 갱신]을 실행해 주세요.', 'err');
       return;
     }
     const headers = [
-      'DATE', 'EMPLOYEE ID', 'SHIFT', 'WORKING HOURS', 'START TIME', 'END TIME', 'OT HOURS',
-      '이름', '직군', '배정', '타각상태', '시프티상태', '시프티휴가', '시프티출퇴근', '시프티지점', '조출·비고'
+      'DATE', 'EMPLOYEE ID', '성명', '타각현황매칭', '센터구분', '시프티지점', '직무',
+      '시프티상태', 'SHIFT', 'WORKING HOURS', 'START TIME', 'END TIME', 'OT HOURS',
+      '원본근무일정', '시프티출근', '시프티퇴근', '시프티휴가', '휴가유급시간', '비고'
     ];
-    const body = L.visibleRows.map((r) => [
-      L.workDate,
-      r[4] || '',
-      r[11] || '',
-      r[12] || '',
-      r[13] || '',
-      r[14] || '',
-      r[15] || '',
-      r[5] || '',
-      r[2] || '',
-      r[3] || '',
-      r[1] || '',
-      r[10] || '',
-      r[16] || '',
-      r[17] || '',
-      r[18] || '',
-      r[7] || ''
+    const body = list.map((s) => [
+      s.work_date || L.workDate,
+      s.shiftee_uid || '',
+      s.emp_name || '',
+      isShifteeRowMatched(s) ? '매칭' : '미매칭',
+      s.center_group || '',
+      s.location_name || '',
+      s.position_name || '',
+      s.stamp_status || '',
+      s.shift_label || '',
+      formatShifteeNum(s.working_hours),
+      s.start_time || '',
+      s.end_time || '',
+      formatShifteeNum(s.ot_hours),
+      s.orig_schedule || '',
+      s.actual_clock_in || '',
+      s.actual_clock_out || '',
+      s.leave_name || '',
+      s.leave_paid_hours || '',
+      s.note || ''
     ]);
-    triggerCsvDownload(`EM_Timeclock_${L.workDate}_${L.storerkey}.csv`, headers, body);
-    window.showToast(`EM CSV 다운로드 완료 (${body.length}건)`);
+    triggerCsvDownload(`Shiftee_Raw_${L.workDate}.csv`, headers, body);
+    window.showToast(`시프티 Raw CSV 다운로드 완료 (${body.length}건)`);
   }
 
-  function downloadAllCsv() {
-    if (!L.visibleRows.length) {
-      window.showToast('다운로드할 데이터가 없습니다.', 'err');
+  function copyShifteeRawRows() {
+    if (!hasShifteeRaw()) return;
+    const list = L.shifteeRawFiltered || [];
+    if (!list.length) {
+      window.showToast('복사할 시프티 데이터가 없습니다.', 'err');
       return;
     }
-    const body = L.visibleRows.map((r, i) => [String(i + 1), ...r.slice(1)]);
-    triggerCsvDownload(`MWMS_Labor_${L.workDate}_${L.storerkey}.csv`, COL_NAMES, body);
-    window.showToast(`전체 CSV 다운로드 완료 (${body.length}건)`);
+    const headers = [
+      'DATE', 'UID', '성명', '타각매칭', '센터구분', '시프티지점', '직무',
+      '시프티상태', 'SHIFT', 'WORKING HOURS', 'START TIME', 'END TIME', 'OT HOURS',
+      '원본일정', '시프티출근', '시프티퇴근', '시프티휴가', '유급시간', '비고'
+    ];
+    const lines = [headers.join('\t')];
+    for (const s of list) {
+      lines.push([
+        s.work_date || L.workDate, s.shiftee_uid || '', s.emp_name || '',
+        isShifteeRowMatched(s) ? '매칭' : '미매칭',
+        s.center_group || '', s.location_name || '', s.position_name || '',
+        s.stamp_status || '', s.shift_label || '', formatShifteeNum(s.working_hours),
+        s.start_time || '', s.end_time || '', formatShifteeNum(s.ot_hours),
+        s.orig_schedule || '', s.actual_clock_in || '', s.actual_clock_out || '',
+        s.leave_name || '', s.leave_paid_hours || '', s.note || ''
+      ].join('\t'));
+    }
+    copyText(lines.join('\r\n'), `시프티 Raw ${list.length}건 복사 완료`);
   }
 
   function downloadUnregCsv() {
+    if (!hasShifteeRaw()) {
+      window.showToast('시프티 전체 데이터 다운로드 권한이 없습니다.', 'err');
+      return;
+    }
     const list = L.shifteeUnmatchedRows || [];
     if (!list.length) {
       window.showToast('출근부 미등록 인원이 없습니다.', 'err');
@@ -1627,6 +2043,7 @@
   }
 
   function copyUnregRows() {
+    if (!hasShifteeRaw()) return;
     const list = L.shifteeUnmatchedRows || [];
     if (!list.length) {
       window.showToast('복사할 미등록 인원이 없습니다.', 'err');
@@ -1732,7 +2149,7 @@
 
   function copyCell(rIdx, cIdx) {
     const val = getCellVal(rIdx, cIdx);
-    copyText(val, `셀 복사 완료 [${COL_NAMES[cIdx]}]: ${val}`);
+    copyText(val, `셀 복사 완료 [${getColNames()[cIdx]}]: ${val}`);
   }
 
   function selectAllRows() {
@@ -1749,11 +2166,12 @@
       return;
     }
     const lines = [];
-    if (includeHeader) lines.push(COL_NAMES.join('\t'));
+    const colNames = getColNames();
+    if (includeHeader) lines.push(colNames.join('\t'));
     for (const rIdx of indices) {
       const row = L.visibleRows[rIdx];
       if (!row) continue;
-      const cells = [String(rIdx + 1), ...row.slice(1)];
+      const cells = [String(rIdx + 1), ...row.slice(1, colNames.length)];
       lines.push(cells.join('\t'));
     }
     copyText(lines.join('\r\n'), `${indices.length}건 복사 완료${includeHeader ? ' (헤더 포함)' : ''}`);
@@ -1769,7 +2187,7 @@
     const canExclude = rowId && rowId !== '(ID미배정)' && !L.excludedMap.has(rowId);
 
     let html = `
-      <button class="lb-ctx-item" onclick="window._lb.ctxCopyCell()">셀 복사 [${esc(COL_NAMES[cIdx])}: ${esc(preview)}] (더블클릭)</button>
+      <button class="lb-ctx-item" onclick="window._lb.ctxCopyCell()">셀 복사 [${esc(getColNames()[cIdx])}: ${esc(preview)}] (더블클릭)</button>
       <div class="lb-ctx-sep"></div>
       <button class="lb-ctx-item" onclick="window._lb.ctxCopyRows(false)">선택 행 복사 (Ctrl+C)</button>
       <button class="lb-ctx-item" onclick="window._lb.ctxCopyRows(true)">헤더 포함 복사 (Ctrl+Shift+C)</button>
@@ -2157,15 +2575,19 @@
     }
   }
 
-  // ================= 설정 모달 (제외 ID / 자동 갱신 / SQL 쿼리) =================
+  // ================= 설정 모달 (제외 ID / 자동 갱신 / SQL 쿼리 / 시프티 권한) =================
   async function openSettings() {
-    switchSettingsTab(L.activeSettingsTab || 'excl');
+    const isAdmin = getUserRole() === 'ADMIN';
+    const permTabBtn = document.getElementById('lb-tab-btn-sftperm');
+    if (permTabBtn) permTabBtn.style.display = isAdmin ? '' : 'none';
+
+    const initTab = (!isAdmin && L.activeSettingsTab === 'sftperm') ? 'excl' : (L.activeSettingsTab || 'excl');
+    switchSettingsTab(initTab);
     renderExcludedTable();
 
     document.getElementById('lb-set-auto-en').checked = L.autoEnabled;
     document.getElementById('lb-set-auto-min').value = L.autoMin;
 
-    const isAdmin = getUserRole() === 'ADMIN';
     document.getElementById('lb-sql-role-note').style.display = isAdmin ? 'none' : 'block';
     document.getElementById('lb-set-roster-src').disabled = !isAdmin;
     document.getElementById('lb-set-sql').disabled = !isAdmin;
@@ -2181,18 +2603,169 @@
       window.showToast('조회 설정 로드 실패: ' + err.message, 'err');
     }
 
+    if (isAdmin) {
+      await loadShifteePermUsers();
+    }
+
     window.openModal('modal-labor-settings');
   }
 
   function switchSettingsTab(tab) {
+    if (tab === 'sftperm' && getUserRole() !== 'ADMIN') tab = 'excl';
     L.activeSettingsTab = tab;
     document.querySelectorAll('#modal-labor-settings .lb-tab').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
-    ['excl', 'auto', 'sql'].forEach((t) => {
+    ['excl', 'auto', 'sql', 'sftperm'].forEach((t) => {
       const el = document.getElementById('lb-stab-' + t);
       if (el) el.style.display = t === tab ? 'block' : 'none';
     });
+  }
+
+  function onPermFormChkChange(kind) {
+    const vEl = document.getElementById('lb-sp-view');
+    const rEl = document.getElementById('lb-sp-raw');
+    if (!vEl || !rEl) return;
+    if (kind === 'raw' && rEl.checked) vEl.checked = true;
+    else if (kind === 'view' && !vEl.checked) rEl.checked = false;
+  }
+
+  async function loadShifteePermUsers() {
+    L.permSchemaMissing = false;
+    const warnEl = document.getElementById('lb-sftperm-schema-warn');
+    if (warnEl) warnEl.style.display = 'none';
+    try {
+      const rows = await window.sceFetch(
+        'app_users?select=id,login_id,display_name,role,is_active,can_shiftee_view,can_shiftee_raw&order=login_id.asc&limit=5000'
+      );
+      L.permUsersCache = Array.isArray(rows) ? rows : [];
+    } catch (err) {
+      L.permUsersCache = [];
+      L.permSchemaMissing = true;
+      if (warnEl) warnEl.style.display = 'block';
+    }
+    renderShifteePermPanel();
+  }
+
+  function renderShifteePermPanel() {
+    const dl = document.getElementById('lb-sftperm-datalist');
+    if (dl) {
+      dl.innerHTML = L.permUsersCache.map((u) =>
+        `<option value="${esc(u.login_id)}">${esc(u.display_name || '')} (${esc(u.role || '')})</option>`
+      ).join('');
+    }
+    const tbody = document.getElementById('lb-sftperm-tbody');
+    if (!tbody) return;
+    const granted = L.permUsersCache.filter((u) => !!(u.can_shiftee_view || u.can_shiftee_raw));
+    if (!granted.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-row" style="padding:18px !important;">시프티 권한이 부여된 계정이 없습니다.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = granted.map((u) => {
+      const isRaw = !!u.can_shiftee_raw;
+      const isView = !!(u.can_shiftee_view || isRaw);
+      return `<tr>
+        <td style="font-weight:700;">${esc(u.login_id)}</td>
+        <td>${esc(u.display_name || '')}</td>
+        <td>${esc(u.role || '')}</td>
+        <td style="text-align:center;">
+          <input type="checkbox" ${isView ? 'checked' : ''} onchange="window._lb.updateShifteePermRow(${u.id}, 'view', this.checked)">
+        </td>
+        <td style="text-align:center;">
+          <input type="checkbox" ${isRaw ? 'checked' : ''} onchange="window._lb.updateShifteePermRow(${u.id}, 'raw', this.checked)">
+        </td>
+        <td style="text-align:center;">
+          <button class="btn btn-danger-outline btn-sm" onclick="window._lb.revokeShifteePerm(${u.id})">해제</button>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  async function applyShifteePermPatch(targetUser, canView, canRaw) {
+    const finalRaw = !!canRaw;
+    const finalView = !!(canView || finalRaw);
+    await window.sceFetch(`app_users?id=eq.${encodeURIComponent(targetUser.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ can_shiftee_view: finalView, can_shiftee_raw: finalRaw })
+    });
+    targetUser.can_shiftee_view = finalView;
+    targetUser.can_shiftee_raw = finalRaw;
+    renderShifteePermPanel();
+
+    // 현재 로그인한 본인 계정의 권한을 변경한 경우 즉시 화면에 반영
+    if (String(targetUser.login_id || '').toLowerCase() === String(getUserLoginId() || '').toLowerCase()) {
+      const curU = window.mwms ? window.mwms.getUser() : null;
+      if (curU) {
+        curU.can_shiftee_view = finalView;
+        curU.can_shiftee_raw = finalRaw;
+      }
+      await loadUserShifteePerm();
+      loadColWidths();
+      applyPermButtonsVisibility();
+      await loadFromSupabase(false);
+    }
+  }
+
+  async function saveShifteePermFromForm() {
+    if (getUserRole() !== 'ADMIN') return;
+    if (L.permSchemaMissing) {
+      window.showToast('먼저 Supabase에서 app_users 권한 컬럼 SQL을 실행해 주세요.', 'err');
+      return;
+    }
+    const idEl = document.getElementById('lb-sp-id');
+    const rawId = (idEl?.value || '').trim();
+    if (!rawId) {
+      window.showToast('권한을 부여할 로그인 ID를 입력해 주세요.', 'err');
+      return;
+    }
+    const target = L.permUsersCache.find((u) => String(u.login_id || '').toLowerCase() === rawId.toLowerCase());
+    if (!target) {
+      window.showToast(`등록되지 않은 로그인 ID입니다: ${rawId}`, 'err');
+      return;
+    }
+    const canRaw = !!document.getElementById('lb-sp-raw')?.checked;
+    const canView = !!(document.getElementById('lb-sp-view')?.checked || canRaw);
+    try {
+      await applyShifteePermPatch(target, canView, canRaw);
+      if (idEl) idEl.value = '';
+      window.showToast(`[${target.login_id}] 시프티 권한이 저장되었습니다.`);
+    } catch (err) {
+      window.showToast('시프티 권한 저장 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function updateShifteePermRow(userId, kind, checked) {
+    if (getUserRole() !== 'ADMIN') return;
+    const target = L.permUsersCache.find((u) => u.id === userId);
+    if (!target) return;
+    let nextView = !!target.can_shiftee_view;
+    let nextRaw = !!target.can_shiftee_raw;
+    if (kind === 'view') {
+      nextView = !!checked;
+      if (!nextView) nextRaw = false;
+    } else if (kind === 'raw') {
+      nextRaw = !!checked;
+      if (nextRaw) nextView = true;
+    }
+    try {
+      await applyShifteePermPatch(target, nextView, nextRaw);
+      window.showToast(`[${target.login_id}] 권한 변경 완료`);
+    } catch (err) {
+      window.showToast('권한 변경 실패: ' + err.message, 'err');
+      renderShifteePermPanel();
+    }
+  }
+
+  async function revokeShifteePerm(userId) {
+    if (getUserRole() !== 'ADMIN') return;
+    const target = L.permUsersCache.find((u) => u.id === userId);
+    if (!target) return;
+    try {
+      await applyShifteePermPatch(target, false, false);
+      window.showToast(`[${target.login_id}] 시프티 권한이 해제되었습니다.`);
+    } catch (err) {
+      window.showToast('권한 해제 실패: ' + err.message, 'err');
+    }
   }
 
   function renderExcludedTable() {
@@ -2355,10 +2928,17 @@
     syncStampsRemote: () => syncStampsRemote(false),
     syncShifteeRemote,
     toggleUnregPanel,
-    downloadEmCsv,
-    downloadAllCsv,
+    downloadMainCsv,
+    openShifteeRawModal,
+    renderShifteeRawTable,
+    downloadShifteeRawCsv,
+    copyShifteeRawRows,
     downloadUnregCsv,
     copyUnregRows,
+    onPermFormChkChange,
+    saveShifteePermFromForm,
+    updateShifteePermRow,
+    revokeShifteePerm,
     loadFromSupabase,
     clearFilters,
     onManualExcelUpload,

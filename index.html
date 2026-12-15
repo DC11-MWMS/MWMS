@@ -736,6 +736,19 @@
           <label>기본 진입 브랜드 (Default StorerKey) *</label>
           <select id="mu-default-storer" class="form-control"></select>
         </div>
+        <div class="form-group">
+          <label>시프티(Shiftee) 근태 권한</label>
+          <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:4px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;margin:0;font-size:12.5px;font-weight:600;color:var(--text-main);">
+              <input type="checkbox" id="mu-shiftee-view" onchange="onUserShifteePermChange('view')"> 시프티 활성화
+              <span style="font-size:11px;font-weight:400;color:var(--text-muted);">(타각 현황 시프티 컬럼·갱신·CSV 포함)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;margin:0;font-size:12.5px;font-weight:600;color:var(--text-main);">
+              <input type="checkbox" id="mu-shiftee-raw" onchange="onUserShifteePermChange('raw')"> 시프티 전체 데이터 조회 및 다운로드
+              <span style="font-size:11px;font-weight:400;color:var(--text-muted);">(Raw 전체 조회·다운로드·미등록 확인)</span>
+            </label>
+          </div>
+        </div>
         <div class="form-group" style="margin-bottom:0;">
           <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
             <input type="checkbox" id="mu-active" checked> 계정 활성화
@@ -1710,13 +1723,14 @@
                 <th>권한</th>
                 <th>허용 브랜드</th>
                 <th>기본 브랜드</th>
+                <th>시프티 권한</th>
                 <th>상태</th>
                 <th>최근 로그인</th>
                 <th style="width:225px;">관리</th>
               </tr>
             </thead>
             <tbody id="users-tbody">
-              <tr><td colspan="9" class="empty-row">데이터를 불러오는 중입니다...</td></tr>
+              <tr><td colspan="10" class="empty-row">데이터를 불러오는 중입니다...</td></tr>
             </tbody>
           </table>
         </div>
@@ -1797,7 +1811,7 @@
     document.getElementById('users-count').textContent = `총 ${rows.length}명`;
     const tbody = document.getElementById('users-tbody');
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="9" class="empty-row">조건에 맞는 사용자가 없습니다.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10" class="empty-row">조건에 맞는 사용자가 없습니다.</td></tr>';
       updateBulkDeleteBtn();
       return;
     }
@@ -1814,6 +1828,14 @@
       const stBadge = u.is_active
         ? '<span class="badge badge-active">활성</span>'
         : '<span class="badge badge-inactive">비활성</span>';
+      let sftBadges = '';
+      if (u.can_shiftee_view || u.can_shiftee_raw) {
+        sftBadges += '<span class="badge" style="background:#CCFBF1;color:#0F766E;margin-right:3px;">활성화</span>';
+      }
+      if (u.can_shiftee_raw) {
+        sftBadges += '<span class="badge" style="background:#EDE9FE;color:#5B21B6;">전체/Raw</span>';
+      }
+      if (!sftBadges) sftBadges = '<span style="color:var(--text-muted);">-</span>';
 
       return `<tr>
         <td style="text-align:center;">
@@ -1824,6 +1846,7 @@
         <td><span class="badge ${roleCls}">${escHtml(u.role)}</span></td>
         <td>${stTags || '-'}</td>
         <td><strong>${escHtml(u.default_storerkey)}</strong></td>
+        <td>${sftBadges}</td>
         <td>${stBadge}</td>
         <td style="color:var(--text-sub);">${escHtml(formatDateTime(u.last_login_at))}</td>
         <td>
@@ -2125,6 +2148,10 @@
     document.getElementById('mu-name').value = isEdit ? u.display_name : '';
     document.getElementById('mu-role').value = isEdit ? u.role : 'WORKER';
     document.getElementById('mu-active').checked = isEdit ? !!u.is_active : true;
+    const sftRaw = isEdit ? !!u.can_shiftee_raw : false;
+    const sftView = isEdit ? !!(u.can_shiftee_view || sftRaw) : false;
+    document.getElementById('mu-shiftee-view').checked = sftView;
+    document.getElementById('mu-shiftee-raw').checked = sftRaw;
 
     const pwGroup = document.getElementById('mu-pw-group');
     const pwInput = document.getElementById('mu-pw');
@@ -2161,6 +2188,17 @@
     }).join('');
   }
 
+  function onUserShifteePermChange(kind) {
+    const viewEl = document.getElementById('mu-shiftee-view');
+    const rawEl = document.getElementById('mu-shiftee-raw');
+    if (!viewEl || !rawEl) return;
+    if (kind === 'raw' && rawEl.checked) {
+      viewEl.checked = true;
+    } else if (kind === 'view' && !viewEl.checked) {
+      rawEl.checked = false;
+    }
+  }
+
   async function saveUser(e) {
     e.preventDefault();
     const id = document.getElementById('mu-id').value;
@@ -2168,6 +2206,8 @@
     const display_name = document.getElementById('mu-name').value.trim();
     const role = document.getElementById('mu-role').value;
     const is_active = document.getElementById('mu-active').checked;
+    const can_shiftee_raw = !!document.getElementById('mu-shiftee-raw').checked;
+    const can_shiftee_view = !!(document.getElementById('mu-shiftee-view').checked || can_shiftee_raw);
     const allowed_storerkeys = Array.from(document.querySelectorAll('input[name="mu-storer-chk"]:checked')).map(el => el.value);
     const default_storerkey = document.getElementById('mu-default-storer').value;
 
@@ -2184,7 +2224,10 @@
       if (id) {
         await window.sceFetch('app_users?id=eq.' + id, {
           method: 'PATCH',
-          body: JSON.stringify({ display_name, role, allowed_storerkeys, default_storerkey, is_active })
+          body: JSON.stringify({
+            display_name, role, allowed_storerkeys, default_storerkey, is_active,
+            can_shiftee_view, can_shiftee_raw
+          })
         });
         showToast('사용자 정보가 수정되었습니다.');
         if (Number(id) === state.user.id) {
@@ -2203,7 +2246,9 @@
             role,
             allowed_storerkeys,
             default_storerkey,
-            is_active
+            is_active,
+            can_shiftee_view,
+            can_shiftee_raw
           })
         });
         showToast('신규 사용자가 등록되었습니다.');
