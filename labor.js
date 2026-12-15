@@ -1,5 +1,6 @@
 // =========================================================
-// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.1.3)
+// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.2.0)
+// - v1.2.0: 시프티(Shiftee) 근태 수동 연동 + LEFT JOIN 통합 그리드 + EM CSV/전체 CSV 다운로드 + 출근부 미등록 패널
 // - v1.1.3: 로그 최적화 — 15초 반복 상태 확인 제거 (진입·버튼·배지 클릭 시 온디맨드 확인)
 // - v1.1.0: 엑셀 스타일 컬럼 너비 조절(드래그 리사이즈 · 더블클릭 기본 복원 · 브라우저 자동 저장)
 // =========================================================
@@ -12,15 +13,22 @@
 
   const COL_NAMES = [
     'No.', '상태', '직군', '배정', '매칭ID',
-    '이름', '세부/근태', '조출·비고', '공정코드', '활동시간'
+    '이름', '세부/근태', '조출·비고', '공정코드', '활동시간',
+    '시프티상태', 'SHIFT', 'WORKING HOURS', 'START TIME', 'END TIME',
+    'OT HOURS', '시프티휴가', '시프티출퇴근', '시프티지점'
   ];
 
-  const DEFAULT_COL_WIDTHS = [50, 138, 68, 86, 108, 96, 130, 180, 175, 130];
+  const SHIFTEE_COL_START = 10;
+  const DEFAULT_COL_WIDTHS = [
+    50, 138, 68, 86, 108, 96, 130, 180, 175, 130,
+    118, 92, 106, 92, 92, 82, 112, 138, 150
+  ];
   const MIN_COL_WIDTH = 42;
   const MAX_COL_WIDTH = 600;
 
   const AUTO_CFG_KEY = 'dc11_mwms_labor_auto_v1';
-  const COL_WIDTH_KEY = 'dc11_mwms_labor_col_widths_v1';
+  const COL_WIDTH_KEY_V1 = 'dc11_mwms_labor_col_widths_v1';
+  const COL_WIDTH_KEY = 'dc11_mwms_labor_col_widths_v2';
 
   const L = {
     mounted: false,
@@ -29,13 +37,18 @@
     rosterData: [],
     stampMap: new Map(),
     excludedMap: new Map(),
+    shifteeRows: [],
+    shifteeMeta: null,
+    shifteeUnmatchedRows: [],
+    shifteeUnmatchedOpen: false,
+    shifteeLoaded: false,
     meta: null,
     sqlConfig: null,
     allRows: [],
     visibleRows: [],
-    colFilters: {},       // { colIdx(1..9): Set<string> }
+    colFilters: {},       // { colIdx(1..18): Set<string> }
     colWidths: DEFAULT_COL_WIDTHS.slice(),
-    sortCol: 0,           // 0 = 기본 버킷순, 1..9 = 컬럼 인덱스
+    sortCol: 0,           // 0 = 기본 버킷순, 1..18 = 컬럼 인덱스
     sortDir: '',          // 'asc' | 'desc'
     selectedSet: new Set(),
     lastRowIdx: -1,
@@ -135,13 +148,25 @@
     L.colWidths = DEFAULT_COL_WIDTHS.slice();
     try {
       const raw = localStorage.getItem(COL_WIDTH_KEY);
-      if (!raw) return;
-      const arr = JSON.parse(raw);
-      if (Array.isArray(arr) && arr.length === COL_NAMES.length) {
-        L.colWidths = arr.map((w, idx) => {
-          const n = parseInt(w, 10);
-          return (isFinite(n) && n >= MIN_COL_WIDTH && n <= MAX_COL_WIDTH) ? n : DEFAULT_COL_WIDTHS[idx];
-        });
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr) && arr.length === COL_NAMES.length) {
+          L.colWidths = arr.map((w, idx) => {
+            const n = parseInt(w, 10);
+            return (isFinite(n) && n >= MIN_COL_WIDTH && n <= MAX_COL_WIDTH) ? n : DEFAULT_COL_WIDTHS[idx];
+          });
+          return;
+        }
+      }
+      const rawV1 = localStorage.getItem(COL_WIDTH_KEY_V1);
+      if (rawV1) {
+        const arr1 = JSON.parse(rawV1);
+        if (Array.isArray(arr1) && arr1.length === SHIFTEE_COL_START) {
+          for (let i = 0; i < SHIFTEE_COL_START; i++) {
+            const n = parseInt(arr1[i], 10);
+            if (isFinite(n) && n >= MIN_COL_WIDTH && n <= MAX_COL_WIDTH) L.colWidths[i] = n;
+          }
+        }
       }
     } catch (e) {}
   }
@@ -194,11 +219,13 @@
 
   // ================= 스타일 주입 =================
   function ensureStyles() {
-    if (document.getElementById('labor-styles-v113')) return;
-    const old = document.getElementById('labor-styles');
-    if (old) old.remove();
+    if (document.getElementById('labor-styles-v120')) return;
+    ['labor-styles', 'labor-styles-v113'].forEach((id) => {
+      const old = document.getElementById(id);
+      if (old) old.remove();
+    });
     const st = document.createElement('style');
-    st.id = 'labor-styles-v113';
+    st.id = 'labor-styles-v120';
     st.textContent = `
       body.lb-resizing-col, body.lb-resizing-col * {
         cursor: col-resize !important;
@@ -365,6 +392,58 @@
         border-radius: 4px; padding: 8px 12px; margin-bottom: 10px; font-size: 12px; font-weight: 600;
       }
       .lb-progress-banner.show { display: block; }
+
+      /* 시프티 연동 추가 스타일 */
+      .btn-shiftee { background: #0F766E; color: #fff; border-color: #0F766E; }
+      .btn-shiftee:hover { background: #115E59; border-color: #115E59; }
+      .btn-shiftee:disabled { opacity: 0.6; cursor: not-allowed; }
+      .lb-kpi.k-sft-ok { background: #ECFDF5; color: #065F46; border-color: #A7F3D0; }
+      .lb-kpi.k-sft-miss { background: #FFF7ED; color: #C2410C; border-color: #FED7AA; }
+      .lb-kpi.k-sft-unreg {
+        background: #FEF2F2; color: #B91C1C; border-color: #FECACA;
+        cursor: pointer; transition: filter 0.12s;
+      }
+      .lb-kpi.k-sft-unreg:hover { filter: brightness(0.95); }
+      .lb-table thead th.lb-th-sft { background: #EEF6F6; color: #115E59; }
+      .lb-table thead th.lb-th-sft:hover { background: #DFEFEF; color: #0F766E; }
+      .lb-table thead th.lb-th-sft.filtered { background: #CCFBF1; color: #0F766E; }
+      .lb-table thead th.lb-sft-sep,
+      .lb-table tbody td.lb-sft-sep { border-left: 2px solid #CBD5E1; }
+
+      .lb-sft {
+        display: inline-block; padding: 2px 7px; border-radius: 3px; font-size: 11px; font-weight: 700;
+      }
+      .lb-sft-ok { background: #E6F4EA; color: #15803D; }
+      .lb-sft-open { background: #E0F2FE; color: #0369A1; }
+      .lb-sft-warn { background: #FEF3C7; color: #B45309; }
+      .lb-sft-leave { background: #F3E8FF; color: #6B21A8; }
+      .lb-sft-miss { background: #FCE8E6; color: #B91C1C; }
+      .lb-sft-none { background: #F1F5F9; color: #64748B; }
+
+      /* 출근부 미등록(시프티 출근) 접이식 패널 */
+      .lb-unreg-box {
+        display: none; background: #fff; border: 1px solid #FECACA; border-radius: 4px;
+        margin-bottom: 10px; overflow: hidden;
+      }
+      .lb-unreg-box.show { display: block; }
+      .lb-unreg-hd {
+        background: #FEF2F2; padding: 8px 14px; display: flex; align-items: center;
+        justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        cursor: pointer; user-select: none; border-bottom: 1px solid transparent;
+      }
+      .lb-unreg-box.open .lb-unreg-hd { border-bottom-color: #FECACA; }
+      .lb-unreg-title { font-size: 12.5px; font-weight: 700; color: #991B1B; display: flex; align-items: center; gap: 8px; }
+      .lb-unreg-body { display: none; max-height: 240px; overflow: auto; }
+      .lb-unreg-box.open .lb-unreg-body { display: block; }
+      .lb-unreg-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      .lb-unreg-table th {
+        position: sticky; top: 0; background: #FFF5F5; color: #7F1D1D; font-weight: 700;
+        padding: 6px 9px; border-bottom: 1px solid #FECACA; white-space: nowrap;
+      }
+      .lb-unreg-table td {
+        padding: 6px 9px; border-bottom: 1px solid #FEE2E2; white-space: nowrap; color: var(--text-main);
+      }
+      .lb-unreg-table tr:hover td { background: #FFFBFB; }
     `;
     document.head.appendChild(st);
   }
@@ -407,10 +486,13 @@
           <input type="date" id="lb-date" class="lb-date" value="${esc(L.workDate)}" onchange="window._lb.onDateChange(this.value)">
           <button id="lb-btn-roster" class="btn btn-navy" onclick="window._lb.syncRosterRemote()">출근부 갱신</button>
           <button id="lb-btn-stamp" class="btn btn-primary" onclick="window._lb.syncStampsRemote()">현황 갱신</button>
+          <button id="lb-btn-shiftee" class="btn btn-shiftee" onclick="window._lb.syncShifteeRemote()" title="시프티 근태·일정 데이터를 수동으로 가져옵니다 (어제~조회일 2일 치)">시프티 갱신</button>
           <button id="lb-btn-reload" class="btn btn-outline" onclick="window._lb.loadFromSupabase(true)" title="저장된 최신 현황을 다시 불러옵니다">새로고침</button>
           <button id="lb-btn-clear" class="btn btn-outline" onclick="window._lb.clearFilters()">필터 초기화</button>
         </div>
         <div class="lb-bar-right">
+          <button class="btn btn-outline btn-sm" onclick="window._lb.downloadEmCsv()" title="현재 필터 적용된 행을 EM 양식(A~G열 고정 + 우측 참고 컬럼) CSV로 다운로드">EM CSV</button>
+          <button class="btn btn-outline btn-sm" onclick="window._lb.downloadAllCsv()" title="현재 필터 적용된 전체 19개 컬럼을 CSV로 다운로드">전체 CSV</button>
           <input type="file" id="lb-excel-input" accept=".xlsx,.xls" style="display:none;" onchange="window._lb.onManualExcelUpload(event)">
           <button class="btn btn-outline btn-sm" onclick="document.getElementById('lb-excel-input').click()" title="출근부 엑셀 파일 직접 업로드">엑셀 업로드</button>
           <button class="btn btn-outline btn-sm" onclick="window._lb.resetAllColWidths()" title="컬럼 너비를 기본값으로 되돌립니다">너비 초기화</button>
@@ -425,13 +507,50 @@
         <div id="lb-sync-meta" class="lb-sync-meta"></div>
       </div>
 
+      <!-- 출근부 미등록(시프티 출근) 별도 영역 -->
+      <div id="lb-unreg-box" class="lb-unreg-box">
+        <div class="lb-unreg-hd" onclick="window._lb.toggleUnregPanel()">
+          <div class="lb-unreg-title">
+            <span id="lb-unreg-arrow">▸</span>
+            <span id="lb-unreg-title-txt">출근부 미등록 (시프티 출근)</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;" onclick="event.stopPropagation()">
+            <button class="btn btn-outline btn-sm" onclick="window._lb.downloadUnregCsv()">미등록 CSV</button>
+            <button class="btn btn-outline btn-sm" onclick="window._lb.copyUnregRows()">목록 복사</button>
+          </div>
+        </div>
+        <div class="lb-unreg-body">
+          <table class="lb-unreg-table">
+            <thead>
+              <tr>
+                <th style="width:42px;text-align:center;">No.</th>
+                <th>센터구분</th>
+                <th>시프티지점</th>
+                <th>직무</th>
+                <th>UID</th>
+                <th>성명</th>
+                <th>시프티상태</th>
+                <th>SHIFT</th>
+                <th>WORKING HOURS</th>
+                <th>START TIME</th>
+                <th>END TIME</th>
+                <th>OT HOURS</th>
+                <th>시프티출퇴근</th>
+                <th>시프티휴가</th>
+              </tr>
+            </thead>
+            <tbody id="lb-unreg-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="lb-table-wrap">
         <div class="lb-table-scroll" id="lb-table-scroll">
           <table class="lb-table" id="lb-table">
             <colgroup id="lb-colgroup"></colgroup>
             <thead id="lb-thead"></thead>
             <tbody id="lb-tbody">
-              <tr><td colspan="10" class="empty-row">데이터를 불러오는 중입니다...</td></tr>
+              <tr><td colspan="${COL_NAMES.length}" class="empty-row">데이터를 불러오는 중입니다...</td></tr>
             </tbody>
           </table>
         </div>
@@ -700,7 +819,7 @@
 
   function setButtonsDisabled(flag) {
     L.busy = flag;
-    ['lb-btn-roster', 'lb-btn-stamp', 'lb-btn-reload'].forEach((id) => {
+    ['lb-btn-roster', 'lb-btn-stamp', 'lb-btn-shiftee', 'lb-btn-reload'].forEach((id) => {
       const b = document.getElementById(id);
       if (b) b.disabled = flag;
     });
@@ -806,16 +925,46 @@
     }
   }
 
+  async function syncShifteeRemote() {
+    if (L.busy) return;
+    await checkBridgeHeartbeat();
+    if (!L.bridgeOnline) {
+      if (!confirm('현재 비동기화 상태입니다. 그래도 시프티 갱신을 요청하시겠습니까?')) return;
+    }
+    setButtonsDisabled(true);
+    setProgress('시프티 데이터 수집 요청 중...');
+    try {
+      const res = await enqueueAndWaitBridgeJob(
+        'LABOR_SHIFTEE_SYNC',
+        { storerkey: L.storerkey, work_date: L.workDate, requested_by: getUserLoginId() },
+        '시프티'
+      );
+      if (!L.mounted) return;
+      await loadFromSupabase(false);
+      const dayCnt = res && res.work_date_count != null ? res.work_date_count : 0;
+      const totCnt = res && res.total_count != null ? res.total_count : 0;
+      window.showToast(`시프티 갱신 완료 (${L.workDate}: ${dayCnt}건 · 2일 합계 ${totCnt}건)`);
+    } catch (err) {
+      await loadFromSupabase(false).catch(() => {});
+      window.showToast('시프티 갱신 실패: ' + err.message, 'err');
+    } finally {
+      setProgress('');
+      setButtonsDisabled(false);
+    }
+  }
+
   // ================= Supabase 공유 데이터 로드 =================
   async function loadFromSupabase(showNotify) {
     const sk = encodeURIComponent(L.storerkey);
     const wd = encodeURIComponent(L.workDate);
     try {
-      const [rosters, stamps, excluded, metas] = await Promise.all([
+      const [rosters, stamps, excluded, metas, shifteeRows, shifteeMetas] = await Promise.all([
         window.sceFetch(`labor_rosters?storerkey=eq.${sk}&work_date=eq.${wd}&order=row_seq.asc&limit=5000`),
         window.sceFetch(`labor_stamps?storerkey=eq.${sk}&work_date=eq.${wd}&limit=5000`),
         window.sceFetch(`labor_excluded_ids?storerkey=eq.${sk}&order=worker_id.asc&limit=2000`),
-        window.sceFetch(`labor_sync_meta?storerkey=eq.${sk}&work_date=eq.${wd}&limit=1`)
+        window.sceFetch(`labor_sync_meta?storerkey=eq.${sk}&work_date=eq.${wd}&limit=1`),
+        window.sceFetch(`labor_shiftee?work_date=eq.${wd}&limit=5000`).catch(() => []),
+        window.sceFetch(`labor_shiftee_meta?work_date=eq.${wd}&limit=1`).catch(() => [])
       ]);
 
       L.rosterData = rosters || [];
@@ -826,11 +975,168 @@
       (excluded || []).forEach((ex) => L.excludedMap.set(String(ex.worker_id || '').toUpperCase(), ex.memo || ''));
 
       L.meta = (metas && metas.length) ? metas[0] : null;
+      L.shifteeRows = Array.isArray(shifteeRows) ? shifteeRows : [];
+      L.shifteeMeta = (Array.isArray(shifteeMetas) && shifteeMetas.length) ? shifteeMetas[0] : null;
+      L.shifteeLoaded = L.shifteeRows.length > 0 || !!(L.shifteeMeta && L.shifteeMeta.synced_at && !L.shifteeMeta.last_error);
+
       rebuildAndRender();
       if (showNotify) window.showToast('최신 현황을 불러왔습니다.');
     } catch (err) {
       window.showToast('데이터 로드 오류: ' + err.message, 'err');
     }
+  }
+
+  // ================= 시프티 매칭 & EM 포맷 유틸 =================
+  function normShifteeId(v) {
+    return String(v == null ? '' : v).trim().toUpperCase();
+  }
+
+  function normShifteeName(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, '').trim().toUpperCase();
+  }
+
+  function formatShifteeNum(v) {
+    if (v === null || v === undefined || v === '') return '';
+    const n = Number(v);
+    if (!isFinite(n)) return String(v);
+    return String(Math.round(n * 100) / 100);
+  }
+
+  function formatShifteeClockRange(s) {
+    if (!s) return '';
+    const ci = String(s.actual_clock_in || '').trim();
+    const co = String(s.actual_clock_out || '').trim();
+    if (ci && co) return `${ci}~${co}`;
+    if (ci && !co) return `${ci}~미퇴근`;
+    if (!ci && co) return `미출근~${co}`;
+    return '';
+  }
+
+  function formatShifteeLeave(s) {
+    if (!s) return '';
+    const lv = String(s.leave_name || '').trim();
+    const nt = String(s.note || '').trim();
+    if (lv && nt) return `${lv} (${nt})`;
+    return lv || nt || '';
+  }
+
+  function shifteeRowPriority(s) {
+    if (!s) return -1;
+    const st = String(s.stamp_status || '');
+    let score = 0;
+    if (st === '정상타각') score += 50;
+    else if (st === '퇴근미타각') score += 45;
+    else if (st === '정상타각(일정외)') score += 40;
+    else if (st === '미타각(부분휴가)') score += 30;
+    else if (st === '미타각(일정만)') score += 25;
+    else if (st.startsWith('휴가')) score += 10;
+    if (s.working_hours != null && Number(s.working_hours) > 0) score += 15;
+    if (s.actual_clock_in) score += 10;
+    return score;
+  }
+
+  function pickBestShifteeRow(candidates, preferFL) {
+    if (!candidates || !candidates.length) return null;
+    if (candidates.length === 1) return candidates[0];
+    return candidates.slice().sort((a, b) => {
+      const aFl = /^FL\b/i.test(String(a.location_name || '')) ? 1 : 0;
+      const bFl = /^FL\b/i.test(String(b.location_name || '')) ? 1 : 0;
+      if (preferFL !== null && aFl !== bFl) return preferFL ? (bFl - aFl) : (aFl - bFl);
+      return shifteeRowPriority(b) - shifteeRowPriority(a);
+    })[0];
+  }
+
+  function buildShifteeIndexes() {
+    const byUid = new Map();
+    const byName = new Map();
+    for (const s of L.shifteeRows) {
+      const uid = normShifteeId(s.shiftee_uid);
+      if (uid) {
+        if (!byUid.has(uid)) byUid.set(uid, []);
+        byUid.get(uid).push(s);
+      }
+      const nm = normShifteeName(s.emp_name);
+      if (nm) {
+        if (!byName.has(nm)) byName.set(nm, []);
+        byName.get(nm).push(s);
+      }
+    }
+    return { byUid, byName };
+  }
+
+  function matchShifteeForRow(workerType, workerId, workerName, idx, matchedEmpIds, matchedRowIds) {
+    if (!L.shifteeRows.length) return null;
+    const uType = String(workerType || '').toUpperCase();
+    const nId = normShifteeId(workerId);
+    const nName = normShifteeName(workerName);
+    const validId = nId && nId !== '(ID미배정)';
+    const validName = nName && nName !== '(출근부없음)';
+
+    let found = null;
+    if (uType === 'TEMP') {
+      if (validName && idx.byName.has(nName)) {
+        found = pickBestShifteeRow(idx.byName.get(nName), false);
+      }
+      if (!found && validId && idx.byUid.has(nId)) {
+        found = pickBestShifteeRow(idx.byUid.get(nId), false);
+      }
+    } else if (uType === 'FL') {
+      if (validId && idx.byUid.has(nId)) {
+        found = pickBestShifteeRow(idx.byUid.get(nId), true);
+      }
+      if (!found && validName && idx.byName.has(nName)) {
+        found = pickBestShifteeRow(idx.byName.get(nName), true);
+      }
+    } else {
+      if (validId && idx.byUid.has(nId)) {
+        found = pickBestShifteeRow(idx.byUid.get(nId), null);
+      }
+      if (!found && validName && idx.byName.has(nName)) {
+        found = pickBestShifteeRow(idx.byName.get(nName), null);
+      }
+    }
+
+    if (found) {
+      if (found.id != null) matchedRowIds.add(found.id);
+      if (found.shiftee_emp_id) matchedEmpIds.add(String(found.shiftee_emp_id));
+    }
+    return found;
+  }
+
+  function shifteeColsFromMatch(s) {
+    if (!L.shifteeLoaded && !L.shifteeRows.length) {
+      return ['-', '', '', '', '', '', '', '', ''];
+    }
+    if (!s) {
+      return ['미매칭', '', '', '', '', '', '', '', ''];
+    }
+    return [
+      s.stamp_status || '-',
+      s.shift_label || '',
+      formatShifteeNum(s.working_hours),
+      s.start_time || '',
+      s.end_time || '',
+      formatShifteeNum(s.ot_hours),
+      formatShifteeLeave(s),
+      formatShifteeClockRange(s),
+      s.location_name || ''
+    ];
+  }
+
+  function shifteeBadgeClass(st) {
+    if (!st || st === '-') return 'lb-sft-none';
+    if (st === '미매칭') return 'lb-sft-miss';
+    if (st.startsWith('정상타각')) return 'lb-sft-ok';
+    if (st === '퇴근미타각') return 'lb-sft-open';
+    if (st.startsWith('휴가')) return 'lb-sft-leave';
+    return 'lb-sft-warn';
+  }
+
+  function isShifteeClockedIn(s) {
+    if (!s) return false;
+    if (String(s.actual_clock_in || '').trim()) return true;
+    const st = String(s.stamp_status || '');
+    return st === '정상타각' || st === '정상타각(일정외)' || st === '퇴근미타각';
   }
 
   // ================= 7단계 상태 분류 & 렌더링 =================
@@ -841,9 +1147,13 @@
     const rosterIdSet = new Set();
     L.rosterData.forEach((item) => rosterIdSet.add(String(item.worker_id || '').toUpperCase()));
 
+    const sftIdx = buildShifteeIndexes();
+    const matchedEmpIds = new Set();
+    const matchedRowIds = new Set();
+
     const buckets = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] };
 
-    // [A] 출근부 기준 매칭
+    // [A] 출근부 기준 매칭 (LEFT JOIN: MWMS 타각 현황 유지 + 시프티 데이터 병합)
     for (const item of L.rosterData) {
       const id = String(item.worker_id || '(ID미배정)').toUpperCase();
       const st = isDBLoaded ? L.stampMap.get(id) : null;
@@ -917,9 +1227,14 @@
         }
       }
 
+      const sftMatch = matchShifteeForRow(
+        item.worker_type, id, item.worker_name, sftIdx, matchedEmpIds, matchedRowIds
+      );
+
       buckets[bucket].push([
         '', statusText, item.worker_type || '', item.team || '', id,
-        item.worker_name || '', item.detail || '', item.note || '', taskText, hourText
+        item.worker_name || '', item.detail || '', item.note || '', taskText, hourText,
+        ...shifteeColsFromMatch(sftMatch)
       ]);
     }
 
@@ -935,21 +1250,97 @@
         if (st.has_start) dbDetail = '705 타각중(미종료)';
         else if (st.last_any_type === 'END') dbDetail = '705 종료 완료';
 
+        const memoName = isExcluded ? (L.excludedMap.get(dbID) || '제외 등록') : '(출근부 없음)';
+        const sftMatch = matchShifteeForRow(
+          '미등록', dbID, isExcluded ? memoName : '', sftIdx, matchedEmpIds, matchedRowIds
+        );
+
         if (isExcluded) {
-          const memoName = L.excludedMap.get(dbID) || '제외 등록';
-          buckets[7].push(['', '타각제외', '미등록', '-', dbID, memoName, dbDetail, '출근부 없음', taskText, hourText]);
+          buckets[7].push([
+            '', '타각제외', '미등록', '-', dbID, memoName, dbDetail, '출근부 없음', taskText, hourText,
+            ...shifteeColsFromMatch(sftMatch)
+          ]);
         } else {
-          buckets[4].push(['', '추가 사용 ID', '미등록', '-', dbID, '(출근부 없음)', dbDetail, '제외 대상 시 우클릭 등록', taskText, hourText]);
+          buckets[4].push([
+            '', '추가 사용 ID', '미등록', '-', dbID, '(출근부 없음)', dbDetail, '제외 대상 시 우클릭 등록', taskText, hourText,
+            ...shifteeColsFromMatch(sftMatch)
+          ]);
         }
       }
     }
+
+    // [C] 출근부 미등록(시프티 출근): 시프티 출근 타각은 있으나 MWMS 타각 현황에 매칭되지 않은 인원
+    L.shifteeUnmatchedRows = L.shifteeRows
+      .filter((s) => {
+        if (!isShifteeClockedIn(s)) return false;
+        if (s.id != null && matchedRowIds.has(s.id)) return false;
+        if (s.shiftee_emp_id && matchedEmpIds.has(String(s.shiftee_emp_id))) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const cCmp = String(a.center_group || '').localeCompare(String(b.center_group || ''), 'ko');
+        if (cCmp !== 0) return cCmp;
+        const lCmp = String(a.location_name || '').localeCompare(String(b.location_name || ''), 'ko');
+        if (lCmp !== 0) return lCmp;
+        return String(a.emp_name || '').localeCompare(String(b.emp_name || ''), 'ko');
+      });
 
     L.allRows = [
       ...buckets[1], ...buckets[2], ...buckets[3],
       ...buckets[4], ...buckets[5], ...buckets[6], ...buckets[7]
     ];
 
+    renderUnregPanel();
     renderTable();
+  }
+
+  function renderUnregPanel() {
+    const box = document.getElementById('lb-unreg-box');
+    const tbody = document.getElementById('lb-unreg-tbody');
+    const titleEl = document.getElementById('lb-unreg-title-txt');
+    const arrowEl = document.getElementById('lb-unreg-arrow');
+    if (!box || !tbody) return;
+
+    const list = L.shifteeUnmatchedRows || [];
+    if (!list.length) {
+      box.classList.remove('show', 'open');
+      tbody.innerHTML = '';
+      return;
+    }
+
+    box.classList.add('show');
+    box.classList.toggle('open', !!L.shifteeUnmatchedOpen);
+    if (arrowEl) arrowEl.textContent = L.shifteeUnmatchedOpen ? '▾' : '▸';
+    if (titleEl) {
+      const dc1 = list.filter((s) => s.center_group === 'DC11-1').length;
+      const dc2 = list.filter((s) => s.center_group === 'DC11-2').length;
+      const daily = list.length - dc1 - dc2;
+      titleEl.textContent = `출근부 미등록 (시프티 출근 ${list.length}명 — DC11-1: ${dc1} · DC11-2: ${dc2} · 공통/기타: ${daily})`;
+    }
+
+    tbody.innerHTML = list.map((s, i) => `
+      <tr>
+        <td style="text-align:center;color:var(--text-muted);">${i + 1}</td>
+        <td>${esc(s.center_group || '')}</td>
+        <td>${esc(s.location_name || '')}</td>
+        <td>${esc(s.position_name || '')}</td>
+        <td style="font-weight:700;">${esc(s.shiftee_uid || '-')}</td>
+        <td style="font-weight:700;">${esc(s.emp_name || '')}</td>
+        <td><span class="lb-sft ${shifteeBadgeClass(s.stamp_status)}">${esc(s.stamp_status || '-')}</span></td>
+        <td>${esc(s.shift_label || '')}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">${esc(formatShifteeNum(s.working_hours))}</td>
+        <td style="font-variant-numeric:tabular-nums;">${esc(s.start_time || '')}</td>
+        <td style="font-variant-numeric:tabular-nums;">${esc(s.end_time || '')}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">${esc(formatShifteeNum(s.ot_hours))}</td>
+        <td style="font-variant-numeric:tabular-nums;">${esc(formatShifteeClockRange(s))}</td>
+        <td>${esc(formatShifteeLeave(s))}</td>
+      </tr>
+    `).join('');
+  }
+
+  function toggleUnregPanel(forceOpen) {
+    L.shifteeUnmatchedOpen = (typeof forceOpen === 'boolean') ? forceOpen : !L.shifteeUnmatchedOpen;
+    renderUnregPanel();
   }
 
   function rowMatchesFilters(row, skipCol) {
@@ -983,9 +1374,17 @@
         html += `<th style="text-align:center;">${esc(name)}${resizerHtml}</th>`;
       } else {
         const isFiltered = !!L.colFilters[idx];
+        const isSft = idx >= SHIFTEE_COL_START;
+        const isSep = idx === SHIFTEE_COL_START;
         const sortMark = L.sortCol === idx ? (L.sortDir === 'asc' ? '↑' : '↓') : '';
         const filterMark = isFiltered ? '▼' : '▽';
-        html += `<th class="lb-col-filterable ${isFiltered ? 'filtered' : ''}" onclick="window._lb.openFilterPop(event, ${idx})">
+        const cls = [
+          'lb-col-filterable',
+          isFiltered ? 'filtered' : '',
+          isSft ? 'lb-th-sft' : '',
+          isSep ? 'lb-sft-sep' : ''
+        ].filter(Boolean).join(' ');
+        html += `<th class="${cls}" onclick="window._lb.openFilterPop(event, ${idx})">
           <div class="lb-th-inner">
             <span class="lb-th-label">${esc(name)}</span>
             <span class="lb-th-icons">${sortMark} ${filterMark}</span>
@@ -1014,13 +1413,14 @@
     L.selectedSet.clear();
 
     let cntRoster = 0, cntMissing = 0, cntWait = 0, cntGap = 0, cntOpen = 0, cntPDA = 0, cntEnded = 0, cntExtra = 0, cntExcl = 0;
+    let cntSftMatched = 0, cntSftUnmatched = 0;
 
     const tbody = document.getElementById('lb-tbody');
     if (!rows.length) {
       const emptyMsg = L.allRows.length
         ? '필터 조건에 맞는 항목이 없습니다.'
         : '조회된 출근부/타각 데이터가 없습니다. [출근부 갱신] 또는 [현황 갱신]을 눌러 주세요.';
-      tbody.innerHTML = `<tr><td colspan="10" class="empty-row">${esc(emptyMsg)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${COL_NAMES.length}" class="empty-row">${esc(emptyMsg)}</td></tr>`;
     } else {
       const htmlArr = rows.map((r, i) => {
         if (r[2] !== '미등록') cntRoster++;
@@ -1034,6 +1434,16 @@
         else if (st === '타각 종료 완료') cntEnded++;
         else if (st === '타각제외') cntExcl++;
 
+        const sftSt = r[10] || '-';
+        if (L.shifteeLoaded && r[2] !== '미등록') {
+          if (sftSt === '미매칭') cntSftUnmatched++;
+          else if (sftSt !== '-') cntSftMatched++;
+        }
+
+        const sftCellHtml = (sftSt && sftSt !== '-')
+          ? `<span class="lb-sft ${shifteeBadgeClass(sftSt)}">${esc(sftSt)}</span>`
+          : `<span style="color:var(--text-muted);">-</span>`;
+
         return `<tr data-row="${i}">
           <td class="lb-num" data-col="0">${i + 1}</td>
           <td data-col="1" title="${esc(st)}"><span class="lb-st ${statusBadgeClass(st)}">${esc(st)}</span></td>
@@ -1045,6 +1455,15 @@
           <td data-col="7" title="${esc(r[7])}" style="color:var(--text-sub);">${esc(r[7])}</td>
           <td data-col="8" title="${esc(r[8])}" style="font-family:Consolas,monospace;font-size:12px;">${esc(r[8])}</td>
           <td data-col="9" title="${esc(r[9])}" style="font-variant-numeric:tabular-nums;">${esc(r[9])}</td>
+          <td class="lb-sft-sep" data-col="10" title="${esc(sftSt)}">${sftCellHtml}</td>
+          <td data-col="11" title="${esc(r[11])}">${esc(r[11])}</td>
+          <td data-col="12" title="${esc(r[12])}" style="text-align:right;font-variant-numeric:tabular-nums;font-weight:600;">${esc(r[12])}</td>
+          <td data-col="13" title="${esc(r[13])}" style="font-variant-numeric:tabular-nums;">${esc(r[13])}</td>
+          <td data-col="14" title="${esc(r[14])}" style="font-variant-numeric:tabular-nums;">${esc(r[14])}</td>
+          <td data-col="15" title="${esc(r[15])}" style="text-align:right;font-variant-numeric:tabular-nums;${Number(r[15]) > 0 ? 'color:#B45309;font-weight:700;' : ''}">${esc(r[15])}</td>
+          <td data-col="16" title="${esc(r[16])}" style="color:#6B21A8;">${esc(r[16])}</td>
+          <td data-col="17" title="${esc(r[17])}" style="font-variant-numeric:tabular-nums;color:var(--text-sub);">${esc(r[17])}</td>
+          <td data-col="18" title="${esc(r[18])}" style="color:var(--text-sub);">${esc(r[18])}</td>
         </tr>`;
       });
       tbody.innerHTML = htmlArr.join('');
@@ -1063,6 +1482,13 @@
     // 요약 바 업데이트
     const isDBLoaded = !!(L.meta && L.meta.stamp_synced_at) || L.stampMap.size > 0;
     const totalRoster = L.rosterData.length;
+    const unregCnt = L.shifteeUnmatchedRows.length;
+    const sftKpiHtml = L.shifteeLoaded ? `
+      <span class="lb-kpi k-sft-ok">시프티 매칭 <b>${cntSftMatched}</b></span>
+      ${cntSftUnmatched > 0 ? `<span class="lb-kpi k-sft-miss">시프티 미매칭 <b>${cntSftUnmatched}</b></span>` : ''}
+      ${unregCnt > 0 ? `<span class="lb-kpi k-sft-unreg" onclick="window._lb.toggleUnregPanel()" title="클릭하여 출근부 미등록(시프티 출근) 목록 펼치기/접기">출근부 미등록(시프티 출근) <b>${unregCnt}</b></span>` : ''}
+    ` : '';
+
     const kpiEl = document.getElementById('lb-kpis');
     if (kpiEl) {
       if (!isDBLoaded) {
@@ -1070,6 +1496,7 @@
           <span class="lb-kpi">출근 인원 <b>${cntRoster}/${totalRoster}</b></span>
           <span class="lb-kpi">현황 미조회 <b>${cntWait}</b></span>
           <span class="lb-kpi">제외 <b>${cntExcl}</b></span>
+          ${sftKpiHtml}
         `;
       } else {
         kpiEl.innerHTML = `
@@ -1081,6 +1508,7 @@
           <span class="lb-kpi k-end">종료 <b>${cntEnded}</b></span>
           <span class="lb-kpi k-extra">추가ID <b>${cntExtra}</b></span>
           <span class="lb-kpi">제외 <b>${cntExcl}</b></span>
+          ${sftKpiHtml}
         `;
       }
     }
@@ -1090,12 +1518,134 @@
       const rTime = L.meta && L.meta.roster_synced_at ? formatTimeHMS(L.meta.roster_synced_at) : '미로드';
       const rSrc = L.meta && L.meta.roster_source ? ` (${L.meta.roster_source})` : '';
       const sTime = L.meta && L.meta.stamp_synced_at ? formatTimeHMS(L.meta.stamp_synced_at) : '미조회';
+      const sftTime = L.shifteeMeta && L.shifteeMeta.synced_at ? formatTimeHMS(L.shifteeMeta.synced_at) : '미조회';
+      const sftErr = L.shifteeMeta && L.shifteeMeta.last_error ? L.shifteeMeta.last_error : '';
+      const sftInfoHtml = sftErr
+        ? `<span style="color:var(--danger);font-weight:700;" title="${esc(sftErr)}">시프티: 오류 (${esc(sftTime)})</span>`
+        : `<span>시프티: <strong>${esc(sftTime)}</strong>${L.shifteeRows.length ? ` (${L.shifteeRows.length}건)` : ''}</span>`;
       metaEl.innerHTML = `
         <span>출근부: <strong>${esc(rTime)}</strong>${esc(rSrc)}</span>
         <span>현황: <strong>${esc(sTime)}</strong></span>
+        ${sftInfoHtml}
         <span style="color:var(--text-muted);">헤더 경계 드래그: 열 너비 조절 · 더블클릭: 셀 복사</span>
       `;
     }
+  }
+
+  // ================= CSV 다운로드 (EM CSV / 전체 CSV / 미등록 CSV) =================
+  function csvCell(v) {
+    const s = String(v == null ? '' : v);
+    if (/[",
+]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function triggerCsvDownload(filename, headerArr, rowArrays) {
+    const lines = [headerArr.map(csvCell).join(',')];
+    for (const r of rowArrays) {
+      lines.push(r.map(csvCell).join(','));
+    }
+    const blob = new Blob(['﻿' + lines.join('
+')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function downloadEmCsv() {
+    if (!L.visibleRows.length) {
+      window.showToast('다운로드할 데이터가 없습니다.', 'err');
+      return;
+    }
+    const headers = [
+      'DATE', 'EMPLOYEE ID', 'SHIFT', 'WORKING HOURS', 'START TIME', 'END TIME', 'OT HOURS',
+      '이름', '직군', '배정', '타각상태', '시프티상태', '시프티휴가', '시프티출퇴근', '시프티지점', '조출·비고'
+    ];
+    const body = L.visibleRows.map((r) => [
+      L.workDate,
+      r[4] || '',
+      r[11] || '',
+      r[12] || '',
+      r[13] || '',
+      r[14] || '',
+      r[15] || '',
+      r[5] || '',
+      r[2] || '',
+      r[3] || '',
+      r[1] || '',
+      r[10] || '',
+      r[16] || '',
+      r[17] || '',
+      r[18] || '',
+      r[7] || ''
+    ]);
+    triggerCsvDownload(`EM_Timeclock_${L.workDate}_${L.storerkey}.csv`, headers, body);
+    window.showToast(`EM CSV 다운로드 완료 (${body.length}건)`);
+  }
+
+  function downloadAllCsv() {
+    if (!L.visibleRows.length) {
+      window.showToast('다운로드할 데이터가 없습니다.', 'err');
+      return;
+    }
+    const body = L.visibleRows.map((r, i) => [String(i + 1), ...r.slice(1)]);
+    triggerCsvDownload(`MWMS_Labor_${L.workDate}_${L.storerkey}.csv`, COL_NAMES, body);
+    window.showToast(`전체 CSV 다운로드 완료 (${body.length}건)`);
+  }
+
+  function downloadUnregCsv() {
+    const list = L.shifteeUnmatchedRows || [];
+    if (!list.length) {
+      window.showToast('출근부 미등록 인원이 없습니다.', 'err');
+      return;
+    }
+    const headers = [
+      'DATE', 'UID', '성명', '센터구분', '시프티지점', '직무', '시프티상태',
+      'SHIFT', 'WORKING HOURS', 'START TIME', 'END TIME', 'OT HOURS', '시프티출퇴근', '시프티휴가'
+    ];
+    const body = list.map((s) => [
+      L.workDate,
+      s.shiftee_uid || '',
+      s.emp_name || '',
+      s.center_group || '',
+      s.location_name || '',
+      s.position_name || '',
+      s.stamp_status || '',
+      s.shift_label || '',
+      formatShifteeNum(s.working_hours),
+      s.start_time || '',
+      s.end_time || '',
+      formatShifteeNum(s.ot_hours),
+      formatShifteeClockRange(s),
+      formatShifteeLeave(s)
+    ]);
+    triggerCsvDownload(`Shiftee_Unregistered_${L.workDate}.csv`, headers, body);
+    window.showToast(`출근부 미등록 CSV 다운로드 완료 (${body.length}건)`);
+  }
+
+  function copyUnregRows() {
+    const list = L.shifteeUnmatchedRows || [];
+    if (!list.length) {
+      window.showToast('복사할 미등록 인원이 없습니다.', 'err');
+      return;
+    }
+    const headers = ['센터구분', '시프티지점', '직무', 'UID', '성명', '시프티상태', 'SHIFT', 'WORKING HOURS', 'START TIME', 'END TIME', 'OT HOURS', '시프티출퇴근', '시프티휴가'];
+    const lines = [headers.join('	')];
+    for (const s of list) {
+      lines.push([
+        s.center_group || '', s.location_name || '', s.position_name || '',
+        s.shiftee_uid || '', s.emp_name || '', s.stamp_status || '',
+        s.shift_label || '', formatShifteeNum(s.working_hours), s.start_time || '',
+        s.end_time || '', formatShifteeNum(s.ot_hours), formatShifteeClockRange(s), formatShifteeLeave(s)
+      ].join('	'));
+    }
+    copyText(lines.join('
+'), `출근부 미등록 ${list.length}명 복사 완료`);
   }
 
   // ================= 행 선택 / 드래그 / 더블클릭 / 우클릭 =================
@@ -1806,6 +2356,12 @@
     },
     syncRosterRemote,
     syncStampsRemote: () => syncStampsRemote(false),
+    syncShifteeRemote,
+    toggleUnregPanel,
+    downloadEmCsv,
+    downloadAllCsv,
+    downloadUnregCsv,
+    copyUnregRows,
     loadFromSupabase,
     clearFilters,
     onManualExcelUpload,
