@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.2.0)
+// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.2.1)
 // - v1.2.0: 시프티(Shiftee) 근태 수동 연동 + LEFT JOIN 통합 그리드 + EM CSV/전체 CSV 다운로드 + 출근부 미등록 패널
 // - v1.1.3: 로그 최적화 — 15초 반복 상태 확인 제거 (진입·버튼·배지 클릭 시 온디맨드 확인)
 // - v1.1.0: 엑셀 스타일 컬럼 너비 조절(드래그 리사이즈 · 더블클릭 기본 복원 · 브라우저 자동 저장)
@@ -1535,8 +1535,7 @@
   // ================= CSV 다운로드 (EM CSV / 전체 CSV / 미등록 CSV) =================
   function csvCell(v) {
     const s = String(v == null ? '' : v);
-    if (/[",
-]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
     return s;
   }
 
@@ -1545,8 +1544,7 @@
     for (const r of rowArrays) {
       lines.push(r.map(csvCell).join(','));
     }
-    const blob = new Blob(['﻿' + lines.join('
-')], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1635,17 +1633,16 @@
       return;
     }
     const headers = ['센터구분', '시프티지점', '직무', 'UID', '성명', '시프티상태', 'SHIFT', 'WORKING HOURS', 'START TIME', 'END TIME', 'OT HOURS', '시프티출퇴근', '시프티휴가'];
-    const lines = [headers.join('	')];
+    const lines = [headers.join('\t')];
     for (const s of list) {
       lines.push([
         s.center_group || '', s.location_name || '', s.position_name || '',
         s.shiftee_uid || '', s.emp_name || '', s.stamp_status || '',
         s.shift_label || '', formatShifteeNum(s.working_hours), s.start_time || '',
         s.end_time || '', formatShifteeNum(s.ot_hours), formatShifteeClockRange(s), formatShifteeLeave(s)
-      ].join('	'));
+      ].join('\t'));
     }
-    copyText(lines.join('
-'), `출근부 미등록 ${list.length}명 복사 완료`);
+    copyText(lines.join('\r\n'), `출근부 미등록 ${list.length}명 복사 완료`);
   }
 
   // ================= 행 선택 / 드래그 / 더블클릭 / 우클릭 =================

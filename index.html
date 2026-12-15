@@ -1027,7 +1027,7 @@
 
   function checkConfigLoaded() {
     if (!window.SCE_CONFIG || typeof window.isSceConfigured !== 'function' || typeof window.sceFetch !== 'function') {
-      showLoginAlert('config.js 파일이 정상 로드되지 않았습니다. GitHub에 최신 config.js 파일이 올라가 있는지 확인해 주세요.', 'err');
+      showLoginAlert('config.js가 등록되지 않았습니다.', 'err');
       return false;
     }
     if (!window.isSceConfigured()) {
@@ -1532,35 +1532,35 @@
       if (typeof window.renderOsoPage === 'function') {
         window.renderOsoPage();
       } else {
-        showToast('oso.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
+        showToast('oso.js가 등록되지 않았습니다.', 'err');
         renderHomePage();
       }
     } else if (pageId === 'OB_MANUAL_PTL') {
       if (typeof window.renderPtlPage === 'function') {
         window.renderPtlPage();
       } else {
-        showToast('ptl.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
+        showToast('ptl.js가 등록되지 않았습니다.', 'err');
         renderHomePage();
       }
     } else if (pageId === 'OB_SHIPPING_CHECK') {
       if (typeof window.renderB2bShipPage === 'function') {
         window.renderB2bShipPage();
       } else {
-        showToast('b2b_ship.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
+        showToast('b2b_ship.js가 등록되지 않았습니다.', 'err');
         renderHomePage();
       }
     } else if (pageId === 'RET_INBOUND_SCAN') {
       if (typeof window.renderReturnInboundPage === 'function') {
         window.renderReturnInboundPage();
       } else {
-        showToast('return_inbound.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
+        showToast('return_inbound.js가 등록되지 않았습니다.', 'err');
         renderHomePage();
       }
     } else if (pageId === 'LAB_STAMP_MONITOR') {
       if (typeof window.renderLaborPage === 'function') {
         window.renderLaborPage();
       } else {
-        showToast('labor.js 파일이 GitHub에 업로드되지 않았습니다.', 'err');
+        showToast('labor.js가 등록되지 않았습니다.', 'err');
         renderHomePage();
       }
     } else if (pageId === 'SETTINGS_USERS') {
