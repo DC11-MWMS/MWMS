@@ -1,9 +1,9 @@
 // =========================================================
-// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.3.1)
+// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.3.3)
+// - v1.3.3: 설정 > 출근부 시트 탭 추가 (엑셀 탭 동적 추가·삭제·사용 토글 + FL 출근 인정 키워드 편집)
 // - v1.3.0: 시프티 2단계 권한 제어(시프티 활성화 / 시프티 전체 데이터 조회 및 다운로드) +
 //           단일 CSV 다운로드 + 시프티 Raw 전체 조회·CSV 다운로드 모달 + 설정 내 ADMIN 권한 관리 탭
 // - v1.2.1: 시프티(Shiftee) 근태 수동 연동 + LEFT JOIN 통합 그리드 + 출근부 미등록 패널
-// - v1.1.3: 로그 최적화 — 15초 반복 상태 확인 제거 (진입·버튼·배지 클릭 시 온디맨드 확인)
 // =========================================================
 (function () {
   const esc = window.escHtml || function (s) {
@@ -34,6 +34,15 @@
   const COL_WIDTH_KEY_V1 = 'dc11_mwms_labor_col_widths_v1';
   const COL_WIDTH_KEY_V2 = 'dc11_mwms_labor_col_widths_v2';
 
+  const DEFAULT_ROSTER_SHEETS = [
+    { name: '출근부', type: 'TEMP', team: '', enabled: true },
+    { name: 'FL Retail', type: 'FL', team: 'Retail', enabled: true },
+    { name: 'FL Online', type: 'FL', team: 'Online', enabled: true },
+    { name: 'FL VF', type: 'FL', team: 'VF', enabled: true },
+    { name: 'FL Night', type: 'FL', team: 'Night', enabled: true }
+  ];
+  const DEFAULT_FL_KEYWORDS = ['출근', '조출', '반차', 'OT', '특근', '대근'];
+
   const L = {
     mounted: false,
     storerkey: 'HMOMNI',
@@ -52,6 +61,11 @@
     shifteeRawFiltered: [],
     permUsersCache: [],
     permSchemaMissing: false,
+    rosterSheetsCfg: {
+      sheets: DEFAULT_ROSTER_SHEETS.map((x) => Object.assign({}, x)),
+      fl_keywords: DEFAULT_FL_KEYWORDS.slice()
+    },
+    rosterSheetsSchemaMissing: false,
     meta: null,
     sqlConfig: null,
     allRows: [],
@@ -693,6 +707,7 @@
             <div class="lb-tabs">
               <button class="lb-tab active" data-tab="excl" onclick="window._lb.switchSettingsTab('excl')">타각 제외 ID</button>
               <button class="lb-tab" data-tab="auto" onclick="window._lb.switchSettingsTab('auto')">자동 갱신</button>
+              <button class="lb-tab" data-tab="sheets" onclick="window._lb.switchSettingsTab('sheets')">출근부 시트</button>
               <button class="lb-tab" data-tab="sql" onclick="window._lb.switchSettingsTab('sql')">조회 쿼리 / 출근부 경로</button>
               <button id="lb-tab-btn-sftperm" class="lb-tab" data-tab="sftperm" style="display:none;" onclick="window._lb.switchSettingsTab('sftperm')">시프티 권한</button>
             </div>
@@ -731,6 +746,60 @@
                 • 이 설정은 현재 브라우저에만 저장됩니다.
               </p>
               <button class="btn btn-primary" onclick="window._lb.saveAutoSettings()">자동 갱신 저장</button>
+            </div>
+
+            <!-- 탭 3: 출근부 시트 & FL 키워드 설정 -->
+            <div id="lb-stab-sheets" style="display:none;">
+              <div id="lb-sheets-role-note" style="display:none;background:#FEF3C7;color:#92400E;padding:8px 11px;border-radius:4px;font-size:12px;margin-bottom:10px;">
+                읽기 전용 모드입니다. 출근부 시트 및 출근 인정 키워드 수정은 ADMIN 권한에서만 가능합니다.
+              </div>
+              <div id="lb-sheets-schema-warn" style="display:none;background:#FCE8E6;color:#991B1B;border:1px solid #F6C7C2;border-radius:4px;padding:9px 11px;font-size:12px;margin-bottom:10px;">
+                labor_sql_configs 테이블에 roster_sheets 컬럼이 아직 생성되지 않았습니다. Supabase SQL Editor에서 ALTER TABLE SQL을 먼저 실행해 주세요. (실행 전까지는 기본 5개 시트로 동작합니다)
+              </div>
+              <p style="font-size:12px;color:var(--text-sub);margin-bottom:10px;line-height:1.5;">
+                등록된 엑셀 탭은 서버 PC 원격 <strong>[출근부 갱신]</strong>과 웹 <strong>[엑셀 업로드]</strong> 모두에 자동 반영됩니다.
+              </p>
+
+              <div id="lb-rs-add-box" class="lb-perm-box">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <input type="text" id="lb-rs-name" class="form-control" style="flex:1.4;min-width:140px;height:32px;" placeholder="엑셀 탭 이름 (예: FL Return)">
+                  <select id="lb-rs-type" class="form-control" style="flex:1;min-width:128px;height:32px;" onchange="window._lb.onRosterSheetTypeChange()">
+                    <option value="FL">FL 날짜표형</option>
+                    <option value="TEMP">Temp 리스트형</option>
+                  </select>
+                  <input type="text" id="lb-rs-team" class="form-control" style="flex:1;min-width:120px;height:32px;" placeholder="배정 표시명 (예: Return)">
+                  <button class="btn btn-primary" onclick="window._lb.addRosterSheet()">시트 추가</button>
+                </div>
+                <div class="helper-txt">FL 날짜표형: A~D열(ID·이름·직책·조) + E열~ 날짜 헤더 / Temp 리스트형: 날짜·이름·출근여부·배정 열 자동 인식</div>
+              </div>
+
+              <div class="lb-excl-list" style="max-height:210px;margin-bottom:12px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width:54px;text-align:center;">사용</th>
+                      <th>엑셀 탭 이름</th>
+                      <th style="width:115px;">양식 유형</th>
+                      <th style="width:140px;">배정 표시명</th>
+                      <th style="width:68px;text-align:center;">관리</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lb-rs-tbody"></tbody>
+                </table>
+              </div>
+
+              <div class="form-group" style="margin-bottom:10px;">
+                <label>FL 출근 인정 키워드 (쉼표로 구분 · 셀에 하나라도 포함되면 출근자로 인식)</label>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <input type="text" id="lb-rs-keywords" class="form-control" style="flex:1;min-width:240px;height:32px;" placeholder="출근, 조출, 반차, OT, 특근, 대근">
+                  <button id="lb-btn-rs-kw-save" class="btn btn-primary" onclick="window._lb.saveRosterKeywords()">키워드 저장</button>
+                </div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:11.5px;color:var(--text-muted);">시트 추가·토글·삭제 시 즉시 저장되며 다음 [출근부 갱신]부터 적용됩니다.</span>
+                <button id="lb-btn-rs-reset" class="btn btn-danger-outline btn-sm" onclick="window._lb.resetDefaultRosterSheets()">기본 시트로 복구</button>
+              </div>
             </div>
 
             <!-- 탭 3: SQL 쿼리 & 출근부 경로 -->
@@ -2377,7 +2446,58 @@
     if (pop) pop.classList.remove('open');
   }
 
-  // ================= 수동 엑셀 업로드 (SheetJS 4개 시트 파싱) =================
+  // ================= 출근부 시트 설정 정규화 유틸 =================
+  function escapeRegexLiteral(s) {
+    return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function normalizeRosterSheetsConfig(raw) {
+    let obj = raw;
+    if (typeof obj === 'string') {
+      try { obj = JSON.parse(obj); } catch (e) { obj = null; }
+    }
+    let rawSheets = null;
+    let rawKeywords = null;
+    if (Array.isArray(obj)) {
+      rawSheets = obj;
+    } else if (obj && typeof obj === 'object') {
+      if (Array.isArray(obj.sheets)) rawSheets = obj.sheets;
+      if (Array.isArray(obj.fl_keywords) || typeof obj.fl_keywords === 'string') rawKeywords = obj.fl_keywords;
+    }
+
+    let sheets = [];
+    if (Array.isArray(rawSheets) && rawSheets.length > 0) {
+      const seen = new Set();
+      for (const s of rawSheets) {
+        if (!s || typeof s !== 'object') continue;
+        const name = String(s.name || '').trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const type = String(s.type || 'FL').toUpperCase() === 'TEMP' ? 'TEMP' : 'FL';
+        const team = String(s.team || '').trim();
+        const enabled = s.enabled !== false;
+        sheets.push({ name, type, team, enabled });
+      }
+    }
+    if (!sheets.length) {
+      sheets = DEFAULT_ROSTER_SHEETS.map((x) => Object.assign({}, x));
+    }
+
+    let kwList = [];
+    if (Array.isArray(rawKeywords)) {
+      kwList = rawKeywords.map((x) => String(x || '').trim()).filter(Boolean);
+    } else if (typeof rawKeywords === 'string') {
+      kwList = rawKeywords.split(/[,|\r\n]+/).map((x) => x.trim()).filter(Boolean);
+    }
+    kwList = Array.from(new Set(kwList));
+    if (!kwList.length) kwList = DEFAULT_FL_KEYWORDS.slice();
+
+    return { sheets, fl_keywords: kwList };
+  }
+
+  // ================= 수동 엑셀 업로드 (SheetJS 동적 시트 파싱) =================
   function excelValToYMD(val) {
     if (val == null || val === '') return '';
     if (typeof val === 'number') {
@@ -2430,74 +2550,92 @@
     setButtonsDisabled(true);
     setProgress(`엑셀 파일(${file.name}) 읽는 중...`);
     try {
+      // 최신 출근부 시트 설정 조회 (미설정 시 기본 5개 시트 적용)
+      let rosterCfg = normalizeRosterSheetsConfig(null);
+      try {
+        const cfgRows = await window.sceFetch(`labor_sql_configs?storerkey=eq.${encodeURIComponent(L.storerkey)}&limit=1`);
+        if (cfgRows && cfgRows[0]) {
+          L.sqlConfig = cfgRows[0];
+          rosterCfg = normalizeRosterSheetsConfig(cfgRows[0].roster_sheets);
+        }
+      } catch (cfgErr) {}
+
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: 'array' });
       const targetYMD = L.workDate;
       const [, tM, tD] = targetYMD.split('-').map((x) => parseInt(x, 10));
       const roster = [];
 
-      // 1) 출근부 (Temp)
-      const wsTemp = wb.Sheets['출근부'];
-      if (wsTemp) {
+      const activeSheets = rosterCfg.sheets.filter((s) => s.enabled !== false);
+      const tempSheets = activeSheets.filter((s) => s.type === 'TEMP');
+      const flSheets = activeSheets.filter((s) => s.type === 'FL');
+      const flKwRe = new RegExp(
+        rosterCfg.fl_keywords.map(escapeRegexLiteral).join('|') || DEFAULT_FL_KEYWORDS.join('|'),
+        'i'
+      );
+
+      // 1) Temp 리스트형 시트 파싱
+      for (const tCfg of tempSheets) {
+        const wsTemp = wb.Sheets[tCfg.name];
+        if (!wsTemp) continue;
         const rows = XLSX.utils.sheet_to_json(wsTemp, { header: 1, raw: true, defval: '' });
-        if (rows.length >= 2) {
-          const hdr = rows[0];
-          let cDate = 0, cName = 1, cAttend = 2, cNight = 6, cTeam = 7, cDetail = 8, cNote = 9;
-          let cVfMove = -1, cChgTime = -1, cHmMove = -1, cRetTime = -1, cRdtId = -1;
+        if (rows.length < 2) continue;
+        const hdr = rows[0];
+        let cDate = 0, cName = 1, cAttend = 2, cNight = 6, cTeam = 7, cDetail = 8, cNote = 9;
+        let cVfMove = -1, cChgTime = -1, cHmMove = -1, cRetTime = -1, cRdtId = -1;
 
-          hdr.forEach((v, idx) => {
-            const h = String(v || '').replace(/\s+/g, '').toUpperCase();
-            if (!h) return;
-            if (h === '날짜') cDate = idx;
-            else if (h === '이름') cName = idx;
-            else if (h.includes('출근여부')) cAttend = idx;
-            else if (h.includes('야간조')) cNight = idx;
-            else if (h === '배정') cTeam = idx;
-            else if (h.includes('세부업무')) cDetail = idx;
-            else if (h.includes('조출연장')) cNote = idx;
-            else if (h.includes('VF이동')) cVfMove = idx;
-            else if (h.includes('변경시간')) cChgTime = idx;
-            else if (h.includes('H&M이동') || h.includes('HM이동')) cHmMove = idx;
-            else if (h.includes('복귀시간')) cRetTime = idx;
-            else if (h.includes('RDTID')) cRdtId = idx;
+        hdr.forEach((v, idx) => {
+          const h = String(v || '').replace(/\s+/g, '').toUpperCase();
+          if (!h) return;
+          if (h === '날짜') cDate = idx;
+          else if (h === '이름') cName = idx;
+          else if (h.includes('출근여부')) cAttend = idx;
+          else if (h.includes('야간조')) cNight = idx;
+          else if (h === '배정') cTeam = idx;
+          else if (h.includes('세부업무')) cDetail = idx;
+          else if (h.includes('조출연장')) cNote = idx;
+          else if (h.includes('VF이동')) cVfMove = idx;
+          else if (h.includes('변경시간')) cChgTime = idx;
+          else if (h.includes('H&M이동') || h.includes('HM이동')) cHmMove = idx;
+          else if (h.includes('복귀시간')) cRetTime = idx;
+          else if (h.includes('RDTID')) cRdtId = idx;
+        });
+        if (cRdtId < 0) cRdtId = hdr.length >= 15 ? 14 : 10;
+
+        const cellTxt = (r, c) => (c >= 0 && c < r.length) ? String(r[c] == null ? '' : r[c]).trim() : '';
+        for (let i = 1; i < rows.length; i++) {
+          const r = rows[i];
+          if (excelValToYMD(r[cDate]) !== targetYMD) continue;
+          const attend = cellTxt(r, cAttend);
+          if (!attend || attend === 'x' || attend === 'X' || attend.includes('결근')) continue;
+
+          const rawID = cellTxt(r, cRdtId);
+          const parts = [];
+          const baseNote = cellTxt(r, cNote);
+          const night = cellTxt(r, cNight);
+          if (baseNote) parts.push(baseNote);
+          if (night) parts.push('야간:' + night);
+          const vfTag = buildMoveNote('VF이동', cellTxt(r, cVfMove), cChgTime >= 0 ? excelValToTimeStr(r[cChgTime]) : '', '변경');
+          if (vfTag) parts.push(vfTag);
+          const hmTag = buildMoveNote('H&M이동', cellTxt(r, cHmMove), cRetTime >= 0 ? excelValToTimeStr(r[cRetTime]) : '', '복귀');
+          if (hmTag) parts.push(hmTag);
+
+          const teamVal = cellTxt(r, cTeam) || tCfg.team || '';
+          roster.push({
+            worker_type: 'Temp',
+            team: teamVal,
+            worker_id: rawID ? rawID.toUpperCase() : '(ID미배정)',
+            worker_name: cellTxt(r, cName),
+            detail: cellTxt(r, cDetail),
+            note: parts.join(' / ')
           });
-          if (cRdtId < 0) cRdtId = hdr.length >= 15 ? 14 : 10;
-
-          const cellTxt = (r, c) => (c >= 0 && c < r.length) ? String(r[c] == null ? '' : r[c]).trim() : '';
-          for (let i = 1; i < rows.length; i++) {
-            const r = rows[i];
-            if (excelValToYMD(r[cDate]) !== targetYMD) continue;
-            const attend = cellTxt(r, cAttend);
-            if (!attend || attend === 'x' || attend === 'X' || attend.includes('결근')) continue;
-
-            const rawID = cellTxt(r, cRdtId);
-            const parts = [];
-            const baseNote = cellTxt(r, cNote);
-            const night = cellTxt(r, cNight);
-            if (baseNote) parts.push(baseNote);
-            if (night) parts.push('야간:' + night);
-            const vfTag = buildMoveNote('VF이동', cellTxt(r, cVfMove), cChgTime >= 0 ? excelValToTimeStr(r[cChgTime]) : '', '변경');
-            if (vfTag) parts.push(vfTag);
-            const hmTag = buildMoveNote('H&M이동', cellTxt(r, cHmMove), cRetTime >= 0 ? excelValToTimeStr(r[cRetTime]) : '', '복귀');
-            if (hmTag) parts.push(hmTag);
-
-            roster.push({
-              worker_type: 'Temp',
-              team: cellTxt(r, cTeam),
-              worker_id: rawID ? rawID.toUpperCase() : '(ID미배정)',
-              worker_name: cellTxt(r, cName),
-              detail: cellTxt(r, cDetail),
-              note: parts.join(' / ')
-            });
-          }
         }
       }
 
-      // 2) FL 3개 시트
-      const flPairs = [['FL Retail', 'Retail'], ['FL Online', 'Online'], ['FL VF', 'VF']];
+      // 2) FL 날짜표형 시트 파싱
       const mdRe = new RegExp(`(^|\\D)0?${tM}[-/.]0?${tD}(\\D|$)`);
-      for (const [sName, teamName] of flPairs) {
-        const ws = wb.Sheets[sName];
+      for (const fCfg of flSheets) {
+        const ws = wb.Sheets[fCfg.name];
         if (!ws) continue;
         const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
         if (rows.length < 2) continue;
@@ -2513,12 +2651,13 @@
         }
         if (todayCol < 0) continue;
 
+        const teamName = fCfg.team || fCfg.name;
         for (let i = 1; i < rows.length; i++) {
           const r = rows[i];
           const rawID = String(r[0] || '').trim();
           if (!rawID) continue;
           const rawSt = String(r[todayCol] || '').replace(/\r?\n/g, ' ').trim();
-          if (!/출근|조출|반차|OT|특근|대근/.test(rawSt)) continue;
+          if (!flKwRe.test(rawSt)) continue;
 
           roster.push({
             worker_type: 'FL',
@@ -2591,14 +2730,35 @@
     document.getElementById('lb-btn-sql-save').style.display = isAdmin ? '' : 'none';
     document.getElementById('lb-btn-sql-reset').style.display = isAdmin ? '' : 'none';
 
+    const sheetsRoleNote = document.getElementById('lb-sheets-role-note');
+    const rsAddBox = document.getElementById('lb-rs-add-box');
+    const rsKwInput = document.getElementById('lb-rs-keywords');
+    const rsKwSave = document.getElementById('lb-btn-rs-kw-save');
+    const rsReset = document.getElementById('lb-btn-rs-reset');
+    if (sheetsRoleNote) sheetsRoleNote.style.display = isAdmin ? 'none' : 'block';
+    if (rsAddBox) rsAddBox.style.display = isAdmin ? '' : 'none';
+    if (rsKwInput) rsKwInput.disabled = !isAdmin;
+    if (rsKwSave) rsKwSave.style.display = isAdmin ? '' : 'none';
+    if (rsReset) rsReset.style.display = isAdmin ? '' : 'none';
+
+    L.rosterSheetsSchemaMissing = false;
     try {
       const rows = await window.sceFetch(`labor_sql_configs?storerkey=eq.${encodeURIComponent(L.storerkey)}&limit=1`);
       L.sqlConfig = (rows && rows.length) ? rows[0] : null;
       document.getElementById('lb-set-roster-src').value = L.sqlConfig ? (L.sqlConfig.roster_source || '') : '';
       document.getElementById('lb-set-sql').value = L.sqlConfig ? (L.sqlConfig.sql_text || '') : '';
+
+      if (L.sqlConfig && !Object.prototype.hasOwnProperty.call(L.sqlConfig, 'roster_sheets')) {
+        L.rosterSheetsSchemaMissing = true;
+      }
+      L.rosterSheetsCfg = normalizeRosterSheetsConfig(L.sqlConfig ? L.sqlConfig.roster_sheets : null);
     } catch (err) {
+      L.rosterSheetsCfg = normalizeRosterSheetsConfig(null);
       window.showToast('조회 설정 로드 실패: ' + err.message, 'err');
     }
+
+    onRosterSheetTypeChange();
+    renderRosterSheetsPanel();
 
     if (isAdmin) {
       await loadShifteePermUsers();
@@ -2613,10 +2773,179 @@
     document.querySelectorAll('#modal-labor-settings .lb-tab').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
-    ['excl', 'auto', 'sql', 'sftperm'].forEach((t) => {
+    ['excl', 'auto', 'sheets', 'sql', 'sftperm'].forEach((t) => {
       const el = document.getElementById('lb-stab-' + t);
       if (el) el.style.display = t === tab ? 'block' : 'none';
     });
+  }
+
+  function onRosterSheetTypeChange() {
+    const typeEl = document.getElementById('lb-rs-type');
+    const teamEl = document.getElementById('lb-rs-team');
+    if (!typeEl || !teamEl) return;
+    if (typeEl.value === 'TEMP') {
+      teamEl.placeholder = '기본 배정 (빈칸 시 엑셀 배정열 사용)';
+    } else {
+      teamEl.placeholder = '배정 표시명 (예: Return, Night)';
+    }
+  }
+
+  function renderRosterSheetsPanel() {
+    const isAdmin = getUserRole() === 'ADMIN';
+    const warnEl = document.getElementById('lb-sheets-schema-warn');
+    if (warnEl) warnEl.style.display = L.rosterSheetsSchemaMissing ? 'block' : 'none';
+
+    const kwEl = document.getElementById('lb-rs-keywords');
+    if (kwEl) kwEl.value = (L.rosterSheetsCfg.fl_keywords || DEFAULT_FL_KEYWORDS).join(', ');
+
+    const tbody = document.getElementById('lb-rs-tbody');
+    if (!tbody) return;
+    const sheets = L.rosterSheetsCfg.sheets || [];
+    if (!sheets.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-row" style="padding:18px !important;">등록된 시트가 없습니다.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = sheets.map((s, idx) => {
+      const isTemp = s.type === 'TEMP';
+      const typeBadge = isTemp
+        ? '<span class="badge" style="background:#FEF3C7;color:#92400E;">Temp 리스트형</span>'
+        : '<span class="badge" style="background:#E0F2FE;color:#0369A1;">FL 날짜표형</span>';
+      const teamDisp = s.team || (isTemp ? '(엑셀 배정열)' : s.name);
+      const delBtn = isAdmin
+        ? `<button class="btn btn-danger-outline btn-sm" onclick="window._lb.deleteRosterSheet(${idx})">삭제</button>`
+        : '<span style="color:var(--text-muted);">-</span>';
+      return `<tr style="${s.enabled === false ? 'opacity:0.55;' : ''}">
+        <td style="text-align:center;">
+          <input type="checkbox" ${s.enabled !== false ? 'checked' : ''} ${isAdmin ? '' : 'disabled'} onchange="window._lb.toggleRosterSheet(${idx}, this.checked)">
+        </td>
+        <td style="font-weight:700;">${esc(s.name)}</td>
+        <td>${typeBadge}</td>
+        <td>${esc(teamDisp)}</td>
+        <td style="text-align:center;">${delBtn}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  async function persistRosterSheetsConfig(nextCfg, toastMsg) {
+    if (getUserRole() !== 'ADMIN') return false;
+    if (!L.sqlConfig) {
+      window.showToast('먼저 [조회 쿼리 / 출근부 경로] 탭에서 기본 설정을 1회 저장해 주세요.', 'err');
+      return false;
+    }
+    const cleanCfg = normalizeRosterSheetsConfig(nextCfg);
+    try {
+      await window.sceFetch(`labor_sql_configs?storerkey=eq.${encodeURIComponent(L.storerkey)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          roster_sheets: cleanCfg,
+          updated_by: getUserLoginId(),
+          updated_at: new Date().toISOString()
+        })
+      });
+      L.rosterSheetsSchemaMissing = false;
+      L.rosterSheetsCfg = cleanCfg;
+      L.sqlConfig.roster_sheets = cleanCfg;
+      renderRosterSheetsPanel();
+      if (toastMsg) window.showToast(toastMsg);
+      return true;
+    } catch (err) {
+      if (String(err.message || '').includes('roster_sheets')) {
+        L.rosterSheetsSchemaMissing = true;
+        renderRosterSheetsPanel();
+        window.showToast('Supabase에서 roster_sheets 컬럼 추가 SQL을 먼저 실행해 주세요.', 'err');
+      } else {
+        window.showToast('출근부 시트 저장 실패: ' + err.message, 'err');
+      }
+      return false;
+    }
+  }
+
+  async function addRosterSheet() {
+    if (getUserRole() !== 'ADMIN') return;
+    const nameEl = document.getElementById('lb-rs-name');
+    const typeEl = document.getElementById('lb-rs-type');
+    const teamEl = document.getElementById('lb-rs-team');
+    const name = (nameEl?.value || '').trim();
+    const type = (typeEl?.value || 'FL') === 'TEMP' ? 'TEMP' : 'FL';
+    const team = (teamEl?.value || '').trim();
+
+    if (!name) {
+      window.showToast('엑셀 탭 이름을 입력해 주세요.', 'err');
+      return;
+    }
+
+    const curSheets = (L.rosterSheetsCfg.sheets || []).map((x) => Object.assign({}, x));
+    const dupIdx = curSheets.findIndex((s) => s.name.toLowerCase() === name.toLowerCase());
+    if (dupIdx >= 0) {
+      curSheets[dupIdx] = { name, type, team, enabled: true };
+    } else {
+      curSheets.push({ name, type, team, enabled: true });
+    }
+
+    const ok = await persistRosterSheetsConfig(
+      { sheets: curSheets, fl_keywords: L.rosterSheetsCfg.fl_keywords },
+      dupIdx >= 0 ? `[${name}] 시트 설정이 수정되었습니다.` : `[${name}] 시트가 추가되었습니다.`
+    );
+    if (ok) {
+      if (nameEl) nameEl.value = '';
+      if (teamEl) teamEl.value = '';
+    }
+  }
+
+  async function toggleRosterSheet(idx, checked) {
+    if (getUserRole() !== 'ADMIN') return;
+    const curSheets = (L.rosterSheetsCfg.sheets || []).map((x) => Object.assign({}, x));
+    if (!curSheets[idx]) return;
+    curSheets[idx].enabled = !!checked;
+    const ok = await persistRosterSheetsConfig(
+      { sheets: curSheets, fl_keywords: L.rosterSheetsCfg.fl_keywords },
+      `[${curSheets[idx].name}] ${checked ? '사용' : '미사용'}으로 변경되었습니다.`
+    );
+    if (!ok) renderRosterSheetsPanel();
+  }
+
+  async function deleteRosterSheet(idx) {
+    if (getUserRole() !== 'ADMIN') return;
+    const curSheets = (L.rosterSheetsCfg.sheets || []).map((x) => Object.assign({}, x));
+    const target = curSheets[idx];
+    if (!target) return;
+    if (curSheets.length <= 1) {
+      window.showToast('최소 1개 이상의 시트가 등록되어 있어야 합니다.', 'err');
+      return;
+    }
+    if (!confirm(`[${target.name}] 시트를 목록에서 삭제하시겠습니까?`)) return;
+    curSheets.splice(idx, 1);
+    await persistRosterSheetsConfig(
+      { sheets: curSheets, fl_keywords: L.rosterSheetsCfg.fl_keywords },
+      `[${target.name}] 시트가 삭제되었습니다.`
+    );
+  }
+
+  async function saveRosterKeywords() {
+    if (getUserRole() !== 'ADMIN') return;
+    const kwRaw = (document.getElementById('lb-rs-keywords')?.value || '').trim();
+    const kwList = Array.from(new Set(kwRaw.split(/[,|\r\n]+/).map((x) => x.trim()).filter(Boolean)));
+    if (!kwList.length) {
+      window.showToast('최소 1개 이상의 출근 인정 키워드를 입력해 주세요.', 'err');
+      return;
+    }
+    await persistRosterSheetsConfig(
+      { sheets: L.rosterSheetsCfg.sheets, fl_keywords: kwList },
+      `FL 출근 인정 키워드 저장 완료 (${kwList.join(', ')})`
+    );
+  }
+
+  async function resetDefaultRosterSheets() {
+    if (getUserRole() !== 'ADMIN') return;
+    if (!confirm('출근부 시트 목록(기본 5개)과 FL 출근 인정 키워드를 기본값으로 복구하시겠습니까?')) return;
+    await persistRosterSheetsConfig(
+      {
+        sheets: DEFAULT_ROSTER_SHEETS.map((x) => Object.assign({}, x)),
+        fl_keywords: DEFAULT_FL_KEYWORDS.slice()
+      },
+      '기본 출근부 시트 및 키워드로 복구되었습니다.'
+    );
   }
 
   function onPermFormChkChange(kind) {
@@ -2936,6 +3265,12 @@
     saveShifteePermFromForm,
     updateShifteePermRow,
     revokeShifteePerm,
+    onRosterSheetTypeChange,
+    addRosterSheet,
+    toggleRosterSheet,
+    deleteRosterSheet,
+    saveRosterKeywords,
+    resetDefaultRosterSheets,
     loadFromSupabase,
     clearFilters,
     onManualExcelUpload,
