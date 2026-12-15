@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.3.0)
+// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.3.1)
 // - v1.3.0: 시프티 2단계 권한 제어(시프티 활성화 / 시프티 전체 데이터 조회 및 다운로드) +
 //           단일 CSV 다운로드 + 시프티 Raw 전체 조회·CSV 다운로드 모달 + 설정 내 ADMIN 권한 관리 탭
 // - v1.2.1: 시프티(Shiftee) 근태 수동 연동 + LEFT JOIN 통합 그리드 + 출근부 미등록 패널
@@ -589,14 +589,13 @@
           <input type="date" id="lb-date" class="lb-date" value="${esc(L.workDate)}" onchange="window._lb.onDateChange(this.value)">
           <button id="lb-btn-roster" class="btn btn-navy" onclick="window._lb.syncRosterRemote()">출근부 갱신</button>
           <button id="lb-btn-stamp" class="btn btn-primary" onclick="window._lb.syncStampsRemote()">현황 갱신</button>
-          <button id="lb-btn-shiftee" class="btn btn-shiftee" style="${hasShifteeView() ? '' : 'display:none;'}" onclick="window._lb.syncShifteeRemote()" title="시프티 근태·일정 데이터를 수동으로 가져옵니다 (어제~조회일 2일 치)">시프티 갱신</button>
+          <button id="lb-btn-shiftee" class="btn btn-shiftee" style="${hasShifteeView() ? '' : 'display:none;'}" onclick="window._lb.syncShifteeRemote()" title="선택한 조회일 기준으로 시프티 근태·일정을 수동 조회합니다 (전일 야간조 포함 2일 치)">시프티 갱신</button>
           <button id="lb-btn-reload" class="btn btn-outline" onclick="window._lb.loadFromSupabase(true)" title="저장된 최신 현황을 다시 불러옵니다">새로고침</button>
           <button id="lb-btn-clear" class="btn btn-outline" onclick="window._lb.clearFilters()">필터 초기화</button>
         </div>
         <div class="lb-bar-right">
           <button id="lb-btn-csv" class="btn btn-outline btn-sm" onclick="window._lb.downloadMainCsv()" title="현재 필터 적용된 현황을 CSV로 다운로드">CSV 다운로드</button>
-          <button id="lb-btn-sft-raw-view" class="btn btn-sft-raw btn-sm" style="${hasShifteeRaw() ? '' : 'display:none;'}" onclick="window._lb.openShifteeRawModal()" title="타각현황 JOIN과 무관하게 시프티 전체 Raw 데이터를 조회합니다">시프티 Raw 조회</button>
-          <button id="lb-btn-sft-raw-csv" class="btn btn-outline btn-sm" style="${hasShifteeRaw() ? '' : 'display:none;'}" onclick="window._lb.downloadShifteeRawCsv(false)" title="조회일 시프티 전체 Raw 데이터를 CSV로 다운로드합니다">시프티 Raw CSV</button>
+          <button id="lb-btn-sft-raw-view" class="btn btn-sft-raw btn-sm" style="${hasShifteeRaw() ? '' : 'display:none;'}" onclick="window._lb.openShifteeRawModal()" title="타각현황 JOIN과 무관하게 시프티 전체 Raw 데이터를 조회 및 CSV 다운로드합니다">시프티 Raw 조회</button>
           <input type="file" id="lb-excel-input" accept=".xlsx,.xls" style="display:none;" onchange="window._lb.onManualExcelUpload(event)">
           <button class="btn btn-outline btn-sm" onclick="document.getElementById('lb-excel-input').click()" title="출근부 엑셀 파일 직접 업로드">엑셀 업로드</button>
           <button class="btn btn-outline btn-sm" onclick="window._lb.resetAllColWidths()" title="컬럼 너비를 기본값으로 되돌립니다">너비 초기화</button>
@@ -1177,10 +1176,8 @@
     const canRaw = hasShifteeRaw();
     const bSft = document.getElementById('lb-btn-shiftee');
     const bRawView = document.getElementById('lb-btn-sft-raw-view');
-    const bRawCsv = document.getElementById('lb-btn-sft-raw-csv');
     if (bSft) bSft.style.display = canView ? '' : 'none';
     if (bRawView) bRawView.style.display = canRaw ? '' : 'none';
-    if (bRawCsv) bRawCsv.style.display = canRaw ? '' : 'none';
   }
 
   // ================= Supabase 공유 데이터 로드 =================
