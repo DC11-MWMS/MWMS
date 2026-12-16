@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.4.0)
+// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.4.1)
 // - Zebra PDA / 모바일 화이트톤(Light Mode) 전용 고속 연속 스캔
 // - 1회 스캔: 입고 증빙 + 브랜드 자동 분류 + CS Check + RDT Get Digital RET 큐 적재
 // - 다중 파셀(중복 송장): 3초 이내 자동 차단 / 당일 중복 시 추가 입고(+1) 선택 / 타일자 자동 +1
@@ -40,7 +40,6 @@
 
     brandRules: [],
     hanjinMap: new Map(),
-    todaySummary: { hm: 0, cos: 0, ark: 0, aos: 0, unclass: 0, total: 0, cs: 0 },
     rdtDoneCount: 0,
     rdtDelayCount: 0,
 
@@ -337,10 +336,6 @@
       const reqs = [
         RC().checkReturnBridgeOnline(),
         RC().fetchWorkerRdtSession(myId),
-        global.sceFetch('rpc/return_get_daily_summary', {
-          method: 'POST',
-          body: JSON.stringify({ p_storerkey: R.storerkey, p_start_date: today, p_end_date: today })
-        }).catch(() => []),
         sceFetchAll(
           `return_inbound_logs?storerkey=eq.${encodeURIComponent(R.storerkey)}&scan_date=eq.${today}&rdt_worker_id=eq.${encodeURIComponent(myId)}&select=rdt_status`,
           5000
@@ -352,24 +347,8 @@
       R.bridgeOnline = !!(res[0] && res[0].online);
       R.myRdtSession = res[1] || null;
 
-      const sumRows = Array.isArray(res[2]) ? res[2] : [];
-      if (sumRows.length) {
-        const s = sumRows[0];
-        R.todaySummary = {
-          hm: Number(s.hm_qty) || 0,
-          cos: Number(s.cos_qty) || 0,
-          ark: Number(s.ark_qty) || 0,
-          aos: Number(s.aos_qty) || 0,
-          unclass: Number(s.unclass_qty) || 0,
-          total: Number(s.total_qty) || 0,
-          cs: Number(s.cs_check_qty) || 0
-        };
-      } else {
-        R.todaySummary = { hm: 0, cos: 0, ark: 0, aos: 0, unclass: 0, total: 0, cs: 0 };
-      }
-
       let doneC = 0, delayC = 0;
-      (Array.isArray(res[3]) ? res[3] : []).forEach((row) => {
+      (Array.isArray(res[2]) ? res[2] : []).forEach((row) => {
         if (RC().isRdtDoneStatus(row.rdt_status)) doneC++;
         else delayC++;
       });
@@ -414,17 +393,6 @@
     }
     if (cntEl) {
       cntEl.innerHTML = `<span style="color:#059669;">완료 ${R.rdtDoneCount}</span> · <span style="color:${R.rdtDelayCount > 0 ? '#D97706' : '#64748B'};">지연 ${R.rdtDelayCount}</span>`;
-    }
-
-    const s = R.todaySummary;
-    const stripEl = document.getElementById('retPdaSummaryStrip');
-    if (stripEl) {
-      stripEl.innerHTML =
-        `<span>HM <b>${s.hm}</b></span>`
-        + `<span>COS <b>${s.cos}</b></span>`
-        + `<span>ARK <b>${s.ark}</b></span>`
-        + `<span>AOS <b>${s.aos}</b></span>`
-        + `<span style="color:#00243D;">총 <b>${s.total}</b></span>`;
     }
   }
 
@@ -893,15 +861,8 @@
 
       if (res && res.ok) {
         const m = RC().getBrandMeta(res.brand);
-        R.todaySummary.total++;
         if (RC().isRdtDoneStatus(res.rdt_status)) R.rdtDoneCount++;
         else R.rdtDelayCount++;
-        if (res.brand === 'HM') R.todaySummary.hm++;
-        else if (res.brand === 'COS') R.todaySummary.cos++;
-        else if (res.brand === 'ARK') R.todaySummary.ark++;
-        else if (res.brand === 'AOS') R.todaySummary.aos++;
-        else R.todaySummary.unclass++;
-        if (res.is_cs_check) R.todaySummary.cs++;
 
         // 마감 확인용 로컬 카운터 증가 (화면에 미표시, 0건 마감 보호용)
         if (containerId && R.containers[res.brand] === containerId) {
