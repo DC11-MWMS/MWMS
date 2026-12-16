@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.1.0)
+// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.2.0)
 // - 4탭 구성: 입고 스캔 / 일별 현황(꺾은선 추이 차트) / 생산성 현황(2계층) / CS Check
 // - 상단 버튼: RDT 모니터 / 한진 리스트(모달) / 설정(규칙·브랜드 바코드 75x50·65x30·시스템) / 새로고침
 // - PDA 스캔 열기(pda.html?module=return) · RDT 상태 단순화(완료/지연) · 타 모듈 UI/툴팁 통일
@@ -42,9 +42,9 @@
     myRdtSession: null,
     allRdtSessions: [],
     rdtMonitorWorkerId: '',
+    rdtMonitorViewMode: 'GRID', // 'GRID' (전체 동시 보기) | 'SINGLE' (1명 확대 · 제어)
     rdtMonitorTimer: null,
     pollTimer: null,
-    autoConnectAttempted: false,
 
     // Master caches
     brandRules: [],
@@ -323,6 +323,30 @@
         background: #F8FAFC; color: #0F172A; font-size: 11.5px; font-weight: 800; cursor: pointer;
       }
       .ret-key-btn:hover { background: #E2E8F0; }
+
+      /* Multi-worker RDT simultaneous grid */
+      .ret-rdt-multi-grid {
+        display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 10px; align-items: stretch;
+      }
+      .ret-rdt-card {
+        background: #fff; border: 1.5px solid var(--border); border-radius: 6px;
+        overflow: hidden; display: flex; flex-direction: column;
+      }
+      .ret-rdt-card-hd {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        padding: 7px 10px; background: #F8FAFC; border-bottom: 1px solid var(--border-light);
+      }
+      .ret-rdt-card-term {
+        background: #0B1220; color: #34D399; padding: 8px 10px; margin: 0;
+        font-family: Consolas, 'D2Coding', monospace; font-size: 11px; line-height: 1.24;
+        height: 235px; overflow: auto; white-space: pre;
+      }
+      .ret-rdt-card-logs {
+        background: #0F172A; color: #CBD5E1; padding: 6px 9px;
+        font-family: Consolas, 'Malgun Gothic', monospace; font-size: 10.5px; line-height: 1.4;
+        min-height: 58px; max-height: 76px; overflow-y: auto; border-top: 1px solid #1E293B;
+      }
     `;
     document.head.appendChild(st);
   }
@@ -353,7 +377,6 @@
     if (!S.prodStartDate) S.prodStartDate = S.scanDate;
     if (!S.prodEndDate) S.prodEndDate = S.scanDate;
     S.currentTab = 'SCAN';
-    S.autoConnectAttempted = false;
 
     renderShell();
     await Promise.all([
@@ -361,7 +384,6 @@
       refreshBridgeAndSessions(),
       loadTodayLogs(false)
     ]);
-    await tryAutoConnectMyRdt();
 
     // 5초 간격 RDT 세션 & 당일 입고 현황 자동 갱신
     S.pollTimer = setInterval(async () => {
@@ -440,23 +462,6 @@
     } catch (e) {}
   }
 
-  async function tryAutoConnectMyRdt() {
-    if (S.autoConnectAttempted) return;
-    S.autoConnectAttempted = true;
-    const u = getUser();
-    const myId = String(u.login_id || '').trim().toUpperCase();
-    const savedPw = RC().getRdtPassword();
-    if (!myId || !savedPw) return;
-
-    const curSt = S.myRdtSession ? String(S.myRdtSession.status || '').toUpperCase() : 'OFFLINE';
-    if (curSt === 'READY' || curSt === 'BUSY' || curSt === 'CONNECTING' || curSt === 'RECONNECTING') return;
-
-    try {
-      await RC().requestRdtSessionConnect(S.storerkey, myId, u.display_name || myId, savedPw);
-      await refreshBridgeAndSessions();
-    } catch (e) {}
-  }
-
   function updateHeaderPills() {
     const brEl = document.getElementById('ret-bridge-pill');
     if (brEl) {
@@ -473,11 +478,32 @@
 
     const rdtEl = document.getElementById('ret-my-rdt-pill');
     if (rdtEl) {
-      const meta = RC().getRdtStatusMeta(S.myRdtSession ? S.myRdtSession.status : 'OFFLINE');
-      const msg = (S.myRdtSession && S.myRdtSession.status_message) ? S.myRdtSession.status_message : '클릭하여 RDT 재연결';
-      rdtEl.className = 'ret-pill ' + meta.cls;
-      rdtEl.title = msg;
-      rdtEl.innerHTML = `<span class="ret-dot"></span><span>${esc(meta.label)}</span>`;
+      if (S.myRdtSession) {
+        const meta = RC().getRdtStatusMeta(S.myRdtSession.status);
+        const msg = S.myRdtSession.status_message || '클릭하여 RDT 모니터 열기';
+        rdtEl.className = 'ret-pill ' + meta.cls;
+        rdtEl.title = msg;
+        rdtEl.innerHTML = `<span class="ret-dot"></span><span>${esc(meta.label)}</span>`;
+      } else {
+        const readyCnt = S.allRdtSessions.filter((x) => {
+          const st = String(x.status || '').toUpperCase();
+          return st === 'READY' || st === 'BUSY';
+        }).length;
+        const totalCnt = S.allRdtSessions.length;
+        if (readyCnt > 0) {
+          rdtEl.className = 'ret-pill ok';
+          rdtEl.title = `현재 활성 RDT 세션 ${readyCnt}명 — 클릭하여 RDT 모니터 열기`;
+          rdtEl.innerHTML = `<span class="ret-dot"></span><span>RDT 활성 ${readyCnt}명</span>`;
+        } else if (totalCnt > 0) {
+          rdtEl.className = 'ret-pill warn';
+          rdtEl.title = `등록된 RDT 세션 ${totalCnt}명 — 클릭하여 RDT 모니터 확인`;
+          rdtEl.innerHTML = `<span class="ret-dot"></span><span>RDT 세션 ${totalCnt}명</span>`;
+        } else {
+          rdtEl.className = 'ret-pill off';
+          rdtEl.title = '활성 RDT 세션 없음 — 클릭하여 RDT 모니터 열기';
+          rdtEl.innerHTML = '<span class="ret-dot"></span><span>RDT 대기</span>';
+        }
+      }
     }
   }
 
@@ -1636,54 +1662,70 @@
     }
   }
 
-  // ================= 모달 2: OSO 스타일 실시간 RDT 화면 · 로그 모니터 =================
+  // ================= 모달 2: 멀티 작업자 실시간 RDT 모니터 (전체 동시 보기 / 1명 확대 · 제어) =================
   function ensureRdtMonitorModal() {
     if (document.getElementById('modal-ret-rdt')) return;
     const div = document.createElement('div');
     div.className = 'modal-backdrop';
     div.id = 'modal-ret-rdt';
     div.innerHTML = `
-      <div class="modal" style="max-width:1080px;width:96vw;">
+      <div class="modal" style="max-width:1280px;width:96vw;">
         <div class="modal-hd">
-          <span>Return RDT 실시간 모니터 (화면 · 로그 · 원격 제어)</span>
+          <span>Return RDT 실시간 모니터</span>
           <button class="modal-close" onclick="window._retIn.closeRdtMonitor()">&times;</button>
         </div>
-        <div class="modal-bd" style="max-height:82vh;">
-          <div id="ret-rdt-worker-tabs" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
-
-          <div id="ret-rdt-conn-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#F8FAFC;border:1px solid var(--border);border-radius:5px;padding:8px 10px;margin-bottom:10px;">
-            <div id="ret-rdt-modal-info" style="font-size:12px;line-height:1.45;"></div>
-            <form onsubmit="window._retIn.submitRdtReconnect(event)" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <input type="password" id="ret-rdt-pw-inp" class="form-control" style="height:30px;width:165px;font-size:12px;" placeholder="RDT 비밀번호" autocomplete="current-password">
-              <button type="submit" class="btn btn-primary btn-sm">연결 / 재연결</button>
+        <div class="modal-bd" style="max-height:84vh;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <div class="ret-seg">
+              <button type="button" id="ret-rdt-mode-GRID" class="ret-seg-btn active" onclick="window._retIn.setRdtMonitorMode('GRID')">전체 동시 보기</button>
+              <button type="button" id="ret-rdt-mode-SINGLE" class="ret-seg-btn" onclick="window._retIn.setRdtMonitorMode('SINGLE')">1명 확대 · 제어</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span id="ret-rdt-summary-txt" style="font-size:12px;font-weight:700;color:var(--text-sub);">-</span>
               <button type="button" class="btn btn-outline btn-sm" onclick="window._retIn.refreshRdtMonitorNow()">화면 갱신</button>
-            </form>
+              <button type="button" id="ret-rdt-purge-off-btn" class="btn btn-danger-outline btn-sm" onclick="window._retIn.purgeOfflineRdtSessions()">미연결 일괄 삭제</button>
+            </div>
           </div>
 
-          <div class="ret-rdt-mon-grid">
-            <div>
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
-                <strong style="font-size:12.5px;color:var(--ms-navy);">실시간 RDT 화면 (24×80)</strong>
-                <span id="ret-rdt-screen-updated" style="font-size:11px;color:var(--text-muted);">-</span>
-              </div>
-              <pre id="ret-rdt-term-pre" class="ret-rdt-term">연결된 RDT 세션이 없습니다.</pre>
-              <div class="ret-key-bar">
-                <button type="button" class="ret-key-btn" onclick="window._retIn.sendRdtKey('__ENTER__')">Enter</button>
-                <button type="button" class="ret-key-btn" onclick="window._retIn.sendRdtKey('__TAB__')">Tab</button>
-                <button type="button" class="ret-key-btn" onclick="window._retIn.sendRdtKey('__ESC__')">ESC</button>
-                <button type="button" class="ret-key-btn" onclick="window._retIn.sendRdtKey('__TEXT_CR__:7')">7 (Inquiry)</button>
-                <button type="button" class="ret-key-btn" onclick="window._retIn.sendRdtKey('__TEXT_CR__:1')">1 (GDR)</button>
-                <input type="text" id="ret-rdt-custom-key" class="form-control" style="height:28px;flex:1;min-width:120px;font-size:12px;font-family:Consolas,monospace;" placeholder="직접 입력 후 Enter" onkeydown="if(event.key==='Enter'){event.preventDefault();window._retIn.sendRdtCustomText();}">
-                <button type="button" class="btn btn-navy btn-sm" onclick="window._retIn.sendRdtCustomText()">전송</button>
-              </div>
+          <div id="ret-rdt-grid-wrap"></div>
+
+          <div id="ret-rdt-single-wrap" style="display:none;">
+            <div id="ret-rdt-worker-tabs" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
+
+            <div id="ret-rdt-conn-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#F8FAFC;border:1px solid var(--border);border-radius:5px;padding:8px 10px;margin-bottom:10px;">
+              <div id="ret-rdt-modal-info" style="font-size:12px;line-height:1.45;"></div>
+              <form onsubmit="window._retIn.submitRdtReconnect(event)" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <input type="password" id="ret-rdt-pw-inp" class="form-control" style="height:30px;width:155px;font-size:12px;" placeholder="RDT 비밀번호" autocomplete="current-password">
+                <button type="submit" class="btn btn-primary btn-sm">연결 / 재연결</button>
+                <button type="button" id="ret-rdt-del-btn" class="btn btn-danger-outline btn-sm" onclick="window._retIn.disconnectAndDeleteRdtSession()">연결 끊기 / 삭제</button>
+              </form>
             </div>
 
-            <div>
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
-                <strong style="font-size:12.5px;color:var(--ms-navy);">실시간 처리 로그</strong>
-                <span id="ret-rdt-log-cnt" style="font-size:11px;color:var(--text-muted);">0건</span>
+            <div class="ret-rdt-mon-grid">
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+                  <strong style="font-size:12.5px;color:var(--ms-navy);">실시간 RDT 화면</strong>
+                  <span id="ret-rdt-screen-updated" style="font-size:11px;color:var(--text-muted);">-</span>
+                </div>
+                <pre id="ret-rdt-term-pre" class="ret-rdt-term">연결된 RDT 세션이 없습니다.</pre>
+                <div class="ret-key-bar">
+                  <button type="button" class="ret-key-btn" onclick="window._retIn.sendRdtKey('__ENTER__')">Enter</button>
+                  <button type="button" class="ret-key-btn" onclick="window._retIn.sendRdtKey('__TAB__')">Tab</button>
+                  <button type="button" class="ret-key-btn" onclick="window._retIn.sendRdtKey('__ESC__')">ESC</button>
+                  <button type="button" class="ret-key-btn" onclick="window._retIn.sendRdtKey('__TEXT_CR__:7')">7 (Inquiry)</button>
+                  <button type="button" class="ret-key-btn" onclick="window._retIn.sendRdtKey('__TEXT_CR__:1')">1 (GDR)</button>
+                  <input type="text" id="ret-rdt-custom-key" class="form-control" style="height:28px;flex:1;min-width:120px;font-size:12px;font-family:Consolas,monospace;" placeholder="직접 입력 후 Enter" onkeydown="if(event.key==='Enter'){event.preventDefault();window._retIn.sendRdtCustomText();}">
+                  <button type="button" class="btn btn-navy btn-sm" onclick="window._retIn.sendRdtCustomText()">전송</button>
+                </div>
               </div>
-              <div id="ret-rdt-log-box" class="ret-rdt-logbox"></div>
+
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+                  <strong style="font-size:12.5px;color:var(--ms-navy);">실시간 처리 로그</strong>
+                  <span id="ret-rdt-log-cnt" style="font-size:11px;color:var(--text-muted);">0건</span>
+                </div>
+                <div id="ret-rdt-log-box" class="ret-rdt-logbox"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -1703,21 +1745,117 @@
   }
 
   function renderRdtMonitorBody() {
-    const u = getUser();
-    const myId = String(u.login_id || '').trim().toUpperCase();
-    if (!S.rdtMonitorWorkerId) {
-      S.rdtMonitorWorkerId = myId || (S.allRdtSessions[0] ? String(S.allRdtSessions[0].worker_id).toUpperCase() : '');
+    const gBtn = document.getElementById('ret-rdt-mode-GRID');
+    const sBtn = document.getElementById('ret-rdt-mode-SINGLE');
+    const gWrap = document.getElementById('ret-rdt-grid-wrap');
+    const sWrap = document.getElementById('ret-rdt-single-wrap');
+    if (!gWrap || !sWrap) return;
+
+    const totalCnt = S.allRdtSessions.length;
+    const readyCnt = S.allRdtSessions.filter((x) => {
+      const st = String(x.status || '').toUpperCase();
+      return st === 'READY' || st === 'BUSY';
+    }).length;
+    const offlineCnt = S.allRdtSessions.filter((x) => {
+      const st = String(x.status || '').toUpperCase();
+      return st === 'OFFLINE' || st === 'ERROR' || st === 'AUTH_ERROR';
+    }).length;
+
+    if (gBtn) {
+      gBtn.textContent = `전체 동시 보기 (${totalCnt})`;
+      gBtn.className = 'ret-seg-btn' + (S.rdtMonitorViewMode === 'GRID' ? ' active' : '');
+    }
+    if (sBtn) {
+      sBtn.className = 'ret-seg-btn' + (S.rdtMonitorViewMode === 'SINGLE' ? ' active' : '');
+    }
+    const sumEl = document.getElementById('ret-rdt-summary-txt');
+    if (sumEl) {
+      sumEl.textContent = `연결됨 ${readyCnt}명 / 등록 ${totalCnt}명`;
+    }
+    const purgeBtn = document.getElementById('ret-rdt-purge-off-btn');
+    if (purgeBtn) purgeBtn.style.display = offlineCnt > 0 ? 'inline-flex' : 'none';
+
+    if (S.rdtMonitorViewMode === 'GRID') {
+      gWrap.style.display = 'block';
+      sWrap.style.display = 'none';
+      renderRdtMonitorGrid(gWrap);
+    } else {
+      gWrap.style.display = 'none';
+      sWrap.style.display = 'block';
+      renderRdtMonitorSingle();
+    }
+  }
+
+  function renderRdtMonitorGrid(container) {
+    if (!S.allRdtSessions.length) {
+      container.innerHTML = `
+        <div style="padding:36px 20px;text-align:center;background:#F8FAFC;border:1px dashed var(--border);border-radius:6px;color:var(--text-sub);">
+          <div style="font-size:14px;font-weight:800;color:var(--ms-navy);margin-bottom:6px;">현재 연결된 작업자 RDT 세션이 없습니다.</div>
+          <div style="font-size:12px;margin-bottom:12px;">작업자가 PDA로 로그인해 [입고 Scan]에 진입하면 이곳에 작업자별 RDT 화면이 동시에 표시됩니다.</div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="window._retIn.setRdtMonitorMode('SINGLE')">1명 확대 · 수동 연결로 전환</button>
+        </div>
+      `;
+      return;
     }
 
-    // 작업자 세션 선택 칩 (본인 ID는 미등록 상태여도 항상 표시)
+    container.innerHTML = `<div class="ret-rdt-multi-grid">${S.allRdtSessions.map((s) => {
+      const wid = String(s.worker_id || '').toUpperCase();
+      const wname = s.worker_name || wid;
+      const m = RC().getRdtStatusMeta(s.status);
+      const scr = (s.screen_text && String(s.screen_text).trim())
+        ? String(s.screen_text)
+        : (s.status_message || '화면 대기 중...');
+      const logs = Array.isArray(s.recent_logs) ? s.recent_logs.slice(-3).reverse() : [];
+      const logsHtml = logs.length
+        ? logs.map((l) => {
+            const lv = String(l.level || 'INFO').toUpperCase();
+            return `<div class="ret-rdt-log-line"><span class="ret-rdt-log-ts">[${esc(l.ts || '-')}]</span><span class="ret-rdt-log-${esc(lv)}">${esc(l.msg || '')}</span></div>`;
+          }).join('')
+        : '<div style="color:#64748B;">로그 없음</div>';
+
+      return `
+        <div class="ret-rdt-card" style="border-top:3px solid ${m.color};">
+          <div class="ret-rdt-card-hd">
+            <div style="min-width:0;">
+              <div style="font-size:12.5px;font-weight:900;color:var(--ms-navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                ${esc(wname)} <span style="font-weight:600;color:var(--text-muted);">(${esc(wid)})</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:2px;font-size:11px;">
+                <span style="padding:1px 6px;border-radius:3px;font-weight:800;background:${m.bg};color:${m.color};border:1px solid ${m.border};">${esc(m.label.replace('RDT ', ''))}</span>
+                <span style="color:var(--text-sub);font-weight:700;">처리 ${Number(s.processed_count || 0)}건</span>
+                <span style="color:var(--text-muted);">${s.updated_at ? RC().formatHMS(s.updated_at) : ''}</span>
+              </div>
+            </div>
+            <div style="display:flex;gap:4px;flex-shrink:0;">
+              <button type="button" class="btn btn-navy btn-sm" onclick="window._retIn.focusRdtMonitorWorker('${esc(wid)}')">제어</button>
+              <button type="button" class="btn btn-danger-outline btn-sm" title="연결 끊기 / 삭제" onclick="window._retIn.disconnectAndDeleteRdtSession('${esc(wid)}')">&times;</button>
+            </div>
+          </div>
+          <pre class="ret-rdt-card-term">${esc(scr)}</pre>
+          <div class="ret-rdt-card-logs">${logsHtml}</div>
+        </div>
+      `;
+    }).join('')}</div>`;
+  }
+
+  function renderRdtMonitorSingle() {
+    const u = getUser();
+    const myId = String(u.login_id || '').trim().toUpperCase();
+
     const tabMap = new Map();
-    if (myId) {
-      tabMap.set(myId, { worker_id: myId, worker_name: u.display_name || myId, status: 'OFFLINE' });
-    }
     S.allRdtSessions.forEach((s) => {
       const wid = String(s.worker_id || '').toUpperCase();
       if (wid) tabMap.set(wid, s);
     });
+    if (myId && !tabMap.has(myId)) {
+      tabMap.set(myId, { worker_id: myId, worker_name: u.display_name || myId, status: 'OFFLINE' });
+    }
+
+    if (!S.rdtMonitorWorkerId || !tabMap.has(S.rdtMonitorWorkerId)) {
+      S.rdtMonitorWorkerId = S.allRdtSessions[0]
+        ? String(S.allRdtSessions[0].worker_id).toUpperCase()
+        : myId;
+    }
 
     const tabsEl = document.getElementById('ret-rdt-worker-tabs');
     if (tabsEl) {
@@ -1746,6 +1884,9 @@
         `<span>${esc(msg)}</span>` +
         (sel ? ` · <span style="color:var(--text-sub);">처리 ${Number(sel.processed_count || 0)}건</span>` : '');
     }
+
+    const delBtn = document.getElementById('ret-rdt-del-btn');
+    if (delBtn) delBtn.disabled = !sel;
 
     const updEl = document.getElementById('ret-rdt-screen-updated');
     if (updEl) updEl.textContent = sel && sel.updated_at ? `갱신 ${RC().formatHMS(sel.updated_at)}` : '-';
@@ -1778,13 +1919,17 @@
 
   async function openRdtReconnectModal() {
     ensureRdtMonitorModal();
-    const u = getUser();
-    S.rdtMonitorWorkerId = String(u.login_id || '').trim().toUpperCase();
-    const pwInp = document.getElementById('ret-rdt-pw-inp');
-    if (pwInp) pwInp.value = RC().getRdtPassword() || '';
-
     window.openModal('modal-ret-rdt');
     await refreshBridgeAndSessions();
+
+    const u = getUser();
+    const myId = String(u.login_id || '').trim().toUpperCase();
+    S.rdtMonitorViewMode = S.allRdtSessions.length >= 2 ? 'GRID' : (S.allRdtSessions.length === 1 ? 'GRID' : 'SINGLE');
+    S.rdtMonitorWorkerId = S.allRdtSessions[0]
+      ? String(S.allRdtSessions[0].worker_id).toUpperCase()
+      : myId;
+    const pwInp = document.getElementById('ret-rdt-pw-inp');
+    if (pwInp) pwInp.value = (S.rdtMonitorWorkerId === myId) ? (RC().getRdtPassword() || '') : '';
     renderRdtMonitorBody();
 
     if (S.rdtMonitorTimer) clearInterval(S.rdtMonitorTimer);
@@ -1805,6 +1950,21 @@
       S.rdtMonitorTimer = null;
     }
     window.closeModal('modal-ret-rdt');
+  }
+
+  function setRdtMonitorMode(mode) {
+    S.rdtMonitorViewMode = mode === 'SINGLE' ? 'SINGLE' : 'GRID';
+    renderRdtMonitorBody();
+  }
+
+  function focusRdtMonitorWorker(wid) {
+    S.rdtMonitorWorkerId = String(wid || '').trim().toUpperCase();
+    S.rdtMonitorViewMode = 'SINGLE';
+    const u = getUser();
+    const myId = String(u.login_id || '').trim().toUpperCase();
+    const pwInp = document.getElementById('ret-rdt-pw-inp');
+    if (pwInp) pwInp.value = (S.rdtMonitorWorkerId === myId) ? (RC().getRdtPassword() || '') : '';
+    renderRdtMonitorBody();
   }
 
   function selectRdtMonitorWorker(wid) {
@@ -1831,6 +1991,44 @@
       renderRdtMonitorBody();
     } catch (err) {
       toast('RDT 연결 요청 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function disconnectAndDeleteRdtSession(explicitWid) {
+    const wid = String(explicitWid || (getSelectedMonitorSession() && getSelectedMonitorSession().worker_id) || '').trim().toUpperCase();
+    if (!wid) return;
+    const target = S.allRdtSessions.find((s) => String(s.worker_id || '').toUpperCase() === wid);
+    const label = target ? `${target.worker_name || wid} (${wid})` : wid;
+    if (!confirm(`[${label}] RDT 세션을 종료하고 목록에서 삭제하시겠습니까?`)) return;
+    try {
+      await window.sceFetch(`return_rdt_sessions?worker_id=eq.${encodeURIComponent(wid)}`, {
+        method: 'DELETE'
+      });
+      if (S.rdtMonitorWorkerId === wid) S.rdtMonitorWorkerId = '';
+      toast(`[${wid}] RDT 세션이 종료·삭제되었습니다.`);
+      await refreshBridgeAndSessions();
+      renderRdtMonitorBody();
+    } catch (err) {
+      toast('세션 삭제 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function purgeOfflineRdtSessions() {
+    const targets = S.allRdtSessions.filter((s) => {
+      const st = String(s.status || '').toUpperCase();
+      return st === 'OFFLINE' || st === 'ERROR' || st === 'AUTH_ERROR';
+    });
+    if (!targets.length) return;
+    if (!confirm(`미연결·오류 상태 세션 ${targets.length}건을 목록에서 일괄 삭제하시겠습니까?`)) return;
+    try {
+      for (const t of targets) {
+        await window.sceFetch(`return_rdt_sessions?worker_id=eq.${encodeURIComponent(t.worker_id)}`, { method: 'DELETE' });
+      }
+      toast(`${targets.length}건 정리 완료`);
+      await refreshBridgeAndSessions();
+      renderRdtMonitorBody();
+    } catch (err) {
+      toast('일괄 정리 실패: ' + err.message, 'err');
     }
   }
 
@@ -2364,8 +2562,12 @@ ${items.map((it, i) => `
     // RDT 모니터 & 설정
     openRdtReconnectModal,
     closeRdtMonitor,
+    setRdtMonitorMode,
+    focusRdtMonitorWorker,
     selectRdtMonitorWorker,
     submitRdtReconnect,
+    disconnectAndDeleteRdtSession,
+    purgeOfflineRdtSessions,
     refreshRdtMonitorNow: async () => { await refreshBridgeAndSessions(); renderRdtMonitorBody(); },
     sendRdtKey,
     sendRdtCustomText,
