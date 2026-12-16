@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.1.0)
+// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.1.1)
 // - Zebra PDA / 모바일 화이트톤(Light Mode) 전용 고속 연속 스캔
 // - 1회 스캔: 입고 증빙 + 브랜드 자동 분류 + CS Check + RDT Get Digital RET 큐 적재
 // - 미분류 송장 즉시 선택 모달 (4개 브랜드 대형 버튼 + 퀵 바코드 스캔 + 보류)
@@ -157,7 +157,12 @@
 
     await Promise.all([loadMasters(), refreshSummaryAndRdt(true)]);
     await tryAutoConnectMyRdt();
-    setStatus('스캔 대기 중', '#475569');
+    const stNow = R.myRdtSession ? String(R.myRdtSession.status || '').toUpperCase() : 'OFFLINE';
+    if (R.bridgeOnline && !RC().getRdtPassword() && stNow !== 'READY' && stNow !== 'BUSY' && stNow !== 'CONNECTING' && stNow !== 'RECONNECTING') {
+      setStatus('RDT 미연결 — 상단 [RDT재연결]에서 비밀번호 1회 입력', '#B45309');
+    } else {
+      setStatus('스캔 대기 중', '#475569');
+    }
     focusScanInput();
 
     R.pollTimer = setInterval(() => {
