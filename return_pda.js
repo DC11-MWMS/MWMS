@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.1.1)
+// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.2.0)
 // - Zebra PDA / 모바일 화이트톤(Light Mode) 전용 고속 연속 스캔
 // - 1회 스캔: 입고 증빙 + 브랜드 자동 분류 + CS Check + RDT Get Digital RET 큐 적재
 // - 미분류 송장 즉시 선택 모달 (4개 브랜드 대형 버튼 + 퀵 바코드 스캔 + 보류)
@@ -617,6 +617,72 @@
     }
   }
 
+  // ================= 음성(TTS) 세부 설정 모달 =================
+  function renderTtsModalUI() {
+    const cfg = RC().getTtsConfig();
+    const rateEl = document.getElementById('retPdaTtsRateVal');
+    if (rateEl) rateEl.textContent = cfg.rate.toFixed(2) + 'x';
+    const pitchEl = document.getElementById('retPdaTtsPitchVal');
+    if (pitchEl) pitchEl.textContent = cfg.pitch.toFixed(2);
+    ['KR', 'EN'].forEach((st) => {
+      const btn = document.getElementById('retTtsStyle-' + st);
+      if (btn) btn.className = 'ptl-tts-opt' + (cfg.style === st ? ' active' : '');
+    });
+  }
+
+  function openPdaTtsModal() {
+    R.locked = true;
+    renderTtsModalUI();
+    const modal = document.getElementById('retPdaTtsModal');
+    if (modal) modal.classList.add('active');
+  }
+
+  function closePdaTtsModal() {
+    R.locked = false;
+    const modal = document.getElementById('retPdaTtsModal');
+    if (modal) modal.classList.remove('active');
+    focusScanInput();
+  }
+
+  function stepPdaTtsRate(delta) {
+    const cur = RC().getTtsConfig();
+    RC().saveTtsConfig({ rate: cur.rate + delta });
+    renderTtsModalUI();
+    RC().speakBrand('HM', true, true);
+  }
+
+  function stepPdaTtsPitch(delta) {
+    const cur = RC().getTtsConfig();
+    RC().saveTtsConfig({ pitch: cur.pitch + delta });
+    renderTtsModalUI();
+    RC().speakBrand('COS', true, true);
+  }
+
+  function setPdaTtsStyle(style) {
+    RC().saveTtsConfig({ style });
+    renderTtsModalUI();
+    RC().speakBrand('HM', true, true);
+  }
+
+  function testPdaTts(sample) {
+    if (sample === 'CS') {
+      const cfg = RC().getTtsConfig();
+      RC().speakText('씨에스 체크 건입니다. 별도 보관하세요.', true, cfg.rate, cfg.pitch);
+    } else {
+      RC().speakBrand(sample, true, true);
+    }
+  }
+
+  // PDA 로그아웃 시 RDT 세션도 정상 로그아웃 요청
+  function logoutRdtFromPda(explicitWorkerId) {
+    const u = getAuthUser();
+    const wid = String(explicitWorkerId || (u && u.login_id) || '').trim().toUpperCase();
+    leaveReturnPda();
+    if (wid && RC() && typeof RC().requestRdtSessionLogout === 'function') {
+      RC().requestRdtSessionLogout(wid);
+    }
+  }
+
   async function manualRefreshReturnPda() {
     setStatus('동기화 중...', '#0284C7');
     await refreshSummaryAndRdt(true);
@@ -639,6 +705,13 @@
     openRdtModal: openPdaRdtModal,
     closeRdtModal: closePdaRdtModal,
     submitRdtReconnect: submitPdaRdtReconnect,
+    openTtsModal: openPdaTtsModal,
+    closeTtsModal: closePdaTtsModal,
+    stepTtsRate: stepPdaTtsRate,
+    stepTtsPitch: stepPdaTtsPitch,
+    setTtsStyle: setPdaTtsStyle,
+    testTts: testPdaTts,
+    logoutRdt: logoutRdtFromPda,
     focusScanInput
   };
 })(window);

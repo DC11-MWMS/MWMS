@@ -1365,6 +1365,7 @@
         <div class="ptl-toolbar">
           <button class="ptl-tb-btn blue" onclick="window.RETURN_PDA && window.RETURN_PDA.goBackToHome()">◀ 홈</button>
           <button id="retPdaTtsBtn" class="ptl-tb-btn tts-on" onclick="window.RETURN_PDA && window.RETURN_PDA.toggleTts()">🔊 ON</button>
+          <button class="ptl-tb-btn" onclick="window.RETURN_PDA && window.RETURN_PDA.openTtsModal()">설정</button>
           <button class="ptl-tb-btn purple" onclick="window.RETURN_PDA && window.RETURN_PDA.openRdtModal()">RDT재연결</button>
           <button class="ptl-tb-btn green" onclick="window.RETURN_PDA && window.RETURN_PDA.refresh()">새로고침</button>
         </div>
@@ -1541,6 +1542,50 @@
         <button class="modal-btn modal-btn-cancel" onclick="window.RETURN_PDA && window.RETURN_PDA.closeRdtModal()">닫기</button>
         <button class="modal-btn" style="background:#00243D;color:#fff;" onclick="window.RETURN_PDA && window.RETURN_PDA.submitRdtReconnect()">RDT 재연결</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Return 음성(TTS) 세부 설정 모달 (화이트톤) -->
+  <div class="modal-overlay" id="retPdaTtsModal">
+    <div class="modal-box ptl-modal-box" style="max-width:390px;text-align:left;">
+      <div class="modal-title" style="text-align:center;">음성(TTS) 속도 · 발음 설정</div>
+
+      <div style="font-size:12px;font-weight:800;color:#475569;margin-bottom:5px;">1. 브랜드 발음 스타일</div>
+      <div class="ptl-tts-opt-grid">
+        <button id="retTtsStyle-KR" class="ptl-tts-opt active" onclick="window.RETURN_PDA && window.RETURN_PDA.setTtsStyle('KR')">한국어 발음<br><small>(에이치엠 · 코스 · 아르켓)</small></button>
+        <button id="retTtsStyle-EN" class="ptl-tts-opt" onclick="window.RETURN_PDA && window.RETURN_PDA.setTtsStyle('EN')">영문 약어<br><small>(HM · COS · ARK · AOS)</small></button>
+      </div>
+
+      <div style="font-size:12px;font-weight:800;color:#475569;margin-bottom:5px;">2. 읽기 속도</div>
+      <div class="ptl-tts-rate-row">
+        <button class="ptl-tts-rate-btn" onclick="window.RETURN_PDA && window.RETURN_PDA.stepTtsRate(-0.05)">−</button>
+        <div style="text-align:center;">
+          <div id="retPdaTtsRateVal" style="font-size:18px;font-weight:900;color:#00243D;">1.25x</div>
+          <div style="font-size:10.5px;color:#64748B;">0.80x ~ 1.60x</div>
+        </div>
+        <button class="ptl-tts-rate-btn" onclick="window.RETURN_PDA && window.RETURN_PDA.stepTtsRate(0.05)">+</button>
+      </div>
+
+      <div style="font-size:12px;font-weight:800;color:#475569;margin-bottom:5px;">3. 음높이 (Pitch)</div>
+      <div class="ptl-tts-rate-row">
+        <button class="ptl-tts-rate-btn" onclick="window.RETURN_PDA && window.RETURN_PDA.stepTtsPitch(-0.05)">−</button>
+        <div style="text-align:center;">
+          <div id="retPdaTtsPitchVal" style="font-size:18px;font-weight:900;color:#00243D;">1.00</div>
+          <div style="font-size:10.5px;color:#64748B;">0.80 ~ 1.30</div>
+        </div>
+        <button class="ptl-tts-rate-btn" onclick="window.RETURN_PDA && window.RETURN_PDA.stepTtsPitch(0.05)">+</button>
+      </div>
+
+      <div style="font-size:12px;font-weight:800;color:#475569;margin-bottom:5px;">4. 테스트 듣기</div>
+      <div class="ptl-tts-test-row">
+        <button class="ptl-tts-test-btn" onclick="window.RETURN_PDA && window.RETURN_PDA.testTts('HM')">HM</button>
+        <button class="ptl-tts-test-btn" onclick="window.RETURN_PDA && window.RETURN_PDA.testTts('COS')">COS</button>
+        <button class="ptl-tts-test-btn" onclick="window.RETURN_PDA && window.RETURN_PDA.testTts('ARK')">ARK</button>
+        <button class="ptl-tts-test-btn" onclick="window.RETURN_PDA && window.RETURN_PDA.testTts('AOS')">AOS</button>
+      </div>
+      <button class="ptl-tts-test-btn" style="width:100%;margin-bottom:12px;background:#FEF2F2;color:#B91C1C;border-color:#FCA5A5;" onclick="window.RETURN_PDA && window.RETURN_PDA.testTts('CS')">CS Check 경고 음성 테스트</button>
+
+      <button class="modal-btn modal-btn-confirm" style="width:100%;background:#00243D;" onclick="window.RETURN_PDA && window.RETURN_PDA.closeTtsModal()">저장 및 닫기</button>
     </div>
   </div>
 
@@ -2329,9 +2374,14 @@
     }
 
     function pdaLogout() {
+      var logoutWid = (authUser && authUser.login_id) ? authUser.login_id : '';
       clearPdaWorkState();
       leavePtlZonePresence();
-      if (window.RETURN_PDA) window.RETURN_PDA.leave();
+      if (window.RETURN_PDA && typeof window.RETURN_PDA.logoutRdt === 'function') {
+        window.RETURN_PDA.logoutRdt(logoutWid);
+      } else if (window.RETURN_PDA) {
+        window.RETURN_PDA.leave();
+      }
       if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
       clearPdaSession();
       authUser = null;
@@ -6697,6 +6747,7 @@
       if (document.getElementById('retPdaUnclassModal').classList.contains('active')) return;
       if (document.getElementById('retPdaCsModal').classList.contains('active')) return;
       if (document.getElementById('retPdaRdtModal').classList.contains('active')) return;
+      if (document.getElementById('retPdaTtsModal').classList.contains('active')) return;
 
       if (document.getElementById('pdaMainContent').style.display !== 'none' && document.getElementById('pdaView').style.display === 'block' && tg !== 'BUTTON' && tg !== 'INPUT') input.focus();
       if (document.getElementById('sortMainContent').style.display !== 'none' && document.getElementById('sortingView').style.display === 'block' && !isSortLiveChecking && tg !== 'BUTTON' && tg !== 'INPUT') sortInput.focus();

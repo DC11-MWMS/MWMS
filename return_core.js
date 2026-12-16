@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return Inbound 공용 코어 모듈 (return_core.js v1.0.0)
+// DC11 MWMS - Return Inbound 공용 코어 모듈 (return_core.js v1.1.1)
 // - PC(return_inbound.js) 및 PDA(return_pda.js) 공통 사용
 // - 브랜드 컬러 / TTS ('에이치엠', '코스', '아르켓', '앤아더')
 // - 송장 패턴 검증(오스캔 강력 차단) & 한진 리스트 + 롯데 대역대 판별
@@ -198,7 +198,7 @@
     };
   }
 
-  // ================= 사운드 & 진동 & TTS =================
+  // ================= 사운드 & 진동 & TTS (OSO Picking 동일 톤) =================
   let _audioCtx = null;
   function getAudioCtx() {
     try {
@@ -214,13 +214,14 @@
 
   function vibrate(pattern) {
     try {
-      if (navigator && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(pattern);
+      const vib = navigator && (navigator.vibrate || navigator.webkitVibrate || navigator.mozVibrate);
+      if (typeof vib === 'function') {
+        vib.call(navigator, pattern);
       }
     } catch (e) {}
   }
 
-  // 정상 입고 스캔음
+  // 정상 입고 스캔음 — OSO Picking beep(true)와 완전 동일 (triangle 1000Hz, 0.35, 0.10s)
   function playOkBeep() {
     vibrate(45);
     const ctx = getAudioCtx();
@@ -231,108 +232,126 @@
       o.connect(g);
       g.connect(ctx.destination);
       o.type = 'triangle';
-      o.frequency.value = 1046;
-      g.gain.setValueAtTime(0.32, ctx.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.09);
+      o.frequency.value = 1000;
+      g.gain.value = 0.35;
       o.start();
-      o.stop(ctx.currentTime + 0.095);
+      o.stop(ctx.currentTime + 0.10);
     } catch (e) {}
   }
 
-  // 중복 스캔 알림음
+  // 중복 스캔 알림음 — MWMS 공용 중복음 (triangle 520->420Hz, 0.40) + 이중 진동
   function playDupBeep() {
-    vibrate([60, 50, 60]);
+    vibrate([120, 60, 120]);
     const ctx = getAudioCtx();
     if (!ctx) return;
     try {
-      [560, 420].forEach((freq, idx) => {
+      [520, 420].forEach((freq, idx) => {
         const o = ctx.createOscillator();
         const g = ctx.createGain();
         o.connect(g);
         g.connect(ctx.destination);
         o.type = 'triangle';
         o.frequency.value = freq;
-        const t = ctx.currentTime + idx * 0.11;
-        g.gain.setValueAtTime(0.42, t);
-        g.gain.exponentialRampToValueAtTime(0.01, t + 0.095);
+        g.gain.value = 0.4;
+        const t = ctx.currentTime + idx * 0.12;
         o.start(t);
-        o.stop(t + 0.10);
+        o.stop(t + 0.09);
       });
     } catch (e) {}
   }
 
-  // 미분류 브랜드 선택 안내음
+  // 미분류 브랜드 선택 안내음 (차분한 2단 확인음 + 짧은 진동)
   function playPromptTone() {
     vibrate([70, 50, 70]);
     const ctx = getAudioCtx();
     if (!ctx) return;
     try {
-      [660, 880].forEach((freq, idx) => {
+      [600, 760].forEach((freq, idx) => {
         const o = ctx.createOscillator();
         const g = ctx.createGain();
         o.connect(g);
         g.connect(ctx.destination);
-        o.type = 'sine';
+        o.type = 'triangle';
         o.frequency.value = freq;
+        g.gain.value = 0.35;
         const t = ctx.currentTime + idx * 0.10;
-        g.gain.setValueAtTime(0.45, t);
-        g.gain.exponentialRampToValueAtTime(0.01, t + 0.09);
         o.start(t);
-        o.stop(t + 0.095);
+        o.stop(t + 0.085);
       });
     } catch (e) {}
   }
 
-  // 오스캔 강력 경고 사이렌 (송장 외 바코드 스캔 시 큰 에러음)
+  // 오류 / 오스캔 경고음 — OSO Picking beep(false)와 완전 동일 (sawtooth 140Hz, 1.5, 0.45s) + 3연 진동
   function playMisscanSiren() {
-    vibrate([260, 70, 260, 70, 260]);
+    vibrate([220, 80, 220, 80, 220]);
     const ctx = getAudioCtx();
     if (!ctx) return;
     try {
-      const now = ctx.currentTime;
-      const bursts = [
-        { t: 0.00, d: 0.18, f1: 220, f2: 880 },
-        { t: 0.21, d: 0.18, f1: 180, f2: 740 },
-        { t: 0.42, d: 0.24, f1: 150, f2: 660 }
-      ];
-      bursts.forEach((b) => {
-        [b.f1, b.f2].forEach((freq, idx) => {
-          const o = ctx.createOscillator();
-          const g = ctx.createGain();
-          o.connect(g);
-          g.connect(ctx.destination);
-          o.type = idx === 0 ? 'sawtooth' : 'square';
-          o.frequency.setValueAtTime(freq, now + b.t);
-          g.gain.setValueAtTime(idx === 0 ? 0.85 : 0.45, now + b.t);
-          g.gain.setValueAtTime(0.01, now + b.t + b.d);
-          o.start(now + b.t);
-          o.stop(now + b.t + b.d + 0.01);
-        });
-      });
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.type = 'sawtooth';
+      o.frequency.value = 140;
+      g.gain.value = 1.5;
+      o.start();
+      o.stop(ctx.currentTime + 0.45);
     } catch (e) {}
   }
 
-  // CS Check 별도 보관 경고 알람
+  // CS Check 별도 보관 경고음 — OSO 오류음 기반 묵직한 2연 저음 + 강한 진동
   function playCsCheckAlarm() {
-    vibrate([300, 80, 300, 80, 420]);
+    vibrate([260, 80, 260, 80, 320]);
     const ctx = getAudioCtx();
     if (!ctx) return;
     try {
-      const now = ctx.currentTime;
-      [980, 740, 980, 740].forEach((freq, idx) => {
+      [0, 0.34].forEach((offset) => {
         const o = ctx.createOscillator();
         const g = ctx.createGain();
         o.connect(g);
         g.connect(ctx.destination);
-        o.type = 'square';
-        const t = now + idx * 0.14;
-        o.frequency.setValueAtTime(freq, t);
-        g.gain.setValueAtTime(0.65, t);
-        g.gain.exponentialRampToValueAtTime(0.01, t + 0.12);
+        o.type = 'sawtooth';
+        o.frequency.value = 140;
+        g.gain.value = 1.5;
+        const t = ctx.currentTime + offset;
         o.start(t);
-        o.stop(t + 0.125);
+        o.stop(t + 0.26);
       });
     } catch (e) {}
+  }
+
+  const TTS_CFG_STORAGE_KEY = 'DC11_RETURN_TTS_CFG_V1';
+  const BRAND_TTS_EN = { HM: '에이치엠', COS: '코스', ARK: '아르켓', AOS: '앤아더' };
+  const BRAND_TTS_SHORT = { HM: 'HM', COS: 'COS', ARK: 'ARK', AOS: 'AOS' };
+
+  function getTtsConfig() {
+    const def = { rate: 1.25, pitch: 1.0, style: 'KR' };
+    try {
+      const raw = localStorage.getItem(TTS_CFG_STORAGE_KEY);
+      if (!raw) return def;
+      const obj = JSON.parse(raw);
+      const r = parseFloat(obj.rate);
+      const p = parseFloat(obj.pitch);
+      const st = (obj.style === 'EN' || obj.style === 'KR') ? obj.style : 'KR';
+      return {
+        rate: (!isNaN(r) && r >= 0.8 && r <= 1.6) ? Math.round(r * 100) / 100 : def.rate,
+        pitch: (!isNaN(p) && p >= 0.8 && p <= 1.3) ? Math.round(p * 100) / 100 : def.pitch,
+        style: st
+      };
+    } catch (e) {
+      return def;
+    }
+  }
+
+  function saveTtsConfig(patch) {
+    const cur = getTtsConfig();
+    const next = {
+      rate: patch && patch.rate !== undefined ? Math.max(0.8, Math.min(1.6, Math.round(Number(patch.rate) * 100) / 100)) : cur.rate,
+      pitch: patch && patch.pitch !== undefined ? Math.max(0.8, Math.min(1.3, Math.round(Number(patch.pitch) * 100) / 100)) : cur.pitch,
+      style: patch && (patch.style === 'EN' || patch.style === 'KR') ? patch.style : cur.style
+    };
+    try { localStorage.setItem(TTS_CFG_STORAGE_KEY, JSON.stringify(next)); } catch (e) {}
+    return next;
   }
 
   let _ttsTimer = null;
@@ -352,27 +371,34 @@
     } catch (e) {}
   }
 
-  function speakText(text, enabled, rate) {
+  function speakText(text, enabled, rateOverride, pitchOverride) {
     if (enabled === false || !text) return;
     if (!('speechSynthesis' in global)) return;
+    const cfg = getTtsConfig();
     stopTTS();
     _ttsTimer = setTimeout(() => {
       try {
         global.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(String(text));
         u.lang = 'ko-KR';
-        u.rate = rate || 1.25;
-        u.pitch = 1.0;
+        u.rate = rateOverride || cfg.rate || 1.25;
+        u.pitch = pitchOverride || cfg.pitch || 1.0;
         u.volume = 1.0;
         global.speechSynthesis.speak(u);
       } catch (e) {}
     }, 40);
   }
 
-  function speakBrand(brand, enabled) {
-    const meta = getBrandMeta(brand);
-    if (!meta || !meta.tts) return;
-    speakText(meta.tts, enabled, 1.25);
+  function speakBrand(brand, enabled, forceSpeak) {
+    if (!forceSpeak && enabled === false) return;
+    const key = String(brand || '').trim().toUpperCase();
+    const meta = getBrandMeta(key);
+    const cfg = getTtsConfig();
+    const txt = (cfg.style === 'EN' && BRAND_TTS_SHORT[key])
+      ? BRAND_TTS_SHORT[key]
+      : ((meta && meta.tts) || BRAND_TTS_EN[key] || '');
+    if (!txt) return;
+    speakText(txt, true, cfg.rate, cfg.pitch);
   }
 
   // ================= RDT 비밀번호 & 세션 제어 =================
@@ -425,6 +451,37 @@
     });
   }
 
+  async function requestRdtSessionLogout(workerId) {
+    const wid = String(workerId || '').trim().toUpperCase();
+    if (!wid) return;
+    try {
+      const [br, sess] = await Promise.all([
+        checkReturnBridgeOnline().catch(() => ({ online: false })),
+        fetchWorkerRdtSession(wid).catch(() => null)
+      ]);
+      if (!sess) return;
+      const st = String(sess.status || '').toUpperCase();
+      if (br && br.online && st !== 'OFFLINE' && st !== 'ERROR' && st !== 'AUTH_ERROR') {
+        await global.sceFetch(`return_rdt_sessions?worker_id=eq.${encodeURIComponent(wid)}`, {
+          method: 'PATCH',
+          headers: { 'Prefer': 'return=minimal' },
+          body: JSON.stringify({
+            pending_key: '__LOGOUT__',
+            key_nonce: Date.now(),
+            pending_password: null,
+            status: 'OFFLINE',
+            status_message: 'PDA 로그아웃 — RDT 종료 처리 중',
+            updated_at: new Date().toISOString()
+          })
+        });
+      } else {
+        await global.sceFetch(`return_rdt_sessions?worker_id=eq.${encodeURIComponent(wid)}`, {
+          method: 'DELETE'
+        });
+      }
+    } catch (e) {}
+  }
+
   async function fetchWorkerRdtSession(workerId) {
     const wid = String(workerId || '').trim().toUpperCase();
     if (!wid) return null;
@@ -469,6 +526,8 @@
     playPromptTone,
     playMisscanSiren,
     playCsCheckAlarm,
+    getTtsConfig,
+    saveTtsConfig,
     stopTTS,
     unlockTTS,
     speakText,
@@ -478,6 +537,7 @@
     clearRdtPassword,
     getRdtStatusMeta,
     requestRdtSessionConnect,
+    requestRdtSessionLogout,
     fetchWorkerRdtSession,
     checkReturnBridgeOnline
   };
