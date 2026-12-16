@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return Inbound 공용 코어 모듈 (return_core.js v1.1.1)
+// DC11 MWMS - Return Inbound 공용 코어 모듈 (return_core.js v1.3.0)
 // - PC(return_inbound.js) 및 PDA(return_pda.js) 공통 사용
 // - 브랜드 컬러 / TTS ('에이치엠', '코스', '아르켓', '앤아더')
 // - 송장 패턴 검증(오스캔 강력 차단) & 한진 리스트 + 롯데 대역대 판별
@@ -116,6 +116,151 @@
     if (s === 'BRAND_ARK' || s === 'ARK') return 'ARK';
     if (s === 'BRAND_AOS' || s === 'AOS') return 'AOS';
     return null;
+  }
+
+  const DEFAULT_CONTAINER_CFG = {
+    enabled: false,
+    per_page: 2,
+    default_counts: { HM: 10, COS: 10, ARK: 10, AOS: 10 }
+  };
+
+  function normalizeContainerConfig(raw) {
+    const def = {
+      enabled: false,
+      per_page: 2,
+      default_counts: { HM: 10, COS: 10, ARK: 10, AOS: 10 }
+    };
+    if (!raw || typeof raw !== 'object') return def;
+    const pp = parseInt(raw.per_page, 10);
+    const legacyCnt = parseInt(raw.default_print_count, 10);
+    const fallbackCnt = (!isNaN(legacyCnt) && legacyCnt >= 1 && legacyCnt <= 200) ? Math.min(30, legacyCnt) : 10;
+    const dc = (raw.default_counts && typeof raw.default_counts === 'object') ? raw.default_counts : {};
+    const normCnt = (b) => {
+      const n = parseInt(dc[b], 10);
+      return (!isNaN(n) && n >= 0 && n <= 200) ? n : fallbackCnt;
+    };
+    return {
+      enabled: !!raw.enabled,
+      per_page: (pp === 1 || pp === 2) ? pp : 2,
+      default_counts: {
+        HM: normCnt('HM'),
+        COS: normCnt('COS'),
+        ARK: normCnt('ARK'),
+        AOS: normCnt('AOS')
+      }
+    };
+  }
+
+  /**
+   * 롤테이너 QR 파서
+   * - 브랜드 표준 포맷: RT-HM-2026-12-16-001 (변형: RT-HM-20261216-001 / RT-HM-261216-001)
+   * - 공용 하위호환 포맷: RT-2026-12-16-001 (변형: RT-20261216-001 / RT-261216-001)
+   */
+  function parseRolltainerQr(raw) {
+    const cleaned = String(raw || '')
+      .trim()
+      .replace(/^\][A-Za-z][0-9]/, '')
+      .replace(/\s+/g, '')
+      .toUpperCase();
+    if (!cleaned) return { ok: false };
+
+    // 1) 브랜드 포함 포맷 (YYYY-MM-DD 또는 YYYYMMDD)
+    let m = cleaned.match(/^RT-?(HM|COS|ARK|AOS)-?(\d{4})-?(\d{2})-?(\d{2})-?(\d{1,4})$/);
+    if (m) {
+      const brand = m[1];
+      const dateStr = `${m[2]}-${m[3]}-${m[4]}`;
+      const seqNo = String(parseInt(m[5], 10)).padStart(3, '0');
+      const containerId = `RT-${brand}-${dateStr}-${seqNo}`;
+      return { ok: true, brand, containerId, dateStr, seqNo, shortLabel: `${brand}-${seqNo}` };
+    }
+
+    // 2) 브랜드 포함 단축 포맷 (YYMMDD)
+    m = cleaned.match(/^RT-?(HM|COS|ARK|AOS)-?(\d{2})(\d{2})(\d{2})-?(\d{1,4})$/);
+    if (m) {
+      const brand = m[1];
+      const dateStr = `20${m[2]}-${m[3]}-${m[4]}`;
+      const seqNo = String(parseInt(m[5], 10)).padStart(3, '0');
+      const containerId = `RT-${brand}-${dateStr}-${seqNo}`;
+      return { ok: true, brand, containerId, dateStr, seqNo, shortLabel: `${brand}-${seqNo}` };
+    }
+
+    // 3) 공용 포맷 (브랜드 미포함, 하위호환)
+    m = cleaned.match(/^RT-?(\d{4})-?(\d{2})-?(\d{2})-?(\d{1,4})$/);
+    if (m) {
+      const dateStr = `${m[1]}-${m[2]}-${m[3]}`;
+      const seqNo = String(parseInt(m[4], 10)).padStart(3, '0');
+      const containerId = `RT-${dateStr}-${seqNo}`;
+      return { ok: true, brand: '', containerId, dateStr, seqNo, shortLabel: `RT-${seqNo}` };
+    }
+
+    m = cleaned.match(/^RT-?(\d{2})(\d{2})(\d{2})-?(\d{1,4})$/);
+    if (m) {
+      const dateStr = `20${m[1]}-${m[2]}-${m[3]}`;
+      const seqNo = String(parseInt(m[4], 10)).padStart(3, '0');
+      const containerId = `RT-${dateStr}-${seqNo}`;
+      return { ok: true, brand: '', containerId, dateStr, seqNo, shortLabel: `RT-${seqNo}` };
+    }
+
+    return { ok: false };
+  }
+
+  function formatRolltainerShort(containerId) {
+    const p = parseRolltainerQr(containerId);
+    if (p.ok) return p.shortLabel;
+    return String(containerId || '').trim() || '-';
+  }
+
+  function formatRolltainerSeqOnly(containerId) {
+    const p = parseRolltainerQr(containerId);
+    if (p.ok) return p.seqNo;
+    return String(containerId || '').trim() || '-';
+  }
+
+  function isRdtDoneStatus(status) {
+    const s = String(status || '').toUpperCase();
+    return s === 'DONE' || s === 'DUPLICATE' || s === 'SKIPPED';
+  }
+
+  async function fetchContainerConfig() {
+    try {
+      const rows = await global.sceFetch('oso_ui_configs?config_key=eq.RETURN_CONTAINER_CFG&limit=1');
+      if (rows && rows.length && rows[0].config_value) {
+        return normalizeContainerConfig(rows[0].config_value);
+      }
+    } catch (e) {}
+    return normalizeContainerConfig(null);
+  }
+
+  async function fetchContainerRecord(storerkey, containerId) {
+    const sk = encodeURIComponent(storerkey || 'HMOMNI');
+    const cid = encodeURIComponent(String(containerId || '').trim().toUpperCase());
+    if (!cid) return null;
+    try {
+      const rows = await global.sceFetch(`return_containers?storerkey=eq.${sk}&container_id=eq.${cid}&limit=1`);
+      return (Array.isArray(rows) && rows.length) ? rows[0] : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function upsertContainerStatus(storerkey, containerId, brand, status, workerId, workerName) {
+    const cid = String(containerId || '').trim().toUpperCase();
+    if (!cid) return null;
+    try {
+      return await global.sceFetch('rpc/return_upsert_container_status', {
+        method: 'POST',
+        body: JSON.stringify({
+          p_storerkey: storerkey || 'HMOMNI',
+          p_container_id: cid,
+          p_brand: String(brand || '').trim().toUpperCase(),
+          p_status: String(status || 'OPEN').trim().toUpperCase(),
+          p_worker_id: String(workerId || '').trim().toUpperCase(),
+          p_worker_name: String(workerName || workerId || '').trim()
+        })
+      });
+    } catch (e) {
+      return null;
+    }
   }
 
   /**
@@ -517,8 +662,17 @@
     shiftYMD,
     formatDT,
     formatHMS,
+    DEFAULT_CONTAINER_CFG,
+    normalizeContainerConfig,
     normalizeTracking,
     parseQuickBrandBarcode,
+    parseRolltainerQr,
+    formatRolltainerShort,
+    formatRolltainerSeqOnly,
+    isRdtDoneStatus,
+    fetchContainerConfig,
+    fetchContainerRecord,
+    upsertContainerStatus,
     validateTracking,
     classifyTracking,
     playOkBeep,

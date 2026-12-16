@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.2.0)
+// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.4.0)
 // - 4탭 구성: 입고 스캔 / 일별 현황(꺾은선 추이 차트) / 생산성 현황(2계층) / CS Check
 // - 상단 버튼: RDT 모니터 / 한진 리스트(모달) / 설정(규칙·브랜드 바코드 75x50·65x30·시스템) / 새로고침
 // - PDA 스캔 열기(pda.html?module=return) · RDT 상태 단순화(완료/지연) · 타 모듈 UI/툴팁 통일
@@ -54,6 +54,11 @@
     csMap: new Map(),
     breakTimes: DEFAULT_BREAK_TIMES.slice(),
     rdtConnCfg: { host: '10.157.43.142', port: '8029' },
+    containerCfg: { enabled: false, per_page: 2, default_counts: { HM: 10, COS: 10, ARK: 10, AOS: 10 } },
+    todayContainers: [],
+    containerStatusMap: new Map(),
+    activeContainerFilter: '',
+    selectedContainerId: '',
 
     // Tab 1: 입고 스캔 (조회일 기준)
     todayLogs: [],
@@ -347,6 +352,50 @@
         font-family: Consolas, 'Malgun Gothic', monospace; font-size: 10.5px; line-height: 1.4;
         min-height: 58px; max-height: 76px; overflow-y: auto; border-top: 1px solid #1E293B;
       }
+      /* 일별 현황 숫자 드래그/복사 자유 허용 */
+      #ret-mt-daily-table td, #ret-mt-daily-table td * {
+        user-select: text !important;
+        -webkit-user-select: text !important;
+        cursor: text !important;
+      }
+      #ret-mt-daily-table button {
+        user-select: none !important;
+        cursor: pointer !important;
+      }
+      .ret-container-chip {
+        display: inline-block; padding: 2px 7px; border-radius: 4px;
+        font-family: Consolas, monospace; font-size: 11px; font-weight: 800;
+        background: #E0F2FE; color: #0369A1; border: 1px solid #7DD3FC;
+      }
+      .ret-rt-strip {
+        display: flex; align-items: center; gap: 6px;
+        background: #FFFFFF; border: 1px solid var(--border); border-radius: 5px;
+        padding: 6px 10px; margin-bottom: 10px;
+        overflow-x: auto; white-space: nowrap;
+      }
+      .ret-rt-strip-lbl {
+        font-size: 11.5px; font-weight: 900; color: var(--ms-navy);
+        flex-shrink: 0; margin-right: 2px;
+      }
+      .ret-rt-chip {
+        display: inline-flex; align-items: center; gap: 5px;
+        height: 25px; padding: 0 9px; border-radius: 99px;
+        font-size: 11.5px; font-weight: 800; cursor: pointer;
+        border: 1.5px solid #CBD5E1; background: #F8FAFC; color: #334155;
+        flex-shrink: 0; transition: box-shadow 0.12s;
+      }
+      .ret-rt-chip:hover { filter: brightness(0.96); }
+      .ret-rt-chip.active {
+        box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.35);
+        border-color: #00243D !important;
+      }
+      .ret-rt-chip.closed {
+        background: #F1F5F9 !important; color: #64748B !important;
+        border-color: #CBD5E1 !important;
+      }
+      .ret-rt-dot {
+        width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: currentColor;
+      }
     `;
     document.head.appendChild(st);
   }
@@ -385,14 +434,14 @@
       loadTodayLogs(false)
     ]);
 
-    // 5초 간격 RDT 세션 & 당일 입고 현황 자동 갱신
+    // Log Ingestion 절감: 30초 간격 자동 갱신 + 백그라운드 탭 일시정지
     S.pollTimer = setInterval(async () => {
-      if (!S.mounted) return;
+      if (!S.mounted || document.hidden) return;
       await refreshBridgeAndSessions();
       if (S.currentTab === 'SCAN') {
         await refreshTodayLogsQuiet();
       }
-    }, 5000);
+    }, 30000);
   }
   window.renderReturnInboundPage = renderReturnInboundPage;
 
@@ -405,7 +454,7 @@
         window.sceFetch(`return_brand_rules?storerkey=eq.${sk}&order=rule_type.asc,brand.asc,id.asc`).catch(() => []),
         sceFetchAll(`return_hanjin_manifest?storerkey=eq.${sk}&upload_date=gte.${sinceDate}&order=upload_date.desc,tracking_no.asc`, 20000).catch(() => []),
         sceFetchAll(`return_cs_holds?storerkey=eq.${sk}&order=created_at.desc`, 5000).catch(() => []),
-        window.sceFetch("oso_ui_configs?config_key=in.(RETURN_RDT_CONN,OSO_RDT_CONN,OSO_BREAK_TIMES)").catch(() => [])
+        window.sceFetch("oso_ui_configs?config_key=in.(RETURN_RDT_CONN,OSO_RDT_CONN,OSO_BREAK_TIMES,RETURN_CONTAINER_CFG)").catch(() => [])
       ]);
 
       S.brandRules = Array.isArray(rules) ? rules : [];
@@ -434,6 +483,10 @@
         const brkRow = cfgRows.find((x) => x.config_key === 'OSO_BREAK_TIMES');
         if (brkRow && Array.isArray(brkRow.config_value)) {
           S.breakTimes = brkRow.config_value;
+        }
+        const contRow = cfgRows.find((x) => x.config_key === 'RETURN_CONTAINER_CFG');
+        if (contRow && contRow.config_value) {
+          S.containerCfg = RC().normalizeContainerConfig(contRow.config_value);
         }
       }
     } catch (e) {
@@ -507,16 +560,26 @@
     }
   }
 
-  // ================= 당일 입고 로그 로드 & 집계 =================
+  // ================= 당일 입고 로그 + 롤테이너 상태 로드 & 집계 =================
+  function applyContainerRows(cRows) {
+    S.todayContainers = Array.isArray(cRows) ? cRows : [];
+    S.containerStatusMap = new Map();
+    S.todayContainers.forEach((c) => {
+      const cid = String(c.container_id || '').trim().toUpperCase();
+      if (cid) S.containerStatusMap.set(cid, c);
+    });
+  }
+
   async function loadTodayLogs(showNotify) {
     const sk = encodeURIComponent(S.storerkey);
     const sd = encodeURIComponent(S.scanDate);
     try {
-      const rows = await sceFetchAll(
-        `return_inbound_logs?storerkey=eq.${sk}&scan_date=eq.${sd}&order=id.desc`,
-        10000
-      );
+      const [rows, cRows] = await Promise.all([
+        sceFetchAll(`return_inbound_logs?storerkey=eq.${sk}&scan_date=eq.${sd}&order=id.desc`, 10000),
+        window.sceFetch(`return_containers?storerkey=eq.${sk}&scan_date=eq.${sd}&order=container_id.asc&limit=200`).catch(() => [])
+      ]);
       S.todayLogs = Array.isArray(rows) ? rows : [];
+      applyContainerRows(cRows);
       recomputeTodayMetrics();
       renderTabs();
       if (S.currentTab === 'SCAN') renderScanTab();
@@ -530,15 +593,16 @@
     const sk = encodeURIComponent(S.storerkey);
     const sd = encodeURIComponent(S.scanDate);
     try {
-      const rows = await sceFetchAll(
-        `return_inbound_logs?storerkey=eq.${sk}&scan_date=eq.${sd}&order=id.desc`,
-        10000
-      );
+      const [rows, cRows] = await Promise.all([
+        sceFetchAll(`return_inbound_logs?storerkey=eq.${sk}&scan_date=eq.${sd}&order=id.desc`, 10000),
+        window.sceFetch(`return_containers?storerkey=eq.${sk}&scan_date=eq.${sd}&order=container_id.asc&limit=200`).catch(() => [])
+      ]);
       if (!Array.isArray(rows)) return;
-      const prevSig = `${S.todayLogs.length}|${S.rdtCounts.done}|${S.rdtCounts.delayed}`;
+      const prevSig = `${S.todayLogs.length}|${S.rdtCounts.done}|${S.rdtCounts.delayed}|${S.todayContainers.map((c) => c.container_id + ':' + c.status).join(',')}`;
       S.todayLogs = rows;
+      applyContainerRows(cRows);
       recomputeTodayMetrics();
-      const nextSig = `${S.todayLogs.length}|${S.rdtCounts.done}|${S.rdtCounts.delayed}`;
+      const nextSig = `${S.todayLogs.length}|${S.rdtCounts.done}|${S.rdtCounts.delayed}|${S.todayContainers.map((c) => c.container_id + ':' + c.status).join(',')}`;
       if (prevSig !== nextSig) {
         renderTabs();
         renderScanTab();
@@ -548,7 +612,7 @@
 
   function isRdtDoneStatus(rs) {
     const s = String(rs || '').toUpperCase();
-    return s === 'DONE' || s === 'DUPLICATE';
+    return s === 'DONE' || s === 'DUPLICATE' || s === 'SKIPPED';
   }
 
   function recomputeTodayMetrics() {
@@ -647,6 +711,48 @@
     return '미분류';
   }
 
+  function renderRolltainerChipStripHtml() {
+    const list = buildContainerSummaryList().filter((x) => x.container_id !== '(미지정)');
+    if (!S.containerCfg.enabled && !list.length) return '';
+
+    const openCnt = list.filter((x) => x.status !== 'CLOSED').length;
+    const closedCnt = list.filter((x) => x.status === 'CLOSED').length;
+
+    const allAct = !S.activeContainerFilter ? ' active' : '';
+    let chipsHtml = `<button type="button" class="ret-rt-chip${allAct}" onclick="window._retIn.toggleContainerFilter('')">전체 (${S.todayLogs.length})</button>`;
+
+    if (!list.length) {
+      chipsHtml += '<span style="font-size:11.5px;color:var(--text-muted);margin-left:4px;">스캔된 롤테이너 없음</span>';
+    } else {
+      chipsHtml += list.map((rec) => {
+        const isClosed = rec.status === 'CLOSED';
+        const isAct = S.activeContainerFilter === rec.container_id;
+        const primaryBrand = rec.primary_brand || Array.from(rec.brands)[0] || '';
+        const bm = RC().getBrandMeta(primaryBrand);
+        const shortLbl = RC().formatRolltainerShort(rec.container_id);
+        const style = isClosed ? '' : `background:${bm.bg};border-color:${bm.border};color:${bm.text};`;
+        const tip = isClosed
+          ? `${rec.container_id} · 마감 (${rec.closed_at ? RC().formatHMS(rec.closed_at) : '-'}) · ${rec.count}건`
+          : `${rec.container_id} · 적재 중 · ${rec.count}건`;
+        const icon = isClosed ? '✓' : '<span class="ret-rt-dot"></span>';
+        return `<button type="button" class="ret-rt-chip${isClosed ? ' closed' : ''}${isAct ? ' active' : ''}" style="${style}" title="${esc(tip)}" onclick="window._retIn.toggleContainerFilter('${esc(rec.container_id)}')">${icon}<span>${esc(shortLbl)}</span><strong>${rec.count}</strong></button>`;
+      }).join('');
+    }
+
+    return `
+      <div class="ret-rt-strip">
+        <span class="ret-rt-strip-lbl">롤테이너 (${list.length}대 · 적재 ${openCnt} / 마감 ${closedCnt})</span>
+        ${chipsHtml}
+      </div>
+    `;
+  }
+
+  function toggleContainerFilter(cid) {
+    const val = String(cid || '');
+    S.activeContainerFilter = (S.activeContainerFilter === val) ? '' : val;
+    renderScanTab();
+  }
+
   // ================= 탭 1: 입고 스캔 (관제 + PDA 스캔 열기) =================
   function renderScanTab() {
     const body = document.getElementById('ret-tab-body');
@@ -661,6 +767,7 @@
           <label for="ret-scan-date" style="font-size:12px;font-weight:700;color:var(--text-sub);">조회일</label>
           <input type="date" id="ret-scan-date" value="${esc(S.scanDate)}" onchange="window._retIn.onScanDateChange(this.value)">
           <a class="btn btn-primary btn-sm" style="background:#0284C7;text-decoration:none;" href="${esc(getPdaReturnUrl())}" target="_blank" rel="noopener">PDA 스캔 열기</a>
+          ${(S.containerCfg.enabled || S.todayContainers.length > 0 || S.todayLogs.some((x) => x.container_id)) ? '<button class="btn btn-navy btn-sm" onclick="window._retIn.openContainerStatusModal()">롤테이너 현황</button>' : ''}
           <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.exportTodayExcel()">엑셀(.xlsx)</button>
         </div>
         <div class="ret-bar-right" style="font-size:12px;color:var(--text-sub);">
@@ -679,25 +786,48 @@
         <div class="ret-kpi k-cs"><div class="k">CS Check</div><div class="v" style="color:${s.cs > 0 ? '#DC2626' : '#92400E'};">${s.cs.toLocaleString()}</div></div>
       </div>
 
+      ${renderRolltainerChipStripHtml()}
+
       <div id="ret-mt-today-logs"></div>
     `;
 
     if (window.MWMS_TABLE) {
-      const tableRows = S.todayLogs.map((row) => Object.assign({}, row, {
+      const filteredLogs = S.activeContainerFilter
+        ? S.todayLogs.filter((row) => (String(row.container_id || '').trim() || '(미지정)') === S.activeContainerFilter)
+        : S.todayLogs;
+      const tableRows = filteredLogs.map((row) => Object.assign({}, row, {
         _rdtTxt: isRdtDoneStatus(row.rdt_status) ? '완료' : '지연'
       }));
+      const filterTitle = S.activeContainerFilter
+        ? ` — <span style="color:#0369A1;">${esc(RC().formatRolltainerShort(S.activeContainerFilter))} (${filteredLogs.length}건)</span>`
+        : '';
       window.MWMS_TABLE.render('ret-mt-today-logs', {
         tableId: 'ret_today_inbound_logs',
-        maxHeight: '58vh',
-        emptyText: '해당 일자에 입고 스캔된 내역이 없습니다.',
-        toolbarLeftHtml: `<strong style="color:var(--ms-navy);">입고 스캔 내역 (${esc(S.scanDate)})</strong>`,
+        maxHeight: '55vh',
+        emptyText: '해당 조건에 입고 스캔된 내역이 없습니다.',
+        toolbarLeftHtml: `<strong style="color:var(--ms-navy);">입고 스캔 내역 (${esc(S.scanDate)})${filterTitle}</strong>`,
         rows: tableRows,
         columns: [
           { key: 'scanned_at', label: '스캔 시각', width: 92, getValue: (row) => RC().formatHMS(row.scanned_at), renderHtml: (row) => `<span style="font-variant-numeric:tabular-nums;color:var(--text-sub);">${RC().formatHMS(row.scanned_at)}</span>` },
-          { key: 'tracking_no', label: '송장번호', width: 144, renderHtml: (row) => `<strong style="font-family:Consolas,monospace;">${esc(row.tracking_no)}</strong>` },
+          {
+            key: 'tracking_no', label: '송장번호', width: 162,
+            renderHtml: (row) => {
+              const seqBadge = Number(row.parcel_seq) > 1
+                ? ` <span class="ret-chip ret-chip-blue" style="font-size:10px;padding:1px 5px;">${Number(row.parcel_seq)}차</span>`
+                : '';
+              return `<strong style="font-family:Consolas,monospace;">${esc(row.tracking_no)}</strong>${seqBadge}`;
+            }
+          },
           { key: 'brand', label: '브랜드', width: 82, renderHtml: (row) => brandChipHtml(row.brand) },
-          { key: 'carrier', label: '택배사', width: 72, getValue: (row) => row.carrier || '-' },
-          { key: 'classify_source', label: '분류 기준', width: 92, getValue: (row) => classifySourceLabel(row.classify_source) },
+          {
+            key: 'container_id', label: '롤테이너', width: 136,
+            getValue: (row) => row.container_id || '-',
+            renderHtml: (row) => row.container_id
+              ? `<span class="ret-container-chip" title="${esc(row.container_id)}">${esc(row.container_id)}</span>`
+              : '<span style="color:var(--text-muted);">-</span>'
+          },
+          { key: 'carrier', label: '택배사', width: 68, getValue: (row) => row.carrier || '-' },
+          { key: 'classify_source', label: '분류 기준', width: 88, getValue: (row) => classifySourceLabel(row.classify_source) },
           {
             key: 'is_cs_check', label: 'CS Check', width: 90,
             getValue: (row) => row.is_cs_check ? 'CS Check' : '',
@@ -785,9 +915,124 @@
     }
   }
 
+  function copyRowToClipboard(text, label) {
+    const done = () => toast(`${label} 수량 복사 완료 (엑셀·리포트에 붙여넣기 가능)`);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        done();
+      });
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      done();
+    }
+  }
+
+  function copyDailyRowNumbers(scanDate) {
+    const row = S.dailyRows.find((r) => String(r.scan_date) === String(scanDate));
+    if (!row) return;
+    // HM, COS, ARK, AOS, 합계 (탭 구분 -> 엑셀/리포트 바로 붙여넣기)
+    const tsv = [
+      Number(row.hm_qty) || 0,
+      Number(row.cos_qty) || 0,
+      Number(row.ark_qty) || 0,
+      Number(row.aos_qty) || 0,
+      Number(row.total_qty) || 0
+    ].join('\t');
+    copyRowToClipboard(tsv, scanDate);
+  }
+
   function renderDailyTabUI() {
     const body = document.getElementById('ret-tab-body');
     if (!body) return;
+
+    body.innerHTML = `
+      <div class="ret-bar">
+        <div class="ret-bar-left">
+          <strong style="font-size:12.5px;color:var(--ms-navy);">조회 기간</strong>
+          <input type="date" id="ret-d-from" value="${esc(S.dailyStartDate)}">
+          <span>~</span>
+          <input type="date" id="ret-d-to" value="${esc(S.dailyEndDate)}">
+          <button class="btn btn-primary btn-sm" onclick="window._retIn.applyDailyRange()">조회</button>
+          <button class="btn btn-outline btn-sm" onclick="window._retIn.setDailyPreset('7D')">최근 7일</button>
+          <button class="btn btn-outline btn-sm" onclick="window._retIn.setDailyPreset('14D')">최근 14일</button>
+          <button class="btn btn-outline btn-sm" onclick="window._retIn.setDailyPreset('MONTH')">이번 달</button>
+        </div>
+        <div class="ret-bar-right">
+          <button class="btn btn-navy btn-sm" onclick="window._retIn.openDailyChartModal()">입고 추이 차트</button>
+          <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.exportDailyExcel()">엑셀(.xlsx)</button>
+        </div>
+      </div>
+
+      <div id="ret-mt-daily-table"></div>
+    `;
+
+    if (window.MWMS_TABLE) {
+      window.MWMS_TABLE.render('ret-mt-daily-table', {
+        tableId: 'ret_daily_summary_tbl',
+        maxHeight: '64vh',
+        emptyText: '해당 기간의 일별 입고 데이터가 없습니다.',
+        toolbarLeftHtml: '<strong style="color:var(--ms-navy);">일별 · 브랜드별 입고 현황</strong> <span style="font-size:11.5px;color:var(--text-muted);margin-left:6px;">(숫자 드래그 복사 또는 우측 [복사] 버튼 사용)</span>',
+        rows: S.dailyRows,
+        columns: [
+          { key: 'scan_date', label: '입고일자', width: 115, renderHtml: (r) => `<strong style="color:var(--ms-navy);">${esc(r.scan_date)}</strong>` },
+          { key: 'hm_qty', label: 'HM', width: 96, sortType: 'num', renderHtml: (r) => `<strong style="color:#991B1B;">${Number(r.hm_qty || 0)}</strong>` },
+          { key: 'cos_qty', label: 'COS', width: 96, sortType: 'num', renderHtml: (r) => `<strong>${Number(r.cos_qty || 0)}</strong>` },
+          { key: 'ark_qty', label: 'ARK', width: 96, sortType: 'num', renderHtml: (r) => `<strong style="color:#14532D;">${Number(r.ark_qty || 0)}</strong>` },
+          { key: 'aos_qty', label: 'AOS', width: 96, sortType: 'num', renderHtml: (r) => `<strong style="color:#5B21B6;">${Number(r.aos_qty || 0)}</strong>` },
+          { key: 'unclass_qty', label: '미분류', width: 84, sortType: 'num', renderHtml: (r) => `<span style="color:${r.unclass_qty > 0 ? '#D97706' : 'var(--text-muted)'};font-weight:700;">${Number(r.unclass_qty || 0)}</span>` },
+          { key: 'total_qty', label: '합계', width: 110, sortType: 'num', renderHtml: (r) => `<strong style="color:#0369A1;font-size:13.5px;">${Number(r.total_qty || 0)}</strong>` },
+          { key: 'cs_check_qty', label: 'CS Check', width: 92, sortType: 'num', renderHtml: (r) => `<span style="color:${r.cs_check_qty > 0 ? '#DC2626' : 'var(--text-muted)'};font-weight:800;">${Number(r.cs_check_qty || 0)}</span>` },
+          {
+            key: '_copy', label: '복사', width: 76, filterable: false, getValue: () => '',
+            renderHtml: (r) => `<button type="button" class="btn btn-outline btn-sm" style="height:24px;padding:0 8px;font-size:11px;" title="HM · COS · ARK · AOS · 합계 복사" onclick="window._retIn.copyDailyRowNumbers('${esc(r.scan_date)}')">복사</button>`
+          }
+        ]
+      });
+    }
+  }
+
+  function ensureDailyChartModal() {
+    if (document.getElementById('modal-ret-daily-chart')) return;
+    const div = document.createElement('div');
+    div.className = 'modal-backdrop';
+    div.id = 'modal-ret-daily-chart';
+    div.innerHTML = `
+      <div class="modal" style="max-width:1060px;width:95vw;">
+        <div class="modal-hd">
+          <span id="ret-dc-modal-title">입고 추이 및 기간 합계</span>
+          <button class="modal-close" onclick="closeModal('modal-ret-daily-chart')">&times;</button>
+        </div>
+        <div class="modal-bd" id="ret-dc-modal-bd" style="max-height:82vh;"></div>
+        <div class="modal-ft">
+          <button class="btn btn-outline" onclick="closeModal('modal-ret-daily-chart')">닫기</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(div);
+  }
+
+  function openDailyChartModal() {
+    ensureDailyChartModal();
+    renderDailyChartModalBody();
+    window.openModal('modal-ret-daily-chart');
+  }
+
+  function renderDailyChartModalBody() {
+    const bd = document.getElementById('ret-dc-modal-bd');
+    const titleEl = document.getElementById('ret-dc-modal-title');
+    if (!bd) return;
+    if (titleEl) titleEl.textContent = `입고 추이 및 기간 합계 (${S.dailyStartDate} ~ ${S.dailyEndDate})`;
 
     const sum = S.dailyRows.reduce((a, r) => {
       a.hm += Number(r.hm_qty) || 0;
@@ -804,24 +1049,8 @@
     const avgDaily = dayCnt > 0 ? Math.round(sum.total / dayCnt) : 0;
     const pct = (v) => sum.total > 0 ? `${Math.round((v / sum.total) * 1000) / 10}%` : '0%';
 
-    body.innerHTML = `
-      <div class="ret-bar">
-        <div class="ret-bar-left">
-          <strong style="font-size:12.5px;color:var(--ms-navy);">조회 기간</strong>
-          <input type="date" id="ret-d-from" value="${esc(S.dailyStartDate)}">
-          <span>~</span>
-          <input type="date" id="ret-d-to" value="${esc(S.dailyEndDate)}">
-          <button class="btn btn-primary btn-sm" onclick="window._retIn.applyDailyRange()">조회</button>
-          <button class="btn btn-outline btn-sm" onclick="window._retIn.setDailyPreset('7D')">최근 7일</button>
-          <button class="btn btn-outline btn-sm" onclick="window._retIn.setDailyPreset('14D')">최근 14일</button>
-          <button class="btn btn-outline btn-sm" onclick="window._retIn.setDailyPreset('MONTH')">이번 달</button>
-        </div>
-        <div class="ret-bar-right">
-          <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.exportDailyExcel()">엑셀(.xlsx)</button>
-        </div>
-      </div>
-
-      <div class="ret-kpi-grid">
+    bd.innerHTML = `
+      <div class="ret-kpi-grid" style="margin-bottom:12px;">
         <div class="ret-kpi k-total"><div class="k">기간 합계 (${dayCnt}일)</div><div class="v">${sum.total.toLocaleString()}</div><div class="s">일평균 ${avgDaily.toLocaleString()}</div></div>
         <div class="ret-kpi" style="border-top-color:#DC2626;"><div class="k">HM</div><div class="v" style="color:#991B1B;">${sum.hm.toLocaleString()}</div><div class="s">${pct(sum.hm)}</div></div>
         <div class="ret-kpi" style="border-top-color:#0F172A;"><div class="k">COS</div><div class="v" style="color:#0F172A;">${sum.cos.toLocaleString()}</div><div class="s">${pct(sum.cos)}</div></div>
@@ -831,7 +1060,7 @@
         <div class="ret-kpi k-cs"><div class="k">CS Check</div><div class="v" style="color:${sum.cs > 0 ? '#DC2626' : '#92400E'};">${sum.cs.toLocaleString()}</div><div class="s">${pct(sum.cs)}</div></div>
       </div>
 
-      <div class="ret-chart-card">
+      <div class="ret-chart-card" style="margin-bottom:0;">
         <div class="ret-chart-hd">
           <strong style="font-size:13px;color:var(--ms-navy);">입고 추이</strong>
           <div class="ret-seg">
@@ -846,32 +1075,9 @@
           <div id="ret-chart-svg-box"></div>
         </div>
       </div>
-
-      <div id="ret-mt-daily-table"></div>
     `;
 
     renderDailyLineChart();
-
-    if (window.MWMS_TABLE) {
-      window.MWMS_TABLE.render('ret-mt-daily-table', {
-        tableId: 'ret_daily_summary_tbl',
-        maxHeight: '42vh',
-        emptyText: '해당 기간의 일별 입고 데이터가 없습니다.',
-        toolbarLeftHtml: '<strong style="color:var(--ms-navy);">일별 · 브랜드별 입고 현황</strong>',
-        onRowClick: (row) => jumpToScanDate(row.scan_date),
-        rows: S.dailyRows,
-        columns: [
-          { key: 'scan_date', label: '입고일자', width: 115, renderHtml: (r) => `<strong style="color:#0284C7;">${esc(r.scan_date)}</strong>` },
-          { key: 'hm_qty', label: 'HM', width: 96, sortType: 'num', renderHtml: (r) => `<strong style="color:#991B1B;">${Number(r.hm_qty || 0).toLocaleString()}</strong>` },
-          { key: 'cos_qty', label: 'COS', width: 96, sortType: 'num', renderHtml: (r) => `<strong>${Number(r.cos_qty || 0).toLocaleString()}</strong>` },
-          { key: 'ark_qty', label: 'ARK', width: 96, sortType: 'num', renderHtml: (r) => `<strong style="color:#14532D;">${Number(r.ark_qty || 0).toLocaleString()}</strong>` },
-          { key: 'aos_qty', label: 'AOS', width: 96, sortType: 'num', renderHtml: (r) => `<strong style="color:#5B21B6;">${Number(r.aos_qty || 0).toLocaleString()}</strong>` },
-          { key: 'unclass_qty', label: '미분류', width: 84, sortType: 'num', renderHtml: (r) => `<span style="color:${r.unclass_qty > 0 ? '#D97706' : 'var(--text-muted)'};font-weight:700;">${Number(r.unclass_qty || 0).toLocaleString()}</span>` },
-          { key: 'total_qty', label: '합계', width: 110, sortType: 'num', renderHtml: (r) => `<strong style="color:#0369A1;font-size:13.5px;">${Number(r.total_qty || 0).toLocaleString()}</strong>` },
-          { key: 'cs_check_qty', label: 'CS Check', width: 96, sortType: 'num', renderHtml: (r) => `<span style="color:${r.cs_check_qty > 0 ? '#DC2626' : 'var(--text-muted)'};font-weight:800;">${Number(r.cs_check_qty || 0).toLocaleString()}</span>` }
-        ]
-      });
-    }
   }
 
   function renderDailyLineChart() {
@@ -879,10 +1085,8 @@
     const lgBox = document.getElementById('ret-chart-legend');
     if (!svgBox || !lgBox) return;
 
-    // 날짜 오름차순 정렬
     const pts = S.dailyRows.slice().sort((a, b) => String(a.scan_date).localeCompare(String(b.scan_date)));
 
-    // 상단 브랜드 레전드 칩 (브랜드별 / 전체+브랜드별 모드에서 단독 확대 토글)
     const showTotal = (S.chartMode === 'TOTAL' || (S.chartMode === 'ALL' && !S.chartFocusBrand));
     const showBrands = (S.chartMode === 'BRANDS' || S.chartMode === 'ALL');
 
@@ -909,7 +1113,6 @@
       return;
     }
 
-    // 표시할 시리즈 구성
     const series = [];
     if (showTotal) {
       series.push({ key: 'TOTAL', label: '전체', color: CHART_COLORS.TOTAL, width: 2.8, fill: true, values: pts.map((p) => Number(p.total_qty) || 0) });
@@ -943,7 +1146,6 @@
     const xAt = (i) => n === 1 ? (padL + plotW / 2) : (padL + (i / (n - 1)) * plotW);
     const yAt = (v) => padT + plotH - (v / yMax) * plotH;
 
-    // Y축 눈금 (4등분)
     let gridHtml = '';
     for (let k = 0; k <= 4; k++) {
       const val = Math.round((yMax * k) / 4);
@@ -952,7 +1154,6 @@
       gridHtml += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="#64748B" font-weight="600">${val.toLocaleString()}</text>`;
     }
 
-    // X축 라벨 (최대 14개 균등 표시)
     const step = n > 14 ? Math.ceil(n / 14) : 1;
     let xLblHtml = '';
     pts.forEach((p, i) => {
@@ -961,7 +1162,6 @@
       xLblHtml += `<text x="${xAt(i)}" y="${H - 10}" text-anchor="middle" font-size="10.5" fill="#334155" font-weight="700">${esc(lbl)}</text>`;
     });
 
-    // 라인 & 영역 & 포인트
     let linesHtml = '';
     const primarySeries = series[0];
     series.forEach((sr) => {
@@ -976,28 +1176,25 @@
       sr.values.forEach((v, i) => {
         const cx = xAt(i), cy = yAt(v);
         linesHtml += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${sr === primarySeries ? 4.4 : 3.4}" fill="#FFFFFF" stroke="${sr.color}" stroke-width="2.1"/>`;
-        // 최상단 주 시리즈(전체 또는 단독 선택 브랜드) 수치 라벨
         if ((sr.key === 'TOTAL' || S.chartFocusBrand) && (n <= 16 || i % step === 0 || i === n - 1)) {
           linesHtml += `<text x="${cx.toFixed(1)}" y="${(cy - 9).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="${sr.color}">${v.toLocaleString()}</text>`;
         }
       });
     });
 
-    // 호버 & 클릭 히트존
     const colW = n > 1 ? (plotW / (n - 1)) : plotW;
     let hitHtml = '<line id="ret-chart-guide" x1="0" y1="' + padT + '" x2="0" y2="' + (padT + plotH) + '" stroke="#94A3B8" stroke-dasharray="3 3" stroke-width="1" style="display:none;"/>';
     pts.forEach((p, i) => {
       const cx = xAt(i);
       const rx = Math.max(padL, cx - colW / 2);
       const rw = Math.min(W - padR, cx + colW / 2) - rx;
-      hitHtml += `<rect x="${rx.toFixed(1)}" y="${padT}" width="${Math.max(12, rw).toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer;" data-idx="${i}"/>`;
+      hitHtml += `<rect x="${rx.toFixed(1)}" y="${padT}" width="${Math.max(12, rw).toFixed(1)}" height="${plotH}" fill="transparent" data-idx="${i}"/>`;
     });
 
     svgBox.innerHTML = `<svg class="ret-chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
       ${gridHtml}${xLblHtml}${linesHtml}${hitHtml}
     </svg>`;
 
-    // 호버 툴팁 & 클릭 이벤트
     const tip = document.getElementById('ret-chart-tip');
     const wrap = document.getElementById('ret-chart-wrap');
     const guide = document.getElementById('ret-chart-guide');
@@ -1031,7 +1228,6 @@
         if (guide) guide.style.display = 'none';
         if (tip) tip.style.display = 'none';
       });
-      rect.addEventListener('click', () => jumpToScanDate(p.scan_date));
     });
   }
 
@@ -1331,6 +1527,13 @@
           },
           { key: 'tracking_no', label: '송장번호', width: 140, renderHtml: (c) => `<strong style="font-family:Consolas,monospace;">${esc(c.tracking_no)}</strong>` },
           { key: 'brand', label: '브랜드', width: 78, renderHtml: (c) => c.brand ? brandChipHtml(c.brand) : '-' },
+          {
+            key: 'container_id', label: '롤테이너', width: 136,
+            getValue: (c) => c.container_id || '-',
+            renderHtml: (c) => c.container_id
+              ? `<span class="ret-container-chip">${esc(c.container_id)}</span>`
+              : '<span style="color:var(--text-muted);">-</span>'
+          },
           { key: 'order_no', label: '주문번호', width: 130, renderHtml: (c) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(c.order_no || '-')}</span>` },
           { key: 'memo', label: '전달내용', width: 240, renderHtml: (c) => `<span style="font-weight:700;color:#991B1B;">${esc(c.memo || '-')}</span>` },
           { key: 'created_at', label: '등록일시', width: 132, getValue: (c) => RC().formatDT(c.created_at), renderHtml: (c) => `<span style="font-size:11.5px;color:var(--text-sub);">${RC().formatDT(c.created_at)}</span>` },
@@ -1940,8 +2143,8 @@
         S.rdtMonitorTimer = null;
         return;
       }
-      refreshBridgeAndSessions();
-    }, 1500);
+      if (!document.hidden) refreshBridgeAndSessions();
+    }, 2500);
   }
 
   function closeRdtMonitor() {
@@ -2062,6 +2265,226 @@
     await sendRdtKey('__TEXT_CR__:' + txt);
   }
 
+  // ================= 모달 2-B: 당일 롤테이너 현황 (적재 중 / 마감 상태 통합) =================
+  function ensureContainerStatusModal() {
+    if (document.getElementById('modal-ret-containers')) return;
+    const div = document.createElement('div');
+    div.className = 'modal-backdrop';
+    div.id = 'modal-ret-containers';
+    div.innerHTML = `
+      <div class="modal" style="max-width:1080px;width:95vw;">
+        <div class="modal-hd">
+          <span id="ret-cs-mon-title">롤테이너 현황</span>
+          <button class="modal-close" onclick="closeModal('modal-ret-containers')">&times;</button>
+        </div>
+        <div class="modal-bd" id="ret-cs-mon-bd" style="max-height:80vh;"></div>
+        <div class="modal-ft">
+          <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.exportContainerExcel()">롤테이너별 엑셀(.xlsx)</button>
+          <button class="btn btn-outline" onclick="closeModal('modal-ret-containers')">닫기</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(div);
+  }
+
+  function buildContainerSummaryList() {
+    const map = new Map();
+
+    // 1) return_containers 테이블에 등록된 롤테이너 먼저 반영 (0건 오픈/마감 포함)
+    (S.todayContainers || []).forEach((c) => {
+      const cid = String(c.container_id || '').trim().toUpperCase();
+      if (!cid) return;
+      const p = RC().parseRolltainerQr(cid);
+      const b = String(c.brand || (p.ok ? p.brand : '') || '').toUpperCase();
+      const brands = new Set();
+      if (b) brands.add(b);
+      const workers = new Set();
+      if (c.worker_name || c.worker_id) workers.add(c.worker_name || c.worker_id);
+      map.set(cid, {
+        container_id: cid,
+        primary_brand: b,
+        status: String(c.status || 'OPEN').toUpperCase(),
+        opened_at: c.opened_at || null,
+        closed_at: c.closed_at || null,
+        count: 0,
+        cs_cnt: 0,
+        brands,
+        workers,
+        first_at: c.opened_at || null,
+        last_at: c.closed_at || c.opened_at || null,
+        items: []
+      });
+    });
+
+    // 2) 당일 입고 로그 합산
+    (S.todayLogs || []).forEach((r) => {
+      const cid = String(r.container_id || '').trim().toUpperCase() || '(미지정)';
+      let rec = map.get(cid);
+      if (!rec) {
+        const p = cid !== '(미지정)' ? RC().parseRolltainerQr(cid) : { ok: false };
+        const stRow = S.containerStatusMap.get(cid);
+        rec = {
+          container_id: cid,
+          primary_brand: (stRow && stRow.brand) || (p.ok ? p.brand : '') || '',
+          status: stRow ? String(stRow.status || 'OPEN').toUpperCase() : 'OPEN',
+          opened_at: stRow ? stRow.opened_at : r.scanned_at,
+          closed_at: stRow ? stRow.closed_at : null,
+          count: 0,
+          cs_cnt: 0,
+          brands: new Set(),
+          workers: new Set(),
+          first_at: r.scanned_at,
+          last_at: r.scanned_at,
+          items: []
+        };
+        map.set(cid, rec);
+      }
+      rec.count++;
+      if (r.is_cs_check) rec.cs_cnt++;
+      if (r.brand) {
+        rec.brands.add(r.brand);
+        if (!rec.primary_brand && ['HM', 'COS', 'ARK', 'AOS'].includes(r.brand)) rec.primary_brand = r.brand;
+      }
+      if (r.worker_name || r.worker_id) rec.workers.add(r.worker_name || r.worker_id);
+      if (r.scanned_at && (!rec.first_at || r.scanned_at < rec.first_at)) rec.first_at = r.scanned_at;
+      if (r.scanned_at && (!rec.last_at || r.scanned_at > rec.last_at)) rec.last_at = r.scanned_at;
+      rec.items.push(r);
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.container_id === '(미지정)') return 1;
+      if (b.container_id === '(미지정)') return -1;
+      // 적재 중(OPEN)을 앞으로, 마감(CLOSED)을 뒤로 정렬
+      const sa = a.status === 'CLOSED' ? 1 : 0;
+      const sb = b.status === 'CLOSED' ? 1 : 0;
+      if (sa !== sb) return sa - sb;
+      return a.container_id.localeCompare(b.container_id);
+    });
+  }
+
+  function openContainerStatusModal() {
+    ensureContainerStatusModal();
+    S.selectedContainerId = '';
+    renderContainerStatusBody();
+    window.openModal('modal-ret-containers');
+  }
+
+  function selectContainerDetail(cid) {
+    S.selectedContainerId = cid;
+    renderContainerStatusBody();
+  }
+
+  function renderContainerStatusBody() {
+    const bd = document.getElementById('ret-cs-mon-bd');
+    const titleEl = document.getElementById('ret-cs-mon-title');
+    if (!bd) return;
+    const list = buildContainerSummaryList();
+    const realList = list.filter((x) => x.container_id !== '(미지정)');
+    const openCnt = realList.filter((x) => x.status !== 'CLOSED').length;
+    const closedCnt = realList.filter((x) => x.status === 'CLOSED').length;
+    if (titleEl) titleEl.textContent = `롤테이너 현황 (${S.scanDate} · 총 ${realList.length}대 / 적재 중 ${openCnt} · 마감 ${closedCnt})`;
+
+    if (!list.length) {
+      bd.innerHTML = '<div style="padding:32px;text-align:center;color:var(--text-muted);">해당 일자에 입고 기록이 없습니다.</div>';
+      return;
+    }
+
+    const selRec = list.find((x) => x.container_id === S.selectedContainerId) || list[0];
+    S.selectedContainerId = selRec ? selRec.container_id : '';
+
+    const summaryRowsHtml = list.map((rec) => {
+      const act = rec.container_id === S.selectedContainerId ? 'background:#EFF6FF;' : '';
+      const brandBadges = Array.from(rec.brands).map((b) => brandChipHtml(b)).join(' ');
+      const stChip = rec.container_id === '(미지정)'
+        ? '<span class="ret-chip" style="background:#F1F5F9;color:#64748B;">-</span>'
+        : (rec.status === 'CLOSED'
+            ? '<span class="ret-chip" style="background:#E2E8F0;color:#475569;">마감</span>'
+            : '<span class="ret-chip ret-chip-ok">적재 중</span>');
+      const timeTxt = rec.status === 'CLOSED' && rec.closed_at
+        ? `${RC().formatHMS(rec.first_at)} ~ ${RC().formatHMS(rec.closed_at)}`
+        : `${RC().formatHMS(rec.first_at)} ~ ${RC().formatHMS(rec.last_at)}`;
+      return `<tr style="cursor:pointer;${act}" onclick="window._retIn.selectContainerDetail('${esc(rec.container_id)}')">
+        <td>${stChip}</td>
+        <td><strong style="font-family:Consolas,monospace;color:#0369A1;">${esc(rec.container_id)}</strong></td>
+        <td>${brandBadges || '-'}</td>
+        <td style="text-align:right;"><strong>${rec.count.toLocaleString()}건</strong></td>
+        <td style="text-align:center;">${rec.cs_cnt > 0 ? `<span class="ret-chip ret-chip-cs">${rec.cs_cnt}</span>` : '-'}</td>
+        <td style="font-size:11.5px;color:var(--text-sub);">${esc(Array.from(rec.workers).join(', '))}</td>
+        <td style="font-size:11.5px;color:var(--text-muted);">${timeTxt}</td>
+      </tr>`;
+    }).join('');
+
+    const detailRowsHtml = (selRec ? selRec.items : []).map((r, i) => `
+      <tr>
+        <td style="text-align:center;color:var(--text-muted);">${i + 1}</td>
+        <td style="font-family:Consolas,monospace;font-weight:700;">${esc(r.tracking_no)}${Number(r.parcel_seq) > 1 ? ` (${r.parcel_seq}차)` : ''}</td>
+        <td>${brandChipHtml(r.brand)}</td>
+        <td>${r.is_cs_check ? '<span class="ret-chip ret-chip-cs">CS</span>' : '-'}</td>
+        <td style="font-size:11.5px;">${esc(r.worker_name || r.worker_id)}</td>
+        <td style="font-size:11.5px;color:var(--text-sub);">${RC().formatHMS(r.scanned_at)}</td>
+      </tr>
+    `).join('') || '<tr><td colspan="6" class="empty-row">적재된 송장이 없습니다.</td></tr>';
+
+    bd.innerHTML = `
+      <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:12px;align-items:start;">
+        <div class="table-card">
+          <div style="padding:8px 10px;border-bottom:1px solid var(--border-light);font-weight:800;font-size:12.5px;color:var(--ms-navy);">
+            1. 롤테이너 목록 (클릭하여 적재 송장 확인)
+          </div>
+          <div class="table-scroll" style="max-height:56vh;">
+            <table>
+              <thead><tr><th>상태</th><th>롤테이너 ID</th><th>브랜드</th><th style="text-align:right;">수량</th><th>CS</th><th>작업자</th><th>적재 시간</th></tr></thead>
+              <tbody>${summaryRowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div style="padding:8px 10px;border-bottom:1px solid var(--border-light);font-weight:800;font-size:12.5px;color:var(--ms-navy);">
+            2. [${esc(selRec ? selRec.container_id : '-')}] 적재 송장 (${selRec ? selRec.count : 0}건)
+          </div>
+          <div class="table-scroll" style="max-height:56vh;">
+            <table>
+              <thead><tr><th style="width:40px;">#</th><th>송장번호</th><th>브랜드</th><th>CS</th><th>작업자</th><th>시각</th></tr></thead>
+              <tbody>${detailRowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function exportContainerExcel() {
+    if (!window.MWMS_TABLE) return;
+    const list = buildContainerSummaryList();
+    if (!list.length) { toast('다운로드할 롤테이너 데이터가 없습니다.', 'err'); return; }
+    const sh1 = list.map((r) => [
+      S.scanDate, r.container_id,
+      r.container_id === '(미지정)' ? '-' : (r.status === 'CLOSED' ? '마감' : '적재 중'),
+      Array.from(r.brands).join(', '), r.count, r.cs_cnt,
+      Array.from(r.workers).join(', '), RC().formatHMS(r.first_at),
+      r.status === 'CLOSED' && r.closed_at ? RC().formatHMS(r.closed_at) : RC().formatHMS(r.last_at)
+    ]);
+    const sh2 = S.todayLogs.map((r) => [
+      S.scanDate, r.container_id || '(미지정)', String(r.tracking_no || ''), Number(r.parcel_seq) || 1,
+      String(r.brand || ''), r.is_cs_check ? 'Y' : '', String(r.worker_name || r.worker_id || ''), RC().formatDT(r.scanned_at)
+    ]);
+    const fname = `Return_롤테이너현황_${S.scanDate}.xlsx`;
+    const ok = window.MWMS_TABLE.exportSheetsXlsx(fname, [
+      {
+        name: '1_롤테이너_요약',
+        headers: ['입고일자', '롤테이너ID', '상태', '브랜드', '적재수량', 'CS건수', '작업자', '시작시각', '종료/마감시각'],
+        rows: sh1, textCols: [0, 1], colWidths: [13, 24, 9, 14, 10, 8, 18, 11, 13]
+      },
+      {
+        name: '2_롤테이너별_송장상세',
+        headers: ['입고일자', '롤테이너ID', '송장번호', '차수', '브랜드', 'CS', '작업자', '스캔일시'],
+        rows: sh2, textCols: [0, 1, 2, 7], colWidths: [13, 24, 16, 7, 9, 6, 12, 20]
+      }
+    ]);
+    if (ok) toast(`${fname} 다운로드 완료`);
+  }
+
   // ================= 모달 3: 설정 (대역대·계약번호 / 브랜드 퀵 바코드 75x50·65x30 / 시스템) =================
   function ensureSettingsModal() {
     if (document.getElementById('modal-ret-settings')) return;
@@ -2077,6 +2500,7 @@
         <div class="modal-bd" style="max-height:78vh;">
           <div style="display:flex;gap:6px;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;flex-wrap:wrap;">
             <button id="ret-st-RULES" class="btn btn-navy btn-sm" onclick="window._retIn.switchSettingsTab('RULES')">대역대 · 계약번호</button>
+            <button id="ret-st-CONTAINER" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('CONTAINER')">롤테이너 QR</button>
             <button id="ret-st-BARCODE" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('BARCODE')">브랜드 바코드 출력</button>
             <button id="ret-st-SYS" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('SYS')">RDT 접속 · 용량 관리</button>
           </div>
@@ -2100,11 +2524,12 @@
 
   function switchSettingsTab(tab) {
     S.settingsTab = tab;
-    ['RULES', 'BARCODE', 'SYS'].forEach((t) => {
+    ['RULES', 'CONTAINER', 'BARCODE', 'SYS'].forEach((t) => {
       const b = document.getElementById('ret-st-' + t);
       if (b) b.className = 'btn btn-sm ' + (t === tab ? 'btn-navy' : 'btn-outline');
     });
     if (tab === 'RULES') renderSettingsRules();
+    else if (tab === 'CONTAINER') renderSettingsContainer();
     else if (tab === 'BARCODE') renderSettingsBarcode();
     else renderSettingsSys();
   }
@@ -2174,6 +2599,406 @@
         </div>
       </div>
     `;
+  }
+
+  const QR_SEQ_MEM_KEY = 'DC11_RET_QR_NEXT_SEQ_V1';
+
+  function getQrNextSeqMap(dateStr) {
+    try {
+      const raw = localStorage.getItem(QR_SEQ_MEM_KEY);
+      if (!raw) return { HM: 1, COS: 1, ARK: 1, AOS: 1 };
+      const all = JSON.parse(raw);
+      const day = all && all[dateStr];
+      if (!day) return { HM: 1, COS: 1, ARK: 1, AOS: 1 };
+      return {
+        HM: Math.max(1, parseInt(day.HM, 10) || 1),
+        COS: Math.max(1, parseInt(day.COS, 10) || 1),
+        ARK: Math.max(1, parseInt(day.ARK, 10) || 1),
+        AOS: Math.max(1, parseInt(day.AOS, 10) || 1)
+      };
+    } catch (e) {
+      return { HM: 1, COS: 1, ARK: 1, AOS: 1 };
+    }
+  }
+
+  function saveQrNextSeqMap(dateStr, dayMap) {
+    try {
+      const raw = localStorage.getItem(QR_SEQ_MEM_KEY);
+      const all = raw ? JSON.parse(raw) : {};
+      all[dateStr] = dayMap;
+      // 최근 14일 키만 보관
+      const keys = Object.keys(all).sort().reverse().slice(0, 14);
+      const pruned = {};
+      keys.forEach((k) => { pruned[k] = all[k]; });
+      localStorage.setItem(QR_SEQ_MEM_KEY, JSON.stringify(pruned));
+    } catch (e) {}
+  }
+
+  function resetQrNextSeqForDate() {
+    const dateStr = (document.getElementById('ret-qr-date')?.value || RC().todayYMD()).trim();
+    saveQrNextSeqMap(dateStr, { HM: 1, COS: 1, ARK: 1, AOS: 1 });
+    ['HM', 'COS', 'ARK', 'AOS'].forEach((b) => {
+      const el = document.getElementById('ret-qr-start-' + b);
+      if (el) el.value = 1;
+    });
+    toast(`${dateStr} 시작 번호가 모두 1번으로 초기화되었습니다.`);
+  }
+
+  function onQrPrintDateChange(dateStr) {
+    const seqMap = getQrNextSeqMap(dateStr || RC().todayYMD());
+    ['HM', 'COS', 'ARK', 'AOS'].forEach((b) => {
+      const el = document.getElementById('ret-qr-start-' + b);
+      if (el) el.value = seqMap[b] || 1;
+    });
+  }
+
+  function renderSettingsContainer() {
+    const body = document.getElementById('ret-settings-body');
+    const c = RC().normalizeContainerConfig(S.containerCfg);
+    const dc = c.default_counts;
+    const today = RC().todayYMD();
+    const seqMap = getQrNextSeqMap(today);
+    const brands = [
+      { id: 'HM',  label: 'HM',  color: '#DC2626', bg: '#FEE2E2' },
+      { id: 'COS', label: 'COS', color: '#0F172A', bg: '#E2E8F0' },
+      { id: 'ARK', label: 'ARK', color: '#15803D', bg: '#DCFCE7' },
+      { id: 'AOS', label: 'AOS', color: '#7C3AED', bg: '#EDE9FE' }
+    ];
+
+    body.innerHTML = `
+      <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:6px;padding:12px 14px;margin-bottom:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <div style="font-size:13.5px;font-weight:900;color:var(--ms-navy);">롤테이너 QR 추적 모드 (브랜드별 슬롯 · 재스캔 마감)</div>
+            <div style="font-size:11.5px;color:var(--text-sub);margin-top:2px;">
+              활성화 시 PDA에서 브랜드 QR(<code>RT-HM-날짜-001</code>) 원스캔 지정 및 이동 전 재스캔 마감이 동작합니다.
+            </div>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:6px;background:${c.enabled ? '#ECFDF5' : '#F1F5F9'};border:1.5px solid ${c.enabled ? '#10B981' : '#CBD5E1'};cursor:pointer;font-size:13px;font-weight:900;color:${c.enabled ? '#047857' : '#475569'};">
+            <input type="checkbox" id="ret-cont-enabled" ${c.enabled ? 'checked' : ''} style="width:16px;height:16px;">
+            <span>${c.enabled ? '활성화 (ON)' : '비활성화 (OFF)'}</span>
+          </label>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+          ${brands.map((b) => `
+            <div>
+              <label style="display:block;font-size:11px;font-weight:800;color:${b.color};margin-bottom:3px;">${b.label} 기본</label>
+              <input type="number" id="ret-cont-def-${b.id}" class="form-control" min="0" max="200" value="${Number(dc[b.id])}" style="height:32px;width:72px;">
+            </div>
+          `).join('')}
+          <div>
+            <label style="display:block;font-size:11px;font-weight:700;margin-bottom:3px;">A4 기본 배치</label>
+            <select id="ret-cont-def-pp" class="form-control" style="height:32px;width:175px;">
+              <option value="2" ${Number(c.per_page) !== 1 ? 'selected' : ''}>A4 2분할 (1장 2개 · 권장)</option>
+              <option value="1" ${Number(c.per_page) === 1 ? 'selected' : ''}>A4 1장 1개 (초대형)</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" onclick="window._retIn.saveContainerConfig()">설정 저장</button>
+        </div>
+      </div>
+
+      <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:6px;padding:12px 14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div>
+            <div style="font-size:13.5px;font-weight:900;color:var(--ms-navy);">브랜드별 일회용 A4 롤테이너 QR 출력</div>
+            <div style="font-size:11.5px;color:var(--text-sub);margin-top:2px;">
+              출력할 브랜드만 선택해 인쇄하며, 추가 필요 시 직전 번호 다음부터 자동 이어찍기됩니다.
+            </div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="window._retIn.resetQrNextSeqForDate()">시작 번호 1로 초기화</button>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <label style="display:block;font-size:11px;font-weight:700;margin-bottom:3px;">출력 일자</label>
+            <input type="date" id="ret-qr-date" class="form-control" value="${esc(today)}" onchange="window._retIn.onQrPrintDateChange(this.value)" style="height:32px;width:140px;">
+          </div>
+          <div>
+            <label style="display:block;font-size:11px;font-weight:700;margin-bottom:3px;">A4 용지 배치</label>
+            <select id="ret-qr-perpage" class="form-control" style="height:32px;width:175px;">
+              <option value="2" ${Number(c.per_page) !== 1 ? 'selected' : ''}>A4 2분할 (1장 2개)</option>
+              <option value="1" ${Number(c.per_page) === 1 ? 'selected' : ''}>A4 1장 1개 (초대형)</option>
+            </select>
+          </div>
+          <button class="btn btn-navy" onclick="window._retIn.printRolltainerA4Qr()">선택 브랜드 A4 QR 출력</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px;">
+          ${brands.map((b) => `
+            <div style="border:1.5px solid ${b.color};border-radius:6px;padding:8px;background:#fff;">
+              <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:900;color:${b.color};cursor:pointer;margin-bottom:6px;">
+                <input type="checkbox" id="ret-qr-chk-${b.id}" ${Number(dc[b.id]) > 0 ? 'checked' : ''} style="width:15px;height:15px;">
+                <span>${b.label}</span>
+              </label>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+                <div>
+                  <div style="font-size:10px;font-weight:700;color:var(--text-sub);margin-bottom:2px;">시작번호</div>
+                  <input type="number" id="ret-qr-start-${b.id}" class="form-control" min="1" max="999" value="${seqMap[b.id] || 1}" style="height:28px;font-size:12px;padding:0 6px;">
+                </div>
+                <div>
+                  <div style="font-size:10px;font-weight:700;color:var(--text-sub);margin-bottom:2px;">개수</div>
+                  <input type="number" id="ret-qr-cnt-${b.id}" class="form-control" min="0" max="200" value="${Number(dc[b.id])}" style="height:28px;font-size:12px;padding:0 6px;">
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div style="border:1.5px dashed #94A3B8;border-radius:6px;padding:10px 16px;background:#F8FAFC;display:flex;align-items:center;justify-content:space-between;gap:14px;">
+          <div style="display:flex;align-items:center;gap:14px;">
+            <span style="display:inline-block;background:#000;color:#fff;font-size:20px;font-weight:900;padding:6px 14px;border-radius:4px;letter-spacing:1px;">HM</span>
+            <div>
+              <div style="font-size:14px;font-weight:800;color:#334155;">${esc(today)}</div>
+              <div style="font-size:30px;font-weight:900;color:#000;line-height:1.0;">001</div>
+            </div>
+          </div>
+          <div style="text-align:center;">
+            <div style="width:54px;height:54px;border:2px solid #0F172A;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#0F172A;background:#fff;">QR</div>
+            <div style="font-size:10px;color:#64748B;font-family:Consolas,monospace;margin-top:2px;">RT-HM-${esc(today)}-001</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  async function saveContainerConfig() {
+    const enabled = !!document.getElementById('ret-cont-enabled')?.checked;
+    const perPage = parseInt(document.getElementById('ret-cont-def-pp')?.value || '2', 10) === 1 ? 1 : 2;
+    const readCnt = (b) => {
+      const v = parseInt(document.getElementById('ret-cont-def-' + b)?.value ?? '10', 10);
+      return (!isNaN(v) && v >= 0 && v <= 200) ? v : 10;
+    };
+    const nextCfg = {
+      enabled,
+      per_page: perPage,
+      default_counts: {
+        HM: readCnt('HM'),
+        COS: readCnt('COS'),
+        ARK: readCnt('ARK'),
+        AOS: readCnt('AOS')
+      }
+    };
+
+    try {
+      const u = getUser();
+      await window.sceFetch('oso_ui_configs', {
+        method: 'POST',
+        headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          config_key: 'RETURN_CONTAINER_CFG',
+          config_value: nextCfg,
+          updated_by: u.login_id || '',
+          updated_at: new Date().toISOString()
+        })
+      });
+      S.containerCfg = nextCfg;
+      renderSettingsContainer();
+      if (S.currentTab === 'SCAN') renderScanTab();
+      toast(`롤테이너 QR 모드 [${enabled ? 'ON' : 'OFF'}] 저장 완료`);
+    } catch (err) {
+      toast('설정 저장 실패: ' + err.message, 'err');
+    }
+  }
+
+  function printRolltainerA4Qr() {
+    const dateStr = (document.getElementById('ret-qr-date')?.value || RC().todayYMD()).trim();
+    const perPage = parseInt(document.getElementById('ret-qr-perpage')?.value || '2', 10) === 1 ? 1 : 2;
+    const nextSeqMap = getQrNextSeqMap(dateStr);
+    const items = [];
+    const summaryParts = [];
+
+    ['HM', 'COS', 'ARK', 'AOS'].forEach((b) => {
+      const checked = !!document.getElementById('ret-qr-chk-' + b)?.checked;
+      if (!checked) return;
+      const startNum = Math.max(1, parseInt(document.getElementById('ret-qr-start-' + b)?.value || '1', 10) || 1);
+      const count = Math.max(0, Math.min(200, parseInt(document.getElementById('ret-qr-cnt-' + b)?.value || '0', 10) || 0));
+      if (count <= 0) return;
+      for (let i = 0; i < count; i++) {
+        const seqNo = String(startNum + i).padStart(3, '0');
+        items.push({
+          brand: b,
+          dateStr,
+          seqNo,
+          code: `RT-${b}-${dateStr}-${seqNo}`
+        });
+      }
+      summaryParts.push(`${b} ${String(startNum).padStart(3, '0')}~${String(startNum + count - 1).padStart(3, '0')}`);
+      nextSeqMap[b] = startNum + count;
+    });
+
+    if (!items.length) {
+      toast('출력할 브랜드와 개수를 1개 이상 선택해 주세요.', 'err');
+      return;
+    }
+
+    // 이어찍기용 다음 시작 번호 자동 저장 및 입력칸 갱신
+    saveQrNextSeqMap(dateStr, nextSeqMap);
+    ['HM', 'COS', 'ARK', 'AOS'].forEach((b) => {
+      const el = document.getElementById('ret-qr-start-' + b);
+      if (el) el.value = nextSeqMap[b];
+    });
+
+    const pages = [];
+    for (let i = 0; i < items.length; i += perPage) {
+      pages.push(items.slice(i, i + perPage));
+    }
+
+    const win = window.open('', '_blank', 'width=940,height=760');
+    if (!win) { toast('팝업이 차단되었습니다.', 'err'); return; }
+
+    const isTwoUp = (perPage === 2);
+    const pageHtml = pages.map((grp, pIdx) => {
+      const cardsHtml = grp.map((it, cIdx) => {
+        const idx = pIdx * perPage + cIdx;
+        return `
+          <div class="rt-card">
+            <div class="rt-left">
+              <div class="rt-top-row">
+                <span class="rt-brand-box">${esc(it.brand)}</span>
+                <span class="rt-date">${esc(it.dateStr)}</span>
+              </div>
+              <div class="rt-seq">${esc(it.seqNo)}</div>
+            </div>
+            <div class="rt-right">
+              <div id="qr-${idx}" class="rt-qr-box"></div>
+              <div class="rt-code">${esc(it.code)}</div>
+            </div>
+          </div>`;
+      }).join('');
+      return `<div class="a4-page">${cardsHtml}</div>`;
+    }).join('');
+
+    win.document.open();
+    win.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">
+<title>롤테이너 QR 출력 (${dateStr} · ${items.length}개)</title>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"><\/script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Malgun Gothic', Arial, sans-serif; background: #E2E8F0; padding: 16px; color: #000; }
+  .ctrl { background: #fff; padding: 12px 16px; border-radius: 8px; display: flex; align-items: center; justify-content: space-between; gap: 10px; max-width: 210mm; margin: 0 auto 16px; }
+  .btn-pr { background: #00243D; color: #fff; border: none; padding: 10px 22px; font-size: 14px; font-weight: 800; border-radius: 6px; cursor: pointer; }
+  .a4-page {
+    width: ${isTwoUp ? '210mm' : '297mm'};
+    height: ${isTwoUp ? '297mm' : '210mm'};
+    background: #fff;
+    margin: 0 auto 14px;
+    padding: 8mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 6mm;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+  }
+  .rt-card {
+    height: ${isTwoUp ? 'calc(50% - 3mm)' : '100%'};
+    border: 2.5px solid #000;
+    border-radius: 4mm;
+    padding: ${isTwoUp ? '8mm 10mm' : '14mm 16mm'};
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8mm;
+    position: relative;
+  }
+  ${isTwoUp ? '.rt-card:first-child::after { content: ""; position: absolute; left: -4mm; right: -4mm; bottom: -3.5mm; border-bottom: 1.5px dashed #64748B; }' : ''}
+  .rt-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+  }
+  .rt-top-row {
+    display: flex;
+    align-items: center;
+    gap: ${isTwoUp ? '5mm' : '8mm'};
+    margin-bottom: ${isTwoUp ? '4mm' : '8mm'};
+    flex-wrap: wrap;
+  }
+  .rt-brand-box {
+    display: inline-block;
+    background: #000;
+    color: #fff;
+    font-size: ${isTwoUp ? '36pt' : '54pt'};
+    font-weight: 900;
+    line-height: 1;
+    padding: ${isTwoUp ? '3mm 7mm' : '5mm 11mm'};
+    border-radius: 3mm;
+    letter-spacing: 1px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .rt-date {
+    font-size: ${isTwoUp ? '24pt' : '36pt'};
+    font-weight: 900;
+    color: #111;
+    font-variant-numeric: tabular-nums;
+  }
+  .rt-seq {
+    font-size: ${isTwoUp ? '96pt' : '148pt'};
+    font-weight: 900;
+    color: #000;
+    line-height: 0.92;
+    letter-spacing: -2px;
+    font-variant-numeric: tabular-nums;
+  }
+  .rt-right {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .rt-qr-box {
+    width: ${isTwoUp ? '46mm' : '62mm'};
+    height: ${isTwoUp ? '46mm' : '62mm'};
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #CBD5E1;
+    padding: 2mm;
+    background: #fff;
+  }
+  .rt-qr-box svg { width: 100%; height: 100%; display: block; }
+  .rt-code {
+    margin-top: 2.5mm;
+    font-family: Consolas, monospace;
+    font-size: ${isTwoUp ? '10.5pt' : '13.5pt'};
+    font-weight: 900;
+    letter-spacing: 0.2px;
+  }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .ctrl { display: none; }
+    .a4-page { margin: 0; box-shadow: none; page-break-after: always; }
+    .a4-page:last-child { page-break-after: auto; }
+    @page { size: ${isTwoUp ? 'A4 portrait' : 'A4 landscape'}; margin: 0; }
+  }
+</style></head><body>
+<div class="ctrl">
+  <div style="font-size:12.5px;font-weight:800;">
+    ${esc(dateStr)} · ${esc(summaryParts.join(' / '))} (총 ${items.length}개 · A4 ${pages.length}장)
+  </div>
+  <button class="btn-pr" onclick="window.print()">A4 인쇄하기 (Ctrl + P)</button>
+</div>
+${pageHtml}
+<script>
+  window.onload = function() {
+    var list = ${JSON.stringify(items)};
+    if (typeof qrcode !== 'undefined') {
+      list.forEach(function(it, idx) {
+        var qr = qrcode(0, 'M');
+        qr.addData(it.code);
+        qr.make();
+        var el = document.getElementById('qr-' + idx);
+        if (el) el.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
+      });
+    }
+    setTimeout(function() { window.print(); }, 450);
+  };
+<\/script></body></html>`);
+    win.document.close();
   }
 
   function renderSettingsBarcode() {
@@ -2425,7 +3250,8 @@ ${items.map((it, i) => `
     const s = S.todaySummary;
     const sh1 = [[S.scanDate, s.hm, s.cos, s.ark, s.aos, s.unclass, s.total, s.cs]];
     const sh2 = S.todayLogs.map((r) => [
-      r.scan_date, RC().formatDT(r.scanned_at), String(r.tracking_no || ''), String(r.brand || ''),
+      r.scan_date, RC().formatDT(r.scanned_at), String(r.tracking_no || ''), Number(r.parcel_seq) || 1,
+      String(r.brand || ''), String(r.container_id || ''),
       String(r.carrier || ''), classifySourceLabel(r.classify_source),
       r.is_cs_check ? 'Y' : '', String(r.cs_order_no || ''), String(r.cs_memo || ''),
       String(r.worker_id || ''), String(r.worker_name || ''),
@@ -2440,8 +3266,8 @@ ${items.map((it, i) => `
       },
       {
         name: '2_입고_상세내역',
-        headers: ['입고일자', '스캔일시', '송장번호', '브랜드', '택배사', '분류기준', 'CS Check', 'CS 주문번호', 'CS 전달내용', '작업자ID', '작업자명', 'RDT상태', 'RDT처리시각'],
-        rows: sh2, textCols: [0, 1, 2, 7, 9], colWidths: [12, 20, 16, 9, 9, 11, 10, 16, 26, 12, 12, 10, 20]
+        headers: ['입고일자', '스캔일시', '송장번호', '차수', '브랜드', '롤테이너', '택배사', '분류기준', 'CS Check', 'CS 주문번호', 'CS 전달내용', '작업자ID', '작업자명', 'RDT상태', 'RDT처리시각'],
+        rows: sh2, textCols: [0, 1, 2, 5, 9, 11], colWidths: [12, 20, 16, 6, 9, 20, 9, 11, 10, 16, 26, 12, 12, 10, 20]
       }
     ]);
     if (ok) toast(`${fname} 다운로드 완료`);
@@ -2506,10 +3332,12 @@ ${items.map((it, i) => `
       else { S.dailyStartDate = firstOfMonthYMD(); S.dailyEndDate = today; }
       loadAndRenderDailyTab();
     },
+    openDailyChartModal,
+    copyDailyRowNumbers,
     setChartMode: (mode) => {
       S.chartMode = mode;
       if (mode === 'TOTAL') S.chartFocusBrand = null;
-      renderDailyTabUI();
+      renderDailyChartModalBody();
     },
     toggleChartBrand: (brand) => {
       if (!brand) S.chartFocusBrand = null;
@@ -2584,6 +3412,14 @@ ${items.map((it, i) => `
     addRule,
     toggleRuleActive,
     deleteRule,
+    toggleContainerFilter,
+    openContainerStatusModal,
+    selectContainerDetail,
+    exportContainerExcel,
+    saveContainerConfig,
+    printRolltainerA4Qr,
+    onQrPrintDateChange,
+    resetQrNextSeqForDate,
     saveRdtConnConfig,
     runManualCleanup
   };

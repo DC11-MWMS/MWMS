@@ -903,6 +903,43 @@
       padding: 10px; font-size: 14px; font-weight: 900; color: #7F1D1D;
       margin: 10px 0 14px; white-space: pre-wrap; word-break: break-word; line-height: 1.45;
     }
+    .ret-pda-cbar {
+      display: none; align-items: center; gap: 4px; margin-bottom: 6px;
+    }
+    .ret-pda-cslots {
+      flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px;
+    }
+    .ret-pda-cslot {
+      margin-top: 0; padding: 4px 2px; border-radius: 6px; border: 1.5px solid #CBD5E1;
+      font-size: 10.5px; font-weight: 800; line-height: 1.15; text-align: center;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .ret-pda-cslot b { font-weight: 900; }
+    .ret-pda-cswap-btn {
+      width: auto; margin-top: 0; padding: 5px 8px; border-radius: 6px;
+      background: #00243D; color: #FFFFFF; font-size: 11px; font-weight: 900;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .ret-cmodal-grp-lbl {
+      font-size: 11px; font-weight: 900; color: #475569; text-align: left;
+      margin: 6px 0 4px 2px;
+    }
+    .ret-cmodal-row {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 4px;
+    }
+    .ret-cmodal-btn {
+      margin-top: 0; padding: 9px 6px; border-radius: 8px; border: 2px solid #CBD5E1;
+      background: #F8FAFC; color: #0F172A; font-size: 14px; font-weight: 900;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+    }
+    .ret-cmodal-btn.selected {
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.35);
+      border-color: #0284C7 !important;
+      background: #E0F2FE !important;
+    }
+    .ret-cmodal-val {
+      font-size: 12px; font-family: Consolas, monospace; font-weight: 800; color: #0369A1;
+    }
 
     /* 공통 모달 */
     .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(15, 23, 42, 0.82); display: flex; align-items: center; justify-content: center; z-index: 9999; padding: 12px; opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
@@ -1382,6 +1419,11 @@
           <span>HM <b>0</b></span><span>COS <b>0</b></span><span>ARK <b>0</b></span><span>AOS <b>0</b></span><span style="color:#00243D;">총 <b>0</b></span>
         </div>
 
+        <div id="retPdaContainerBar" class="ret-pda-cbar">
+          <div id="retPdaContainerSlots" class="ret-pda-cslots"></div>
+          <button type="button" class="ret-pda-cswap-btn" onclick="window.RETURN_PDA && window.RETURN_PDA.openContainerModal(null, 'SETUP')">교체</button>
+        </div>
+
         <div id="retPdaHeroBox" class="ret-pda-hero-box">
           <span id="retPdaHeroPill" class="ret-pda-hero-pill">스캔 대기</span>
           <div id="retPdaHeroMain" class="ret-pda-hero-main msg">-</div>
@@ -1586,6 +1628,60 @@
       <button class="ptl-tts-test-btn" style="width:100%;margin-bottom:12px;background:#FEF2F2;color:#B91C1C;border-color:#FCA5A5;" onclick="window.RETURN_PDA && window.RETURN_PDA.testTts('CS')">CS Check 경고 음성 테스트</button>
 
       <button class="modal-btn modal-btn-confirm" style="width:100%;background:#00243D;" onclick="window.RETURN_PDA && window.RETURN_PDA.closeTtsModal()">저장 및 닫기</button>
+    </div>
+  </div>
+
+  <!-- Return 롤테이너 QR 매핑 / 교체 모달 (화이트톤) -->
+  <div class="modal-overlay" id="retPdaContainerModal">
+    <div class="modal-box ptl-modal-box" style="max-width:390px;">
+      <div class="modal-title" id="retPdaContainerTitle" style="margin-bottom:6px;">롤테이너 QR 매핑</div>
+      <div id="retPdaContainerHint" style="font-size:12.5px;color:#475569;font-weight:700;margin-bottom:8px;line-height:1.45;">브랜드 선택 후 빈 롤테이너 QR을 스캔하세요.</div>
+
+      <div id="retPdaContainerInputWrap" style="margin-bottom:8px;">
+        <div style="display:flex;gap:5px;">
+          <input type="text" id="retPdaContainerInput" class="ptl-scan-input" placeholder="롤테이너 QR 스캔 (RT-HM-YYYY-MM-DD-001)" inputmode="none" autocomplete="off" style="flex:1;margin-top:0;font-size:13px !important;padding:8px !important;">
+          <button type="button" onclick="toggleKeyboard('retPdaContainerInput', this)" style="width:42px;margin-top:0;background-color:#475569;padding:0;font-size:17px;">⌨</button>
+        </div>
+      </div>
+
+      <div class="ret-cmodal-grp-lbl">롯데 (HM · COS)</div>
+      <div class="ret-cmodal-row">
+        <button type="button" id="retCBtn-HM" class="ret-cmodal-btn" style="border-color:#DC2626;" onclick="window.RETURN_PDA && window.RETURN_PDA.selectContainerBrand('HM')">
+          <span style="color:#991B1B;">HM</span>
+          <span id="retCVal-HM" class="ret-cmodal-val">미지정</span>
+        </button>
+        <button type="button" id="retCBtn-COS" class="ret-cmodal-btn" style="border-color:#0F172A;" onclick="window.RETURN_PDA && window.RETURN_PDA.selectContainerBrand('COS')">
+          <span style="color:#0F172A;">COS</span>
+          <span id="retCVal-COS" class="ret-cmodal-val">미지정</span>
+        </button>
+      </div>
+
+      <div class="ret-cmodal-grp-lbl">한진 (ARK · AOS)</div>
+      <div class="ret-cmodal-row" style="margin-bottom:10px;">
+        <button type="button" id="retCBtn-ARK" class="ret-cmodal-btn" style="border-color:#15803D;" onclick="window.RETURN_PDA && window.RETURN_PDA.selectContainerBrand('ARK')">
+          <span style="color:#14532D;">ARK</span>
+          <span id="retCVal-ARK" class="ret-cmodal-val">미지정</span>
+        </button>
+        <button type="button" id="retCBtn-AOS" class="ret-cmodal-btn" style="border-color:#7C3AED;" onclick="window.RETURN_PDA && window.RETURN_PDA.selectContainerBrand('AOS')">
+          <span style="color:#5B21B6;">AOS</span>
+          <span id="retCVal-AOS" class="ret-cmodal-val">미지정</span>
+        </button>
+      </div>
+
+      <button type="button" id="retPdaContainerStartBtn" class="modal-btn modal-btn-confirm" style="width:100%;background:#00243D;" onclick="window.RETURN_PDA && window.RETURN_PDA.closeContainerModal()">스캔 시작</button>
+    </div>
+  </div>
+
+  <!-- Return 당일 중복 송장 확인 모달 (다중 파셀 추가 입고 선택) -->
+  <div class="modal-overlay" id="retPdaDupModal">
+    <div class="modal-box ptl-modal-box" style="max-width:380px;border-color:#D97706 !important;background:#FFFBEB !important;">
+      <div class="modal-title" style="color:#B45309 !important;margin-bottom:6px;">금일 중복 송장 확인</div>
+      <div id="retPdaDupTracking" style="font-size:17px;font-weight:900;font-family:Consolas,monospace;color:#0F172A;margin-bottom:8px;">-</div>
+      <div id="retPdaDupInfo" style="background:#FFFFFF;border:1.5px solid #FDE68A;border-radius:8px;padding:10px;font-size:13px;font-weight:700;color:#475569;line-height:1.5;margin-bottom:12px;">-</div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="modal-btn" style="width:100%;background:#475569;color:#FFFFFF;padding:12px;" onclick="window.RETURN_PDA && window.RETURN_PDA.cancelDupModal()">단순 중복 (취소)</button>
+        <button type="button" class="modal-btn" style="width:100%;background:#D97706;color:#FFFFFF;padding:12px;" onclick="window.RETURN_PDA && window.RETURN_PDA.confirmDupExtraParcel()">별도 파셀 추가 입고 (+1)</button>
+      </div>
     </div>
   </div>
 
@@ -6748,6 +6844,8 @@
       if (document.getElementById('retPdaCsModal').classList.contains('active')) return;
       if (document.getElementById('retPdaRdtModal').classList.contains('active')) return;
       if (document.getElementById('retPdaTtsModal').classList.contains('active')) return;
+      if (document.getElementById('retPdaContainerModal').classList.contains('active')) return;
+      if (document.getElementById('retPdaDupModal').classList.contains('active')) return;
 
       if (document.getElementById('pdaMainContent').style.display !== 'none' && document.getElementById('pdaView').style.display === 'block' && tg !== 'BUTTON' && tg !== 'INPUT') input.focus();
       if (document.getElementById('sortMainContent').style.display !== 'none' && document.getElementById('sortingView').style.display === 'block' && !isSortLiveChecking && tg !== 'BUTTON' && tg !== 'INPUT') sortInput.focus();
