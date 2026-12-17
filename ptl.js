@@ -11,8 +11,8 @@
   'use strict';
 
   const ZONE_IDS = ['PTL1', 'PTL2', 'PTL3', 'PTL4', 'PTL5', 'PTL6', 'PTL7', 'PTL8'];
-  const DEFAULT_SUPABASE_URL = 'https://wbfcyjnibglmmotuwnso.supabase.co';
-  const DEFAULT_SUPABASE_KEY = 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR';
+  const DEFAULT_SUPABASE_URL = '';
+  const DEFAULT_SUPABASE_KEY = '';
 
   const DEFAULT_LABEL_CFG = {
     label_w: 75,
@@ -1851,10 +1851,22 @@
     if (!url || !key) return;
 
     try {
+      const authToken = window.sceGetAccessToken ? window.sceGetAccessToken() : '';
       if (!P.rtClient) {
         P.rtClient = window.supabase.createClient(url, key, {
-          auth: { persistSession: false, autoRefreshToken: false }
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: authToken ? { headers: { Authorization: 'Bearer ' + authToken } } : {}
         });
+        if (window.sceOnAuthTokenChange) {
+          window.sceOnAuthTokenChange((nextToken) => {
+            if (P.rtClient && P.rtClient.realtime && typeof P.rtClient.realtime.setAuth === 'function' && nextToken) {
+              try { P.rtClient.realtime.setAuth(nextToken); } catch (e) {}
+            }
+          });
+        }
+      }
+      if (authToken && P.rtClient.realtime && typeof P.rtClient.realtime.setAuth === 'function') {
+        P.rtClient.realtime.setAuth(authToken);
       }
 
       const channelName = `mwms-ptl-board-${zoneId}-${batchId || 'idle'}`;

@@ -629,8 +629,8 @@
   </div>
 
   <script>
-    const DEFAULT_SUPABASE_URL = 'https://wbfcyjnibglmmotuwnso.supabase.co';
-    const DEFAULT_SUPABASE_KEY = 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR';
+    const DEFAULT_SUPABASE_URL = '';
+    const DEFAULT_SUPABASE_KEY = '';
     const RT_CTRL_TOPIC = 'realtime:dc11-rdt-ctrl';
     const RT_SESS_PREFIX = 'realtime:dc11-rdt-';
     const RT_HEARTBEAT_MS = 25000;
@@ -1125,8 +1125,9 @@
 
     // ================= Realtime 중계 클라이언트 =================
     function resolveSupabaseConn() {
-      const url = (window.SUPABASE_URL || window.SCE_SUPABASE_URL || DEFAULT_SUPABASE_URL || '').trim().replace(/\/+$/, '');
-      const key = (window.SUPABASE_ANON_KEY || window.SUPABASE_KEY || window.SCE_SUPABASE_KEY || DEFAULT_SUPABASE_KEY || '').trim();
+      const cfg = window.SCE_CONFIG || {};
+      const url = (cfg.SUPABASE_URL || window.SUPABASE_URL || window.SCE_SUPABASE_URL || DEFAULT_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+      const key = (cfg.SUPABASE_ANON_KEY || window.SUPABASE_ANON_KEY || window.SUPABASE_KEY || window.SCE_SUPABASE_KEY || DEFAULT_SUPABASE_KEY || '').trim();
       return { url, key };
     }
 
@@ -1202,7 +1203,7 @@
       rtSessTopic = '';
     }
 
-    function connectRdt() {
+    async function connectRdt() {
       const host = (document.getElementById('inp-rdt-host').value || '').trim();
       const port = parseInt((document.getElementById('inp-rdt-port').value || '').trim(), 10);
       if (!host || !port) {
@@ -1212,6 +1213,11 @@
         return;
       }
 
+      let authToken = '';
+      if (window.sceHasAuthToken && window.sceHasAuthToken()) {
+        try { authToken = await window.sceEnsureAuthToken(); } catch (e) { authToken = ''; }
+      }
+
       disconnectRdt(true);
       const myGen = ++rtConnGen;
 
@@ -1219,6 +1225,11 @@
       setRdtPill('wait', '연결 중');
 
       const { url, key } = resolveSupabaseConn();
+      if (!url || !key) {
+        setRdtPill('off', '설정 오류');
+        log('config.js 연결 정보를 찾을 수 없습니다.', 'log-err');
+        return;
+      }
       const wsUrl = url.replace(/^https?:\/\//, 'wss://') +
         `/realtime/v1/websocket?apikey=${encodeURIComponent(key)}&vsn=1.0.0`;
 
@@ -1302,7 +1313,7 @@
 
           if (ctrlJoined && sessJoined && !openSent) {
             openSent = true;
-            rtBroadcast(RT_CTRL_TOPIC, 'open', { sid: rtSid, host, port, worker: workerName });
+            rtBroadcast(RT_CTRL_TOPIC, 'open', { sid: rtSid, host, port, worker: workerName, authToken });
           }
           return;
         }
@@ -2312,16 +2323,27 @@
     async function boot() {
       document.getElementById('ui-wk').textContent = WAVEKEY || '-';
 
+      if (window.sceHasAuthToken && window.sceHasAuthToken()) {
+        try { await window.sceEnsureAuthToken(); } catch (e) {}
+      } else {
+        setRdtPill('off', '로그인 필요');
+        log('MWMS 인증 토큰이 없습니다. 메인 화면에서 다시 로그인한 뒤 열어 주세요.', 'log-err');
+      }
+
       try {
+        const authUid = window.sceGetAuthUserId ? window.sceGetAuthUserId() : '';
         const saved = window.loadSceSession ? window.loadSceSession() : null;
-        if (saved && saved.login_id) {
-          const users = await window.sceFetch(`app_users?login_id=eq.${encodeURIComponent(saved.login_id)}&limit=1`);
-          if (users && users.length) {
-            workerName = users[0].display_name || users[0].login_id;
-            userRole = String(users[0].role || 'WORKER').toUpperCase();
-          } else {
-            workerName = saved.login_id;
-          }
+        let users = null;
+        if (authUid) {
+          users = await window.sceFetch(`app_users?auth_user_id=eq.${encodeURIComponent(authUid)}&limit=1`);
+        } else if (saved && saved.login_id) {
+          users = await window.sceFetch(`app_users?login_id=eq.${encodeURIComponent(saved.login_id)}&limit=1`);
+        }
+        if (users && users.length) {
+          workerName = users[0].display_name || users[0].login_id;
+          userRole = String(users[0].role || 'WORKER').toUpperCase();
+        } else if (saved && saved.login_id) {
+          workerName = saved.login_id;
         }
       } catch (e) {}
       document.getElementById('ui-worker').textContent = workerName;
@@ -2330,7 +2352,7 @@
       initTerminal();
 
       await reloadWaveData();
-      connectRdt();
+      await connectRdt();
     }
 
     window.addEventListener('DOMContentLoaded', boot);
