@@ -35,6 +35,284 @@
     vline1:     { label: '┃ 세로 구분선 1', text: '' }
   };
 
+  // INDEX.xlsx ('Index' 시트 10개 컬럼 그대로: Putaway Zone, Concept, Brand, Index Group, Long Text, Index, Long Text2, Subindex, Long Text3, HAZ)
+  const DEFAULT_OSO_CONCEPT_INDEX = [
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_Y", "Stories Socks & Tights", "5_Y13", "Socks & Tights Extended", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_Y", "Stories Socks & Tights", "5_Y12", "Socks & Tights Core", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_Y", "Stories Socks & Tights", "5_Y11", "Loungewear.", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_Y", "Stories Socks & Tights", "5_Y10", "Lingerie", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W95", "Co-lab RTW", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W72", "Tights & Socks", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W71", "Essentials", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W70", "Denim", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W69", "ST", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W68", "ST Extended", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W67", "PA 03 ver 2", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W66", "PA 03 Ver 1", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W65", "PA 02", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W64", "PA 01 Nowness", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W63", "LA01 Extended", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W62", "LA 03 ver 1", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W61", "LA 02", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W60", "X", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_W", "Stories RTW", "5_W01", "Press", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V95", "Col-lab ACC", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V90", "Magazines", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V86", "Jewellery Earrings.", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V85", "Not in use", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V83", "Jewellery Rings & Other.", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V80", "Jewellery", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V69", "Woven Acc ST Extended", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V68", "Other Acc", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V67", "Accessories", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V66", "Accessories PA", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V65", "Woven Acc PA Extended", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V64", "Other Acc Extended", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V63", "Accessories NY", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V62", "Accessories STO", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V61", "Woven Acc LA Extended", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V60", "Woven ACC LA Core", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V26", "Bags Extended", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V25", "Bags Core", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V21", "Stationary", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_V", "Stories Accessories", "5_V20", "Shoes", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_T", "Shoes", "5_T95", "Co-lab Shoes", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_T", "Shoes", "5_T11", "Shoes Extended", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_T", "Shoes", "5_T10", "Shoes Core", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_S", "Stories Stationery", "5_S11", "Stationary Extended", "X"],
+    ["1AOS_01", "AOS", "AOS", "05_30", "& Other Stories", "05_S", "Stories Stationery", "5_S10", "Stationery", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X96", "Give aways", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X95", "Give aways", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X81", "Collaborations Accessories", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X80", "Collaborations RTW, Shoes Bags", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X72", "Tights & Socks", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X71", "Under- & Swimwear PA/NY", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X70", "Under- & Swimwear STO/BE", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X63", "X63", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X62", "New York/Paris RTW", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X61", "X61", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X60", "Stockholm/Berlin RTW", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X53", "P", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X52", "NY", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X51", "Wowen/Knit Acc NY/PA", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X50", "Wowen/Knit Acc STO/BE", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X41", "Small Acc NY/PA", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X40", "Small Acc STO/BE", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X31", "Shoes NY/PA", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X30", "Shoes STO/BE", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X21", "Bags, Wallets, Belts & SLG NY/PA", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X20", "Bags, Wallets, Belts & SLG STO/BE", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X10", "External Beauty", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X05", "Stories Beauty", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X04", "Stories Beauty LA", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X03", "Stories Beauty ST", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X02", "Stories Beauty PA", "X"],
+    ["1AOS_02", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X01", "Internal beauty", "X"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X96", "Give aways", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X95", "Give aways", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X81", "Collaborations Accessories", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X80", "Collaborations RTW, Shoes Bags", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X72", "Tights & Socks", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X71", "Under- & Swimwear PA/NY", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X70", "Under- & Swimwear STO/BE", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X63", "X63", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X62", "New York/Paris RTW", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X61", "X61", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X60", "Stockholm/Berlin RTW", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X53", "P", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X52", "NY", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X51", "Wowen/Knit Acc NY/PA", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X50", "Wowen/Knit Acc STO/BE", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X41", "Small Acc NY/PA", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X40", "Small Acc STO/BE", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X31", "Shoes NY/PA", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X30", "Shoes STO/BE", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X21", "Bags, Wallets, Belts & SLG NY/PA", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X20", "Bags, Wallets, Belts & SLG STO/BE", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X10", "External Beauty", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X05", "Stories Beauty", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X04", "Stories Beauty LA", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X03", "Stories Beauty ST", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X02", "Stories Beauty PA", "O"],
+    ["1AOS_03", "AOS Cosmetic", "AOS", "05_30", "& Other Stories", "05_X", "Stories Beauty", "5_X01", "Internal beauty", "O"],
+    ["1Arket_01", "Arket Ladies", "ARKET", "06_50", "Ladies", "06_A", "Ladies", "6_A01", "Ladies Casual", "X"],
+    ["1Arket_01", "Arket Ladies", "ARKET", "06_50", "Ladies", "06_A", "Ladies", "6_A02", "Ladies Smart", "X"],
+    ["1Arket_01", "Arket Ladies", "ARKET", "06_50", "Ladies", "06_A", "Ladies", "6_A03", "Ladies Athleisure", "X"],
+    ["1Arket_01", "Arket Ladies", "ARKET", "06_50", "Ladies", "06_A", "Ladies", "6_A04", "Ladies Accessories", "X"],
+    ["1Arket_01", "Arket Ladies", "ARKET", "06_50", "Ladies", "06_A", "Ladies", "6_A05", "Ladies Shoes", "X"],
+    ["1Arket_01", "Arket Ladies", "ARKET", "06_50", "Ladies", "06_A", "Ladies", "6_A06", "Ladies UW & LW", "X"],
+    ["1Arket_02", "Arket Men", "ARKET", "06_51", "Men", "06_B", "Man", "6_B01", "Men Casual", "X"],
+    ["1Arket_02", "Arket Men", "ARKET", "06_51", "Men", "06_B", "Man", "6_B02", "Men Smart", "X"],
+    ["1Arket_02", "Arket Men", "ARKET", "06_51", "Men", "06_B", "Man", "6_B03", "Man Athleisure", "X"],
+    ["1Arket_02", "Arket Men", "ARKET", "06_51", "Men", "06_B", "Man", "6_B04", "Man Accessories", "X"],
+    ["1Arket_02", "Arket Men", "ARKET", "06_51", "Men", "06_B", "Man", "6_B05", "Man Shoes", "X"],
+    ["1Arket_02", "Arket Men", "ARKET", "06_51", "Men", "06_B", "Man", "6_B06", "Men UW & LW", "X"],
+    ["1Arket_03", "Arket Ladies", "ARKET", "06_53", "Travel", "06_D", "Travel", "6_D01", "Travel", "X"],
+    ["1Arket_03", "Arket Ladies", "ARKET", "06_54", "Homeware", "06_E", "Homeware", "6_E01", "Homeware", "X"],
+    ["1Arket_03", "Arket Ladies", "ARKET", "06_55", "Cafe", "06_F", "Café", "6_F01", "Café", "X"],
+    ["1Arket_03", "Arket Ladies", "ARKET", "06_56", "Others", "06_L", "Give aways", "6_L20", "Give aways", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_C01", "Kids Boy", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_C02", "Kids Girl", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_C03", "Baby", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_C04", "Kids Accessories", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_C05", "Kids Shoes", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_C06", "Kids UW", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_C07", "Staples", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_C08", "Staples Big", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_C09", "Boy Big", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_C10", "Girl Big", "X"],
+    ["1Arket_03", "Arket Kids", "ARKET", "06_52", "Children", "06_C", "Kids", "6_L20", "Give aways", "X"],
+    ["1COS_01", "COS Ladies", "COS", "01_07", "COS Ladies", "01_S", "Ladieswear", "1_S10", "Classic", "X"],
+    ["1COS_01", "COS Ladies", "COS", "01_07", "COS Ladies", "01_S", "Ladieswear", "1_S20", "Casual", "X"],
+    ["1COS_01", "COS Ladies", "COS", "01_07", "COS Ladies", "01_S", "Ladieswear", "1_S30", "Leisure", "X"],
+    ["1COS_01", "COS Ladies", "COS", "01_07", "COS Ladies", "01_S", "Ladieswear", "1_S40", "Party", "X"],
+    ["1COS_01", "COS Ladies", "COS", "01_07", "COS Ladies", "01_S", "Ladieswear", "1_S50", "Accessories", "X"],
+    ["1COS_01", "COS Ladies", "COS", "01_07", "COS Ladies", "01_S", "Ladieswear", "1_S60", "Girls Cos", "X"],
+    ["1COS_02", "COS Men", "COS", "01_08", "COS Men", "01_T", "Menswear", "1_T10", "Classic", "X"],
+    ["1COS_02", "COS Men", "COS", "01_08", "COS Men", "01_T", "Menswear", "1_T20", "Casual", "X"],
+    ["1COS_02", "COS Men", "COS", "01_08", "COS Men", "01_T", "Menswear", "1_T30", "Leisure", "X"],
+    ["1COS_02", "COS Men", "COS", "01_08", "COS Men", "01_T", "Menswear", "1_T40", "Party", "X"],
+    ["1COS_02", "COS Men", "COS", "01_08", "COS Men", "01_T", "Menswear", "1_T50", "Accessories", "X"],
+    ["1COS_02", "COS Men", "COS", "01_08", "COS Men", "01_T", "Menswear", "1_T60", "Boys Cos", "X"],
+    ["1COS_02", "COS Men", "COS", "01_120", "COS Projects", "01_P", "COS Projects", "1_P10", "COS Projects", "X"],
+    ["1COS_02", "COS Men", "COS", "01_20", "COS Living", "01_W", "COS Living", "1_W10", "COS Living", "X"],
+    ["1COS_02", "COS Men", "COS", "01_20", "COS Living", "01_W", "COS Living", "1_W15", "COS External Brands", "X"],
+    ["1COS_02", "COS Men", "COS", "01_20", "COS Living", "01_W", "COS Living", "1_W50", "COS Furniture", "X"],
+    ["1COS_02", "COS Men", "COS", "01_21", "Others", "01_L", "Give aways", "1_L20", "Give aways", "X"],
+    ["1COS_02", "COS Men", "COS", "01_21", "Others", "01_Z", "Other Sale", "1_Z80", "Other Sales and Misc Items", "X"],
+    ["1HM_01", "H&M Ladies underwear", "H&M", "00_01", "Ladieswear", "00_B", "Lingeries/Tights", "0_B10", "Womens Socks & Tights", "X"],
+    ["1HM_01", "H&M Ladies underwear", "H&M", "00_01", "Ladieswear", "00_B", "Lingeries/Tights", "0_B20", "Womens Lingerie", "X"],
+    ["1HM_01", "H&M Ladies underwear", "H&M", "00_01", "Ladieswear", "00_B", "Lingeries/Tights", "0_B25", "Womens Swimwear", "X"],
+    ["1HM_01", "H&M Ladies underwear", "H&M", "00_01", "Ladieswear", "00_B", "Lingeries/Tights", "0_B90", "Other", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A01", "H&M Womens Edition", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A05", "H&M Womens Tailoring", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A09", "H&M Womens Loungewear", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A10", "H&M Womens Everyday Collection", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A11", "H&M Womens Everyday Basic Jersey", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A12", "Party & Occasion wear", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A15", "H&M Mama", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A20", "Womens Regional Assortment", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A25", "H&M Womens Casual", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A30", "H&M Jersey License", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A50", "H&M Womens Sport", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A51", "H&M Sport Women Extended", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A70", "Denim Ladies", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_A", "Ladieswear", "0_A90", "Other", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_C", "Ladies Accessories", "0_C10", "Womens Accessories", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_C", "Ladies Accessories", "0_C20", "Womens Small Accessories", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_C", "Ladies Accessories", "0_C21", "Womens Small Accessories Extended", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_C", "Ladies Accessories", "0_C60", "Womens Shoes", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_C", "Ladies Accessories", "0_C61", "Ladies Shoes Extended", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_01", "Ladieswear", "00_C", "Ladies Accessories", "0_C90", "Other", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_26", "Sport", "00_S", "Sport", "0_S50", "H&M Sport Womens", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_26", "Sport", "00_S", "Sport", "0_S51", "H&M Sport Womens Extended", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_06", "Others", "00_L", "Give aways", "0_L20", "Give aways", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_06", "Others", "00_W", "Projects", "0_W01", "Projects", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_06", "Others", "00_Y", "Not in use", "0_Y99", "Not in use", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_99", "Other Sale", "00_Z", "Other Sale", "0_Z80", "Other Sale and Misc Items", "X"],
+    ["1HM_02", "H&M Ladies", "H&M", "00_99", "Other Sale", "00_Z", "Other Sale", "0_Z91", "HD SALE Area", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F05", "Contemporary Smart", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F06", "H&M Man Extended", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F07", "Mens Suit", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F10", "Contemporary Casual", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F11", "H&M Man Premium", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F15", "H&M Men Basics", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F16", "H&M Man Basics Extended", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F20", "H&M Man Trend", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F30", "Under / Socks / Swim", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F40", "Accessories", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F50", "H&M Sport Men", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F51", "H&M Sport Extended Men", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F60", "H&M Men Shoes", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F61", "H&M Men shoes extended", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F70", "Denim Men", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F80", "Contemporary Street", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F81", "Divided Grey", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F82", "Mens License", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_03", "Menswear", "00_F", "Menswear", "0_F90", "Other", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_26", "Sport", "00_S", "Sport", "0_S60", "H&M Sport Mens", "X"],
+    ["1HM_03", "H&M Men", "H&M", "00_26", "Sport", "00_S", "Sport", "0_S61", "H&M Sport Mens Extended", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_G", "Baby Sizes 50-92", "0_G10", "Baby Sizes 50-98", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_G", "Baby Sizes 50-92", "0_G20", "Baby Underwear & Acc", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_G", "Baby Sizes 50-92", "0_G90", "Other", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H10", "Girl 92-140 H&M Kids", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H11", "Boy 92-140 H&M Kids", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H15", "Girl 92-140 Outdoor", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H16", "Boy 92-140 Outdoor", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H20", "Girl 92-128 H&M L.O.G.G.", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H21", "Boy 92-128 H&M L.O.G.G.", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H40", "Girl 92-140 Denim", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H41", "Boy 92-140 Denim", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H50", "Girl 92-140 Basic, NW, UW & Socks", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H51", "Boy 92-140 Basic, NW, UW & Socks", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H60", "Girl 92-128. Accessories, Swimwear, & Sh", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_H", "Children Sizes 92-128", "0_H61", "Boy 92-128. Accessories, Swimwear & Shoe", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I10", "Girl 134-170 H&M Young", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I11", "Boy 134-170 H&M Young", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I15", "Girl Outdoor 134-170", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I16", "Boy Outdoor 130-170", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I20", "Girl 134-170 H&M L.O.G.G.", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I21", "Boy 134-170 H&M L.O.G.G.", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I30", "H&M Young Girl", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I31", "H&M Young Boy", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I40", "Girl 134-170 Denim", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I41", "Boy 134-170 Denim", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I50", "Girl 134-170. Basic, NW, UW & Socks", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I51", "Boy 134-170. Basic, NW, UW & Socks", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I60", "Girl 134-170. Accessories, Swimwear & Sh", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I61", "Boy 134-170. Accessories, Swimwear & Sho", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_I", "Children Sizes 134-170", "0_I90", "Other", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J10", "Underwear 92-170", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J20", "Accessories 92-170", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J30", "Girl, 92-170 Functional outdoor all clim", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J31", "Boy 92-170, Functional outdoor all clima", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J40", "Girl, 92-170, Functional outdoor cold cl", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J41", "Boy 92-170, Functional outdoor cold clim", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J50", "Girl, 92-170, H&M Sport Kids", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J51", "Boy, 92-170, H&M Sport Kids", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J60", "Girl, 92-170, H&M Sport Kids Extended", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J61", "Boy, 92-170, H&M Sport Kids extended", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J70", "Kids 92-140, Accessories & swimwear", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J71", "Boy 92-140 Swimwear", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J80", "Young 134-170, Accessories & swimwear", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J81", "Boy 134-170 Swimwear", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J85", "Kids 92-170 Shoes", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J86", "Boy 92-140 Shoes", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J90", "Girl extended shoes", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_04", "Baby/Children", "00_J", "Children Underwear / Accessories", "0_J91", "Boy extended shoes", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_26", "Sport", "00_S", "Sport", "0_S70", "H&M Sport Kids, Girls 92-170", "X"],
+    ["1HM_04", "H&M Kdis", "H&M", "00_26", "Sport", "00_S", "Sport", "0_S80", "H&M Sport Kids, Boys 92-170", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D10", "Divided Collection", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D11", "Divided Red", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D12", "Divided Selected", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D13", "Divided Projects", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D14", "Divided EQ", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D15", "Divided Basic", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D20", "Divided Blue", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D30", "Divided Underwear", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D40", "Divided Accessories", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D50", "Denim Ladies", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D60", "Divided Shoes", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D61", "Divided Shoes Extended", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D70", "Denim Destination", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_D", "Divided", "0_D90", "Other", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_E", "Denim", "0_E10", "Denim Ladies", "X"],
+    ["1HM_05", "H&M Divided", "H&M", "00_02", "Divided", "00_E", "Denim", "0_E30", "Denim Men", "X"],
+    ["1HM_06", "H&M Home", "H&M", "00_25", "Home", "00_Q", "Home", "0_Q10", "Sleep", "X"],
+    ["1HM_06", "H&M Home", "H&M", "00_25", "Home", "00_Q", "Home", "0_Q20", "Bath", "X"],
+    ["1HM_06", "H&M Home", "H&M", "00_25", "Home", "00_Q", "Home", "0_Q30", "Live", "X"],
+    ["1HM_06", "H&M Home", "H&M", "00_25", "Home", "00_Q", "Home", "0_Q40", "Eat", "X"],
+    ["1HM_06", "H&M Home", "H&M", "00_25", "Home", "00_Q", "Home", "0_Q70", "Storage", "X"],
+    ["1HM_06", "H&M Home", "H&M", "00_25", "Home", "00_Q", "Home", "0_Q80", "Kids", "X"],
+    ["1HM_06", "H&M Home", "H&M", "00_25", "Home", "00_Q", "Home", "0_Q90", "New Assortment", "X"],
+    ["1HM_07", "H&M Cosmetic", "H&M", "00_05", "Cosmetic", "00_K", "Cosmetic", "0_K10", "Make Up & Tools", "X"],
+    ["1HM_07", "H&M Cosmetic", "H&M", "00_05", "Cosmetic", "00_K", "Cosmetic", "0_K20", "Body & Hair", "X"],
+    ["1HM_07", "H&M Cosmetic", "H&M", "00_05", "Cosmetic", "00_K", "Cosmetic", "0_K30", "Shop basket Core", "X"],
+    ["1HM_07", "H&M Cosmetic", "H&M", "00_05", "Cosmetic", "00_K", "Cosmetic", "0_K31", "Shop basket Extended", "X"],
+    ["1HM_07", "H&M Cosmetic", "H&M", "00_05", "Cosmetic", "00_K", "Cosmetic", "0_K40", "Body & Hair", "X"],
+    ["1HM_07", "H&M Cosmetic", "H&M", "00_05", "Cosmetic", "00_K", "Cosmetic", "0_K50", "External Cosmetic", "X"]
+  ];
+
   const oso = {
     view: 'MASTER', // 'MASTER' | 'DETAIL'
     filterStatus: 'ACTIVE', // 'ACTIVE' | 'ARCHIVED' | 'ALL'
@@ -63,6 +341,8 @@
     flagshipSet: new Set(),
     regions: [],
     regionMap: {},
+    conceptIndex: [],
+    conceptIndexEditIdx: -1,
     labelCfg: {
       label_w: 65,
       label_h: 30,
@@ -309,6 +589,20 @@
         background: #F8FAFC; color: var(--text-sub); font-weight: 700; font-size: 12.5px; cursor: pointer;
       }
       .oso-set-tab.active { background: var(--ms-navy); color: #fff; border-color: var(--ms-navy); }
+      .oso-idx-form-grid {
+        display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 8px; margin-bottom: 8px;
+      }
+      .oso-idx-form-grid label {
+        display: block; font-size: 11px; font-weight: 700; color: var(--text-sub); margin-bottom: 3px;
+      }
+      .oso-idx-form-grid input {
+        width: 100%; height: 30px; padding: 0 8px; font-size: 12px;
+      }
+      .oso-idx-tbl th, .oso-idx-tbl td {
+        padding: 6px 8px; font-size: 12px; white-space: nowrap;
+      }
+      .oso-idx-tbl tr.oso-idx-editing td { background: #FEF3C7 !important; }
 
       /* Label Studio inside Modal */
       .oso-studio-toolbar {
@@ -534,6 +828,76 @@
     return all;
   }
 
+  function getDefaultConceptIndexRows() {
+    return DEFAULT_OSO_CONCEPT_INDEX.map((a) => ({
+      putaway_zone: a[0] || '',
+      concept: a[1] || '',
+      brand: a[2] || '',
+      index_group: a[3] || '',
+      long_text: a[4] || '',
+      index_code: a[5] || '',
+      long_text2: a[6] || '',
+      subindex: a[7] || '',
+      long_text3: a[8] || '',
+      haz: a[9] || ''
+    }));
+  }
+
+  function normalizeConceptIndexRows(rawVal) {
+    let list = rawVal;
+    if (typeof list === 'string') {
+      try { list = JSON.parse(list); } catch (e) { list = null; }
+    }
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (Array.isArray(it)) {
+        if (it.length >= 10) {
+          out.push({
+            putaway_zone: String(it[0] || '').trim(),
+            concept: String(it[1] || '').trim(),
+            brand: String(it[2] || '').trim(),
+            index_group: String(it[3] || '').trim(),
+            long_text: String(it[4] || '').trim(),
+            index_code: String(it[5] || '').trim(),
+            long_text2: String(it[6] || '').trim(),
+            subindex: String(it[7] || '').trim().toUpperCase(),
+            long_text3: String(it[8] || '').trim(),
+            haz: String(it[9] || '').trim().toUpperCase()
+          });
+        } else if (it.length >= 2) {
+          out.push({
+            putaway_zone: String(it[1] || '').trim(),
+            concept: '',
+            brand: String(it[2] || '').trim(),
+            index_group: '',
+            long_text: '',
+            index_code: '',
+            long_text2: '',
+            subindex: String(it[0] || '').trim().toUpperCase(),
+            long_text3: String(it[3] || '').trim(),
+            haz: 'X'
+          });
+        }
+      } else if (it && typeof it === 'object') {
+        out.push({
+          putaway_zone: String(it.putaway_zone || it['Putaway Zone'] || '').trim(),
+          concept: String(it.concept || it['Concept'] || '').trim(),
+          brand: String(it.brand || it['Brand'] || '').trim(),
+          index_group: String(it.index_group || it['Index Group'] || '').trim(),
+          long_text: String(it.long_text || it['Long Text'] || '').trim(),
+          index_code: String(it.index_code || it['Index'] || '').trim(),
+          long_text2: String(it.long_text2 || it['Long Text2'] || '').trim(),
+          subindex: String(it.subindex || it['Subindex'] || '').trim().toUpperCase(),
+          long_text3: String(it.long_text3 || it['Long Text3'] || '').trim(),
+          haz: String(it.haz || it['HAZ'] || '').trim().toUpperCase()
+        });
+      }
+    }
+    return out;
+  }
+
   async function loadOsoMasters() {
     const [fsRows, regRows, lblRows, uiRows] = await Promise.all([
       window.sceFetch('oso_flagship_stores?order=store_code.asc').catch(() => []),
@@ -555,7 +919,15 @@
           enabled: b.enabled !== false
         }));
       }
+      if (u.config_key === 'OSO_CONCEPT_INDEX') {
+        const parsedIdx = normalizeConceptIndexRows(u.config_value);
+        if (parsedIdx.length) oso.conceptIndex = parsedIdx;
+      }
     });
+
+    if (!oso.conceptIndex.length) {
+      oso.conceptIndex = getDefaultConceptIndexRows();
+    }
 
     oso.flagships = (fsRows || []).map((x) => String(x.store_code || '').trim().toUpperCase()).filter(Boolean);
     oso.flagshipSet = new Set(oso.flagships);
@@ -1302,6 +1674,8 @@
           <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('RELEASE')">배정 해제</button>
           <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PICK_Y')">피킹 완료</button>
           <button class="btn btn-danger-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PICK_RESET')">피킹 미완료</button>
+          <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('SORT_Y')">분류 완료</button>
+          <button class="btn btn-danger-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('SORT_RESET')">분류 미완료</button>
           <button class="btn btn-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PC_Y')">전산 완료</button>
           <button class="btn btn-danger-outline btn-sm" ${selCount === 0 ? 'disabled' : ''} onclick="osoBulkAction('PC_RESET')">전산 미완료</button>
         </div>
@@ -1826,8 +2200,15 @@
       const sst = String(rawVal || '').toUpperCase();
       const target = String(cur.pick_status || '').toUpperCase() === 'S' ? (Number(cur.picked_qty) || 0) : qty;
       patch.sort_status = sst;
-      if (sst === 'Y') { patch.sorted_qty = target; patch.sorted_at = cur.sorted_at || nowIso; }
-      else { patch.sorted_at = null; }
+      if (sst === 'Y') {
+        patch.sorted_qty = target;
+        patch.sorted_at = cur.sorted_at || nowIso;
+        if (!cur.sort_worker) patch.sort_worker = me;
+      } else {
+        patch.sorted_qty = 0;
+        patch.sort_worker = '';
+        patch.sorted_at = null;
+      }
     } else if (field === 'sort_worker') {
       patch.sort_worker = String(rawVal || '').trim();
     } else if (field === 'pc_pick_status') {
@@ -1871,6 +2252,20 @@
         patch.short_qty = 0;
         patch.pick_worker = '';
         patch.picked_at = null;
+      } else if (action === 'SORT_Y') {
+        const cur = getEffectiveRow(orig);
+        const target = String(cur.pick_status || '').toUpperCase() === 'S'
+          ? (Number(cur.picked_qty) || 0)
+          : (Number(orig.qty) || 0);
+        patch.sort_status = 'Y';
+        patch.sorted_qty = target;
+        patch.sorted_at = orig.sorted_at || nowIso;
+        if (!orig.sort_worker) patch.sort_worker = me;
+      } else if (action === 'SORT_RESET') {
+        patch.sort_status = '';
+        patch.sorted_qty = 0;
+        patch.sort_worker = '';
+        patch.sorted_at = null;
       } else if (action === 'PC_Y') {
         patch.pc_pick_status = 'Y';
         patch.pc_picked_at = orig.pc_picked_at || nowIso;
@@ -3289,6 +3684,7 @@ ${cdnTag}
           <div class="oso-set-tabs">
             <button id="ost-flagship" class="oso-set-tab" onclick="osoSwitchSettingsTab('flagship')">Flagship 매장</button>
             <button id="ost-region" class="oso-set-tab" onclick="osoSwitchSettingsTab('region')">매장별 권역</button>
+            <button id="ost-index" class="oso-set-tab" onclick="osoSwitchSettingsTab('index')">INDEX</button>
             <button id="ost-label" class="oso-set-tab" onclick="osoSwitchSettingsTab('label')">라벨 스튜디오</button>
             <button id="ost-break" class="oso-set-tab" onclick="osoSwitchSettingsTab('break')">휴게 / 점심 시간</button>
           </div>
@@ -3310,12 +3706,13 @@ ${cdnTag}
   };
 
   window.osoSwitchSettingsTab = function(tab) {
-    ['flagship', 'region', 'label', 'break'].forEach((t) => {
+    ['flagship', 'region', 'index', 'label', 'break'].forEach((t) => {
       const btn = document.getElementById('ost-' + t);
       if (btn) btn.className = 'oso-set-tab' + (t === tab ? ' active' : '');
     });
     if (tab === 'flagship') renderSettingsFlagship();
     else if (tab === 'region') renderSettingsRegion();
+    else if (tab === 'index') renderSettingsIndex();
     else if (tab === 'break') renderSettingsBreakTimes();
     else renderSettingsLabelStudio();
   };
@@ -3523,6 +3920,257 @@ ${cdnTag}
       toast(`${code} 권역 삭제됨`);
     } catch (err) {
       toast('삭제 실패: ' + err.message, 'err');
+    }
+  };
+
+  // --- Tab: INDEX (INDEX.xlsx 양식 그대로: 추가 / 수정 / 삭제) ---
+  function renderSettingsIndex() {
+    oso.conceptIndexEditIdx = -1;
+    const body = document.getElementById('oso-settings-body');
+    if (!body) return;
+
+    body.innerHTML = `
+      <div style="background:#F8FAFC;padding:10px 12px;border:1px solid var(--border);border-radius:5px;margin-bottom:10px;">
+        <div class="oso-idx-form-grid">
+          <div>
+            <label>Putaway Zone *</label>
+            <input type="text" id="oso-ix-pz" class="form-control" placeholder="예: 1HM_02">
+          </div>
+          <div>
+            <label>Concept</label>
+            <input type="text" id="oso-ix-concept" class="form-control" placeholder="예: H&M Ladies">
+          </div>
+          <div>
+            <label>Brand</label>
+            <input type="text" id="oso-ix-brand" class="form-control" placeholder="예: H&M">
+          </div>
+          <div>
+            <label>Index Group</label>
+            <input type="text" id="oso-ix-ig" class="form-control" placeholder="예: 00_01">
+          </div>
+          <div>
+            <label>Long Text</label>
+            <input type="text" id="oso-ix-lt1" class="form-control" placeholder="예: Ladies">
+          </div>
+          <div>
+            <label>Index</label>
+            <input type="text" id="oso-ix-idx" class="form-control" placeholder="예: 00_A">
+          </div>
+          <div>
+            <label>Long Text2</label>
+            <input type="text" id="oso-ix-lt2" class="form-control" placeholder="예: Ladies">
+          </div>
+          <div>
+            <label>Subindex *</label>
+            <input type="text" id="oso-ix-sub" class="form-control" placeholder="예: 0_A01" style="text-transform:uppercase;">
+          </div>
+          <div>
+            <label>Long Text3</label>
+            <input type="text" id="oso-ix-lt3" class="form-control" placeholder="예: H&M Womens Edition">
+          </div>
+          <div>
+            <label>HAZ</label>
+            <input type="text" id="oso-ix-haz" class="form-control" value="X" placeholder="X 또는 O" style="text-transform:uppercase;">
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button id="oso-ix-save-btn" class="btn btn-primary btn-sm" onclick="osoSaveIndexRow()">+ 추가</button>
+          <button id="oso-ix-cancel-btn" class="btn btn-outline btn-sm" style="display:none;" onclick="osoResetIndexForm()">신규 입력</button>
+          <span id="oso-ix-edit-badge" style="font-size:11.5px;color:#B45309;font-weight:700;"></span>
+          <div style="margin-left:auto;display:flex;align-items:center;gap:6px;">
+            <input type="text" id="oso-ix-search" class="form-control" style="height:28px;width:230px;font-size:12px;" placeholder="Putaway Zone / Brand / Subindex 검색" oninput="osoRenderIndexRows()">
+          </div>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-toolbar">
+          <span id="oso-ix-cnt">총 ${oso.conceptIndex.length}건</span>
+          <span style="font-size:11px;color:var(--text-muted);">행 클릭 시 상단 입력칸에 채워져 수정할 수 있습니다.</span>
+        </div>
+        <div class="table-scroll" style="max-height:380px;">
+          <table class="oso-idx-tbl">
+            <thead>
+              <tr>
+                <th>Putaway Zone</th>
+                <th>Concept</th>
+                <th>Brand</th>
+                <th>Index Group</th>
+                <th>Long Text</th>
+                <th>Index</th>
+                <th>Long Text2</th>
+                <th>Subindex</th>
+                <th>Long Text3</th>
+                <th>HAZ</th>
+                <th style="width:96px;text-align:center;">관리</th>
+              </tr>
+            </thead>
+            <tbody id="oso-ix-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    osoRenderIndexRows();
+  }
+
+  window.osoRenderIndexRows = function() {
+    const q = (document.getElementById('oso-ix-search')?.value || '').trim().toLowerCase();
+    const tbody = document.getElementById('oso-ix-tbody');
+    const cntEl = document.getElementById('oso-ix-cnt');
+    if (!tbody) return;
+
+    const matched = [];
+    for (let i = 0; i < oso.conceptIndex.length; i++) {
+      const r = oso.conceptIndex[i];
+      if (q) {
+        const hay = `${r.putaway_zone} ${r.concept} ${r.brand} ${r.index_group} ${r.long_text} ${r.index_code} ${r.long_text2} ${r.subindex} ${r.long_text3} ${r.haz}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      matched.push({ r, i });
+    }
+
+    if (cntEl) {
+      cntEl.textContent = q
+        ? `검색 ${matched.length}건 / 전체 ${oso.conceptIndex.length}건`
+        : `총 ${oso.conceptIndex.length}건`;
+    }
+
+    if (!matched.length) {
+      tbody.innerHTML = '<tr><td colspan="11" class="empty-row">표시할 INDEX 항목이 없습니다.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = matched.map(({ r, i }) => {
+      const cls = oso.conceptIndexEditIdx === i ? ' class="oso-idx-editing"' : '';
+      return `<tr${cls} style="cursor:pointer;" onclick="osoPickIndexRow(${i})">
+        <td><strong>${esc(r.putaway_zone)}</strong></td>
+        <td>${esc(r.concept)}</td>
+        <td>${esc(r.brand)}</td>
+        <td>${esc(r.index_group)}</td>
+        <td>${esc(r.long_text)}</td>
+        <td>${esc(r.index_code)}</td>
+        <td>${esc(r.long_text2)}</td>
+        <td><strong style="font-family:Consolas,monospace;color:var(--ms-navy);">${esc(r.subindex)}</strong></td>
+        <td>${esc(r.long_text3)}</td>
+        <td style="text-align:center;">${esc(r.haz)}</td>
+        <td style="text-align:center;" onclick="event.stopPropagation()">
+          <button class="btn btn-outline btn-sm" onclick="osoPickIndexRow(${i})">수정</button>
+          <button class="btn btn-danger-outline btn-sm" onclick="osoDelIndexRow(${i})">삭제</button>
+        </td>
+      </tr>`;
+    }).join('');
+  };
+
+  window.osoPickIndexRow = function(idx) {
+    const r = oso.conceptIndex[idx];
+    if (!r) return;
+    oso.conceptIndexEditIdx = idx;
+    document.getElementById('oso-ix-pz').value = r.putaway_zone || '';
+    document.getElementById('oso-ix-concept').value = r.concept || '';
+    document.getElementById('oso-ix-brand').value = r.brand || '';
+    document.getElementById('oso-ix-ig').value = r.index_group || '';
+    document.getElementById('oso-ix-lt1').value = r.long_text || '';
+    document.getElementById('oso-ix-idx').value = r.index_code || '';
+    document.getElementById('oso-ix-lt2').value = r.long_text2 || '';
+    document.getElementById('oso-ix-sub').value = r.subindex || '';
+    document.getElementById('oso-ix-lt3').value = r.long_text3 || '';
+    document.getElementById('oso-ix-haz').value = r.haz || '';
+
+    const saveBtn = document.getElementById('oso-ix-save-btn');
+    const cancelBtn = document.getElementById('oso-ix-cancel-btn');
+    const badge = document.getElementById('oso-ix-edit-badge');
+    if (saveBtn) saveBtn.textContent = '수정 저장';
+    if (cancelBtn) cancelBtn.style.display = '';
+    if (badge) badge.textContent = `수정 중: ${r.subindex} (${r.putaway_zone})`;
+    osoRenderIndexRows();
+  };
+
+  window.osoResetIndexForm = function() {
+    oso.conceptIndexEditIdx = -1;
+    ['oso-ix-pz', 'oso-ix-concept', 'oso-ix-brand', 'oso-ix-ig', 'oso-ix-lt1', 'oso-ix-idx', 'oso-ix-lt2', 'oso-ix-sub', 'oso-ix-lt3'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    const hazEl = document.getElementById('oso-ix-haz');
+    if (hazEl) hazEl.value = 'X';
+
+    const saveBtn = document.getElementById('oso-ix-save-btn');
+    const cancelBtn = document.getElementById('oso-ix-cancel-btn');
+    const badge = document.getElementById('oso-ix-edit-badge');
+    if (saveBtn) saveBtn.textContent = '+ 추가';
+    if (cancelBtn) cancelBtn.style.display = 'none';
+    if (badge) badge.textContent = '';
+    osoRenderIndexRows();
+  };
+
+  async function persistConceptIndexToDb(nextList) {
+    const u = window.mwms && window.mwms.getUser() ? window.mwms.getUser().login_id : '';
+    await window.sceFetch('oso_ui_configs', {
+      method: 'POST',
+      headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        config_key: 'OSO_CONCEPT_INDEX',
+        config_value: nextList,
+        updated_by: u,
+        updated_at: new Date().toISOString()
+      })
+    });
+  }
+
+  window.osoSaveIndexRow = async function() {
+    const row = {
+      putaway_zone: (document.getElementById('oso-ix-pz')?.value || '').trim(),
+      concept: (document.getElementById('oso-ix-concept')?.value || '').trim(),
+      brand: (document.getElementById('oso-ix-brand')?.value || '').trim(),
+      index_group: (document.getElementById('oso-ix-ig')?.value || '').trim(),
+      long_text: (document.getElementById('oso-ix-lt1')?.value || '').trim(),
+      index_code: (document.getElementById('oso-ix-idx')?.value || '').trim(),
+      long_text2: (document.getElementById('oso-ix-lt2')?.value || '').trim(),
+      subindex: (document.getElementById('oso-ix-sub')?.value || '').trim().toUpperCase(),
+      long_text3: (document.getElementById('oso-ix-lt3')?.value || '').trim(),
+      haz: (document.getElementById('oso-ix-haz')?.value || '').trim().toUpperCase()
+    };
+
+    if (!row.putaway_zone || !row.subindex) {
+      toast('Putaway Zone과 Subindex는 필수 입력입니다.', 'err');
+      return;
+    }
+
+    const nextList = oso.conceptIndex.slice();
+    const isEdit = oso.conceptIndexEditIdx >= 0 && oso.conceptIndexEditIdx < nextList.length;
+    if (isEdit) {
+      nextList[oso.conceptIndexEditIdx] = row;
+    } else {
+      nextList.push(row);
+    }
+
+    try {
+      await persistConceptIndexToDb(nextList);
+      oso.conceptIndex = nextList;
+      osoResetIndexForm();
+      toast(isEdit ? `${row.subindex} → ${row.putaway_zone} 수정 저장 완료` : `${row.subindex} → ${row.putaway_zone} 추가 완료`);
+    } catch (err) {
+      toast('INDEX 저장 실패: ' + err.message, 'err');
+    }
+  };
+
+  window.osoDelIndexRow = async function(idx) {
+    const target = oso.conceptIndex[idx];
+    if (!target) return;
+    if (!confirm(`[${target.subindex} → ${target.putaway_zone}] 항목을 삭제하시겠습니까?`)) return;
+
+    const nextList = oso.conceptIndex.filter((_, i) => i !== idx);
+    try {
+      await persistConceptIndexToDb(nextList);
+      oso.conceptIndex = nextList;
+      if (oso.conceptIndexEditIdx === idx) osoResetIndexForm();
+      else {
+        if (oso.conceptIndexEditIdx > idx) oso.conceptIndexEditIdx--;
+        osoRenderIndexRows();
+      }
+      toast(`${target.subindex} 삭제 완료`);
+    } catch (err) {
+      toast('INDEX 삭제 실패: ' + err.message, 'err');
     }
   };
 

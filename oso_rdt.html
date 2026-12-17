@@ -471,7 +471,9 @@
             <span>RDT 터미널</span>
             <span id="rdt-pill" class="pill off"><span class="pill-dot"></span><span>연결 안됨</span></span>
           </div>
-          <div style="display:flex;gap:5px;">
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-outline btn-sm" title="RDT에 ESC 전송" onclick="sendQuickKey('\x1b', 'ESC')">ESC</button>
+            <button class="btn btn-outline btn-sm" title="RDT에 Enter 전송" onclick="sendQuickKey('\r', 'Enter')">Enter</button>
             <button class="btn btn-primary btn-sm" onclick="connectRdt()">재연결</button>
             <button class="btn btn-outline btn-sm" onclick="toggleConnDrawer()">설정</button>
           </div>
@@ -498,7 +500,7 @@
       </div>
 
       <details class="tune-box">
-        <summary>입력 지연 설정 (ms) — 브라우저 저장</summary>
+        <summary id="tune-summary">입력 지연 설정 (ms) — 공용 설정</summary>
         <div class="tune-body">
           <div class="tune-grid">
             <div class="tune-item"><span>skuKeyGap</span><input type="number" id="t-skuKeyGap" value="20"></div>
@@ -508,7 +510,10 @@
             <div class="tune-item"><span>menuKeyGap</span><input type="number" id="t-menuKeyGap" value="25"></div>
             <div class="tune-item"><span>menuEnterWait</span><input type="number" id="t-menuEnterWait" value="240"></div>
             <div class="tune-item"><span>loopWait</span><input type="number" id="t-loopWait" value="250"></div>
-            <div class="tune-item"><button class="btn btn-navy btn-sm" style="width:100%;" onclick="saveTuneSettings()">저장</button></div>
+            <div class="tune-item">
+              <button id="btn-save-tune" class="btn btn-navy btn-sm" style="width:100%;" onclick="saveTuneSettings()">공용 저장</button>
+              <span id="tune-readonly-note" style="display:none;font-size:10.5px;color:var(--muted);width:100%;text-align:right;">ADMIN 전용</span>
+            </div>
           </div>
         </div>
       </details>
@@ -582,7 +587,7 @@
                 <th style="width:86px;">브랜드</th>
                 <th>매장 / 컨셉</th>
                 <th style="width:100px;">Loadkey</th>
-                <th style="width:128px;">진행</th>
+                <th style="width:136px;">진행 (QTY)</th>
                 <th style="width:118px;">상태</th>
               </tr>
             </thead>
@@ -659,10 +664,12 @@
     let rtKeepaliveTimer = null;
     let rtConnectTimer = null;
     let workerName = 'UNKNOWN';
+    let userRole = 'WORKER';
     let allWaveRows = [];
     let flagshipSet = new Set();
     let storeFilter = 'ALL'; // 'ALL' | 'REMAIN' | 'DONE'
 
+    let curGroupKey = '';
     let curStore = '';
     let curConcept = '';
     let curRows = [];
@@ -679,12 +686,19 @@
     let pendingShortRow = null;
     let doneCount = 0;
     let totalTargetCount = 0;
+    let doneQty = 0;
+    let totalTargetQty = 0;
     let lastScreenSig = '';
     let sameScreenRetry = 0;
     let loopTimer = null;
 
-    // RDT 지연 / 중복 입력 방지 / 완료 복귀 상태
+    // RDT 지연 / 멈춤 감지 / 중복 입력 방지 / 완료 복귀 상태
     let waitingMsgSent = false;
+    let msgSentStartedAt = 0;
+    let unknownScreenSince = 0;
+    let lastRdtOutputAt = 0;
+    let missedHbCount = 0;
+    let pendingHbRef = null;
     let completingTarget = false;
     let lastMenuAction = { step: '', at: 0, retries: 0 };
     let lastPickSent = { loc: '', sku: '', at: 0 };
@@ -740,12 +754,44 @@
       el.className = 'status-line' + (tone ? ' ' + tone : '');
     }
 
+    function playAlertBeep() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        [0, 0.22].forEach((offset) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = 880;
+          gain.gain.setValueAtTime(0.18, ctx.currentTime + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.16);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + offset);
+          osc.stop(ctx.currentTime + offset + 0.17);
+        });
+      } catch (e) {}
+    }
+
+    function sendQuickKey(seq, label) {
+      if (!wsConnected) {
+        log('RDT 연결 안됨 — 키 전송 불가', 'log-err');
+        return;
+      }
+      sendRaw(seq);
+      log(`수동 키 전송: ${label}`, 'log-info');
+      if (term) term.focus();
+    }
+
     function updateProgressUI() {
-      const pct = totalTargetCount > 0 ? Math.min(100, Math.round((doneCount / totalTargetCount) * 100)) : 0;
-      document.getElementById('ui-prog-txt').textContent = `${doneCount} / ${totalTargetCount} (${pct}%)`;
+      const pct = totalTargetQty > 0 ? Math.min(100, Math.round((doneQty / totalTargetQty) * 100)) : 0;
+      const remQty = Math.max(0, totalTargetQty - doneQty);
+      const remLines = Math.max(0, totalTargetCount - doneCount);
+      document.getElementById('ui-prog-txt').textContent = `${doneQty.toLocaleString()} / ${totalTargetQty.toLocaleString()}개 (${pct}%)`;
       document.getElementById('ui-prog-fill').style.width = pct + '%';
-      document.getElementById('ui-prog-sub').textContent = totalTargetCount > 0
-        ? `잔여 ${Math.max(0, totalTargetCount - doneCount)}건`
+      document.getElementById('ui-prog-sub').textContent = totalTargetQty > 0
+        ? `잔여 ${remQty.toLocaleString()}개 (${remLines}라인)`
         : '대기 중';
     }
 
@@ -764,52 +810,76 @@
       toteEl.textContent = curToteId ? `${curToteId} (${toteCurrentIndex}/${toteTotalCount})` : '-';
     }
 
-    // ================= 매장별 전산 피킹 현황 =================
+    // ================= Loadkey 단위 매장별 전산 피킹 현황 (QTY 기준) =================
     function buildStoreGroups() {
       const map = new Map();
       for (let i = 0; i < allWaveRows.length; i++) {
         const r = allWaveRows[i];
         const store = String(r.mark_for_key || '').trim().toUpperCase();
         if (!store) continue;
+        const loadkey = String(r.loadkey || '').trim();
         const isFs = flagshipSet.has(store);
-        const concept = isFs ? (String(r.concept || '').trim() || '(미지정)') : '';
-        const key = isFs ? `${store}||${concept}` : store;
+        const rawConcept = String(r.concept || '').trim();
+        // Loadkey 기준 그룹핑: 같은 Loadkey 내 컨셉 공란 1건이 (미지정)으로 쪼개지는 현상 방지
+        const key = loadkey ? `${store}||${loadkey}` : `${store}||${rawConcept || '(미지정)'}`;
 
         let g = map.get(key);
         if (!g) {
           g = {
             key,
             store,
-            concept,
-            label: concept ? `${store} / ${concept}` : store,
+            loadkey,
+            isFs,
+            conceptCounts: {},
+            concept: '',
+            label: store,
             sheetName: String(r.sheet_name || '').trim(),
             sortSeq: String(r.sort_seq || '').trim(),
-            loadkey: String(r.loadkey || '').trim(),
             totalRows: 0,
             doneRows: 0,
             totalQty: 0,
-            pdaUnpicked: 0,
+            doneQty: 0,
+            pdaUnpickedRows: 0,
+            pdaUnpickedQty: 0,
             shortCnt: 0
           };
           map.set(key, g);
         }
         if (!g.sortSeq && r.sort_seq) g.sortSeq = String(r.sort_seq).trim();
-        if (!g.loadkey && r.loadkey) g.loadkey = String(r.loadkey).trim();
+        if (rawConcept) g.conceptCounts[rawConcept] = (g.conceptCounts[rawConcept] || 0) + 1;
+
+        const q = Number(r.qty) || 0;
         g.totalRows++;
-        g.totalQty += Number(r.qty) || 0;
+        g.totalQty += q;
         const pcDone = String(r.pc_pick_status || '').toUpperCase() === 'Y';
-        if (pcDone) g.doneRows++;
+        if (pcDone) {
+          g.doneRows++;
+          g.doneQty += q;
+        }
         const pickSt = String(r.pick_status || '').trim().toUpperCase();
-        if (!pickSt) g.pdaUnpicked++;
+        if (!pickSt) {
+          g.pdaUnpickedRows++;
+          g.pdaUnpickedQty += q;
+        }
         if (pickSt === 'S') g.shortCnt++;
       }
 
-      const list = Array.from(map.values());
+      const list = Array.from(map.values()).map((g) => {
+        const conceptEntries = Object.entries(g.conceptCounts).sort((a, b) => b[1] - a[1]);
+        if (conceptEntries.length > 0) {
+          g.concept = conceptEntries[0][0];
+        } else {
+          g.concept = g.isFs ? '(미지정)' : '';
+        }
+        g.label = (g.isFs || g.concept) && g.concept ? `${g.store} / ${g.concept}` : g.store;
+        return g;
+      });
+
       list.sort((a, b) => {
         const sc = compareSortSeq(a.sortSeq, b.sortSeq);
         if (sc !== 0) return sc;
         if (a.store !== b.store) return a.store.localeCompare(b.store);
-        return a.concept.localeCompare(b.concept);
+        return a.loadkey.localeCompare(b.loadkey);
       });
       return list;
     }
@@ -830,11 +900,9 @@
 
       const groups = buildStoreGroups();
       const doneGroups = groups.filter((g) => g.doneRows >= g.totalRows && g.totalRows > 0).length;
-      if (sumEl) sumEl.textContent = `완료 ${doneGroups} / ${groups.length} 매장`;
+      if (sumEl) sumEl.textContent = `완료 ${doneGroups} / ${groups.length} Loadkey`;
 
-      const activeKey = curStore
-        ? (flagshipSet.has(curStore) && curConcept ? `${curStore}||${curConcept}` : curStore)
-        : '';
+      const activeKey = curGroupKey || '';
 
       const filtered = groups.filter((g) => {
         const isDone = g.doneRows >= g.totalRows && g.totalRows > 0;
@@ -851,7 +919,7 @@
       tbody.innerHTML = filtered.map((g) => {
         const isDone = g.doneRows >= g.totalRows && g.totalRows > 0;
         const isActive = !!activeKey && g.key === activeKey && running;
-        const pct = g.totalRows > 0 ? Math.min(100, Math.round((g.doneRows / g.totalRows) * 100)) : 0;
+        const pct = g.totalQty > 0 ? Math.min(100, Math.round((g.doneQty / g.totalQty) * 100)) : 0;
         const rowCls = isActive ? 'row-active' : (isDone ? 'row-done' : '');
         const sheetCol = SHEET_COLORS[g.sheetName] || '#475569';
 
@@ -862,8 +930,8 @@
           stHtml = '<span class="st-badge st-done">완료</span>';
         } else {
           stHtml = '<span class="st-badge st-wait">대기</span>';
-          if (g.pdaUnpicked > 0) {
-            stHtml += `<span class="st-badge st-pda" title="PDA 미피킹 ${g.pdaUnpicked}건">PDA ${g.pdaUnpicked}</span>`;
+          if (g.pdaUnpickedQty > 0) {
+            stHtml += `<span class="st-badge st-pda" title="PDA 미피킹 ${g.pdaUnpickedQty}개 (${g.pdaUnpickedRows}라인)">PDA ${g.pdaUnpickedQty}</span>`;
           }
         }
 
@@ -872,10 +940,10 @@
           <td><span class="sheet-tag" style="background:${sheetCol};">${escHtml(g.sheetName || '-')}</span></td>
           <td><strong>${escHtml(g.label)}</strong></td>
           <td style="font-family:Consolas,monospace;font-size:11.5px;">${escHtml(g.loadkey || '-')}</td>
-          <td>
+          <td title="라인: ${g.doneRows}/${g.totalRows}건">
             <div class="mini-bar-wrap">
               <div class="mini-bar"><div class="mini-fill ${isDone ? 'done' : ''}" style="width:${pct}%"></div></div>
-              <span style="font-size:11px;font-weight:700;">${g.doneRows}/${g.totalRows}</span>
+              <span style="font-size:11px;font-weight:700;">${g.doneQty.toLocaleString()}/${g.totalQty.toLocaleString()}</span>
             </div>
           </td>
           <td>${stHtml}</td>
@@ -889,25 +957,73 @@
       }
     }
 
-    // ================= 설정 관리 =================
-    function loadTuneSettings() {
-      try {
-        const raw = localStorage.getItem(TUNE_STORAGE_KEY);
-        if (raw) Object.assign(tune, JSON.parse(raw));
-      } catch (e) {}
+    // ================= 설정 관리 (ADMIN 통합 공용 설정) =================
+    function applyTuneRoleUI() {
+      const isAdmin = userRole === 'ADMIN';
       Object.keys(tune).forEach((k) => {
         const el = document.getElementById('t-' + k);
-        if (el) el.value = tune[k];
+        if (el) {
+          el.value = tune[k];
+          el.disabled = !isAdmin;
+        }
       });
+      const saveBtn = document.getElementById('btn-save-tune');
+      const noteEl = document.getElementById('tune-readonly-note');
+      const sumEl = document.getElementById('tune-summary');
+      if (saveBtn) saveBtn.style.display = isAdmin ? '' : 'none';
+      if (noteEl) noteEl.style.display = isAdmin ? 'none' : 'inline-block';
+      if (sumEl) {
+        sumEl.textContent = isAdmin
+          ? '입력 지연 설정 (ms) — 관리자 공용 설정'
+          : '입력 지연 설정 (ms) — 공용 설정 (읽기 전용)';
+      }
     }
 
-    function saveTuneSettings() {
+    async function loadTuneSettings() {
+      let loadedFromServer = false;
+      try {
+        const rows = await window.sceFetch("oso_ui_configs?config_key=eq.OSO_RDT_TUNE&limit=1");
+        if (rows && rows.length && rows[0].config_value) {
+          Object.assign(tune, rows[0].config_value);
+          localStorage.setItem(TUNE_STORAGE_KEY, JSON.stringify(tune));
+          loadedFromServer = true;
+        }
+      } catch (e) {}
+
+      if (!loadedFromServer) {
+        try {
+          const raw = localStorage.getItem(TUNE_STORAGE_KEY);
+          if (raw) Object.assign(tune, JSON.parse(raw));
+        } catch (e) {}
+      }
+      applyTuneRoleUI();
+    }
+
+    async function saveTuneSettings() {
+      if (userRole !== 'ADMIN') {
+        alert('입력 지연 공용 설정은 ADMIN 계정에서만 수정할 수 있습니다.');
+        return;
+      }
       Object.keys(tune).forEach((k) => {
         const el = document.getElementById('t-' + k);
         if (el) tune[k] = Math.max(5, parseInt(el.value, 10) || tune[k]);
       });
       localStorage.setItem(TUNE_STORAGE_KEY, JSON.stringify(tune));
-      log('입력 지연 설정 저장 완료', 'log-ok');
+      try {
+        await window.sceFetch('oso_ui_configs', {
+          method: 'POST',
+          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({
+            config_key: 'OSO_RDT_TUNE',
+            config_value: tune,
+            updated_by: workerName,
+            updated_at: new Date().toISOString()
+          })
+        });
+        log('입력 지연 공용 설정 저장 완료 (전 PC 반영)', 'log-ok');
+      } catch (err) {
+        log('공용 저장 실패 (로컬만 반영됨): ' + err.message, 'log-err');
+      }
     }
 
     function toggleConnDrawer() {
@@ -1130,9 +1246,26 @@
         ctrlJoinRef = rtJoin(RT_CTRL_TOPIC);
         sessJoinRef = rtJoin(rtSessTopic);
 
+        missedHbCount = 0;
+        pendingHbRef = null;
         rtHeartbeatTimer = setInterval(() => {
           if (myGen !== rtConnGen) return;
-          rtSend({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: nextRtRef() });
+          if (pendingHbRef !== null) {
+            missedHbCount++;
+            if (missedHbCount >= 2) {
+              wsConnected = false;
+              setRdtPill('off', '응답 끊김');
+              if (running && !paused) {
+                playAlertBeep();
+                pauseOnStuck('RDT 통신 무응답 — [재연결] 필요');
+              } else {
+                log('RDT 통신 응답이 끊겼습니다. [재연결]을 눌러 주세요.', 'log-err');
+              }
+              return;
+            }
+          }
+          pendingHbRef = nextRtRef();
+          rtSend({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: pendingHbRef });
         }, RT_HEARTBEAT_MS);
       };
 
@@ -1143,6 +1276,11 @@
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
 
         if (msg.event === 'phx_reply') {
+          if (msg.topic === 'phoenix' || (pendingHbRef && msg.ref === pendingHbRef)) {
+            missedHbCount = 0;
+            pendingHbRef = null;
+            return;
+          }
           const ok = msg.payload && msg.payload.status === 'ok';
           if (msg.ref === ctrlJoinRef) {
             if (!ok) {
@@ -1174,6 +1312,7 @@
           const body = msg.payload.payload || {};
 
           if (evName === 'out' && typeof body.b64 === 'string') {
+            lastRdtOutputAt = Date.now();
             try { term.write(base64ToUint8Array(body.b64)); } catch (e) {}
           } else if (evName === 'status') {
             if (body.state === 'connected') {
@@ -1285,8 +1424,21 @@
     }
 
     function updateTotalRemainUI() {
-      const rem = allWaveRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
-      document.getElementById('ui-total-rem').textContent = `${rem.toLocaleString()} / ${allWaveRows.length.toLocaleString()}건`;
+      let totalQ = 0, remQ = 0, remL = 0;
+      for (let i = 0; i < allWaveRows.length; i++) {
+        const r = allWaveRows[i];
+        const q = Number(r.qty) || 0;
+        totalQ += q;
+        if (String(r.pc_pick_status || '').toUpperCase() !== 'Y') {
+          remQ += q;
+          remL++;
+        }
+      }
+      const el = document.getElementById('ui-total-rem');
+      if (el) {
+        el.textContent = `${remQ.toLocaleString()} / ${totalQ.toLocaleString()}개`;
+        el.title = `미완료 라인: ${remL.toLocaleString()} / ${allWaveRows.length.toLocaleString()}건`;
+      }
     }
 
     async function markRowPcDone(rowObj) {
@@ -1418,41 +1570,39 @@
       if (!rawStore) return;
 
       const code = rawStore.toUpperCase();
-      const storeRows = allWaveRows.filter((r) => String(r.mark_for_key || '').trim().toUpperCase() === code);
-      if (!storeRows.length) {
+      const allGroups = buildStoreGroups().filter((g) => g.store === code);
+      if (!allGroups.length) {
         alert(`Wavekey [${WAVEKEY}]에 매장 [${code}] 데이터가 존재하지 않습니다.`);
         return openStorePopup();
       }
-      const remRows = storeRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
-      if (!remRows.length) {
+      const remGroups = allGroups.filter((g) => g.doneRows < g.totalRows);
+      if (!remGroups.length) {
         alert(`매장 [${code}]는 이미 전산 피킹이 완료되었습니다.`);
         return openStorePopup();
       }
 
-      const unpickedPda = remRows.filter((r) => !String(r.pick_status || '').trim());
-      if (unpickedPda.length > 0) {
-        const go = confirm(`매장 [${code}]에 PDA 미피킹 품목이 ${unpickedPda.length}건 남아 있습니다.\n전산 피킹을 계속 진행하시겠습니까?`);
-        if (!go) return openStorePopup();
-      }
-
-      curStore = code;
-      curConcept = '';
-
-      if (flagshipSet.has(code)) {
-        const concepts = Array.from(new Set(remRows.map((r) => String(r.concept || '').trim() || '(미지정)'))).sort();
-        const pickedConcept = await showStepModal({
+      let chosenGroup = remGroups[0];
+      if (remGroups.length > 1) {
+        const pickedKey = await showStepModal({
           badge: 'STEP 2 / 4',
-          title: `[${code}] 컨셉 선택`,
-          desc: '처리할 Flagship 컨셉을 선택하세요.',
+          title: `[${code}] 컨셉 / Loadkey 선택`,
+          desc: '처리할 Loadkey(컨셉)를 선택하세요.',
           mode: 'select',
-          options: concepts.map((c) => {
-            const cnt = remRows.filter((r) => (String(r.concept || '').trim() || '(미지정)') === c).length;
-            return { value: c, label: `${c} (잔여 ${cnt}건)` };
+          options: remGroups.map((g) => {
+            const remQ = Math.max(0, g.totalQty - g.doneQty);
+            const remL = Math.max(0, g.totalRows - g.doneRows);
+            const namePart = g.concept ? `${g.concept} · ` : '';
+            return { value: g.key, label: `${namePart}LK:${g.loadkey || '-'} (잔여 ${remQ.toLocaleString()}개 / ${remL}라인)` };
           })
         });
-        if (!pickedConcept) return;
-        curConcept = pickedConcept;
+        if (!pickedKey) return;
+        chosenGroup = remGroups.find((g) => g.key === pickedKey) || remGroups[0];
       }
+
+      curGroupKey = chosenGroup.key;
+      curStore = chosenGroup.store;
+      curConcept = chosenGroup.concept;
+      curLoadkey = chosenGroup.loadkey;
 
       await openTotePopupsAndRun();
     }
@@ -1461,15 +1611,24 @@
       curRows = allWaveRows.filter((r) => {
         if (String(r.mark_for_key || '').trim().toUpperCase() !== curStore) return false;
         if (String(r.pc_pick_status || '').toUpperCase() === 'Y') return false;
+        if (curLoadkey) {
+          return String(r.loadkey || '').trim() === curLoadkey;
+        }
         if (curConcept) {
           const c = String(r.concept || '').trim() || '(미지정)';
-          if (c !== curConcept) return false;
+          return c === curConcept;
         }
         return true;
       });
       if (!curRows.length) return;
 
-      curLoadkey = String(curRows[0].loadkey || '').trim();
+      const unpickedPda = curRows.filter((r) => !String(r.pick_status || '').trim());
+      if (unpickedPda.length > 0) {
+        const unpickedQty = unpickedPda.reduce((acc, r) => acc + (Number(r.qty) || 0), 0);
+        const go = confirm(`[${curStore}${curConcept ? ' / ' + curConcept : ''} · LK:${curLoadkey}]에 PDA 미피킹 ${unpickedQty}개(${unpickedPda.length}라인)가 남아 있습니다.\n전산 피킹을 계속 진행하시겠습니까?`);
+        if (!go) return;
+      }
+
       const sumQty = curRows.reduce((acc, r) => acc + (Number(r.qty) || 0), 0);
       const shortCnt = curRows.filter((r) => String(r.pick_status || '').toUpperCase() === 'S').length;
       const lbl = curConcept ? `${curStore} / ${curConcept}` : curStore;
@@ -1477,7 +1636,7 @@
       const rawCnt = await showStepModal({
         badge: 'STEP 3 / 4',
         title: '토트 수량 입력',
-        desc: `대상: <strong>${escHtml(lbl)}</strong> (잔여 ${curRows.length}건 / ${sumQty}개)` +
+        desc: `대상: <strong>${escHtml(lbl)}</strong> · LK:<code>${escHtml(curLoadkey || '-')}</code><br>잔여 <strong>${sumQty.toLocaleString()}개</strong> (${curRows.length}라인)` +
           (shortCnt > 0 ? `<br><span style="color:#B45309;font-weight:700;">쇼트픽(S) ${shortCnt}건 포함</span>` : '') +
           '<br>단일 토트 진행 시 Enter를 누르세요.',
         mode: 'input',
@@ -1490,7 +1649,7 @@
       const rawTote = await showStepModal({
         badge: 'STEP 4 / 4',
         title: `토트 ID 스캔 (1 / ${toteTotalCount})`,
-        desc: `대상: <strong>${escHtml(lbl)}</strong><br>토트 ID를 스캔하면 전산 피킹을 시작합니다.`,
+        desc: `대상: <strong>${escHtml(lbl)}</strong> · LK:<code>${escHtml(curLoadkey || '-')}</code><br>토트 ID를 스캔하면 전산 피킹을 시작합니다.`,
         mode: 'input',
         upper: true,
         placeholder: '영문/숫자/_/- (예: RGT00001)'
@@ -1509,6 +1668,8 @@
       toteDoneInCurrent = 0;
       totalTargetCount = curRows.length;
       doneCount = 0;
+      totalTargetQty = sumQty;
+      doneQty = 0;
 
       startAutoPilot();
     }
@@ -1615,6 +1776,7 @@
 
       await markRowPcDone(doneRow);
       doneCount++;
+      doneQty += (Number(doneRow.qty) || 0);
       toteDoneInCurrent++;
       updateProgressUI();
 
@@ -1643,6 +1805,8 @@
       lastScreenSig = '';
       sameScreenRetry = 0;
       waitingMsgSent = false;
+      msgSentStartedAt = 0;
+      unknownScreenSince = 0;
       completingTarget = false;
       lastMenuAction = { step: '', at: 0, retries: 0 };
       lastPickSent = { loc: '', sku: '', at: 0 };
@@ -1655,7 +1819,7 @@
       renderStoreStatusTable(true);
 
       const snap = readActiveScreenLines().map((l) => l.trim()).filter(Boolean).slice(0, 3).join(' | ');
-      log(`처리 시작: ${curStore}${curConcept ? ' / ' + curConcept : ''} | Tote=${curToteId} (${curRows.length}건)`, 'log-ok');
+      log(`처리 시작: ${curStore}${curConcept ? ' / ' + curConcept : ''} | LK=${curLoadkey} | Tote=${curToteId} (${totalTargetQty}개 / ${curRows.length}라인)`, 'log-ok');
       log(`화면 인식: ${snap || '(공백)'}`, 'log-info');
       setStepText('전산 피킹 처리 중...');
       scheduleNextTick(80);
@@ -1676,6 +1840,9 @@
       if (!paused) {
         lastMenuAction = { step: '', at: 0, retries: 0 };
         sameScreenRetry = 0;
+        waitingMsgSent = false;
+        msgSentStartedAt = 0;
+        unknownScreenSince = 0;
         scheduleNextTick(150);
       }
     }
@@ -1720,30 +1887,44 @@
       const screenText = lines.join('\n');
       const upper = screenText.toUpperCase();
 
-      // 0. 최우선 가드: RDT 응답 대기 중 (Message Sent...) — 절대 입력하지 않음
+      // 0. 최우선 가드: RDT 응답 대기 중 (Message Sent...) — 8초 초과 시 멈춤 감지
       if (isMessageSentPending(upper)) {
         if (!waitingMsgSent) {
           waitingMsgSent = true;
+          msgSentStartedAt = Date.now();
           setStepText('RDT 응답 대기 중 (Message Sent...)', 'wait');
           log('RDT 응답 대기 (Message Sent...)', 'log-warn');
+        } else if (Date.now() - msgSentStartedAt > 8000) {
+          waitingMsgSent = false;
+          msgSentStartedAt = 0;
+          playAlertBeep();
+          pauseOnStuck('RDT 응답 8초 이상 지연 (Message Sent...)');
+          return;
         }
         scheduleNextTick(150);
         return;
       }
       if (waitingMsgSent) {
         waitingMsgSent = false;
-        // 응답 직후 동일 화면 재전송 방지를 위한 짧은 여유 부여
+        msgSentStartedAt = 0;
         if (lastMenuAction.step) {
           lastMenuAction.at = Math.max(lastMenuAction.at, Date.now() - 1000);
         }
       }
 
       const remCount = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
+      const isKnownScreen = upper.includes('NO MORE TASK') || isPickingCompleteScreen(upper) ||
+        upper.includes('CLOSE CASE') || (upper.includes('LOC:') && upper.includes('QTY:')) ||
+        upper.includes('SCAN CARTON ID') || upper.includes('DROP ID:') ||
+        upper.includes('START PICKING') || upper.includes('SYSTEM ASSIGN') ||
+        upper.includes('SELECT PUTAWAY ZONE') || upper.includes('LAST ORDERKEY') ||
+        isLoadkeyScreen(upper) || isWavekeyScreen(upper);
+      if (isKnownScreen) unknownScreenSince = 0;
 
       // 11. No More Task
       if (upper.includes('NO MORE TASK')) {
         const leftovers = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
-        for (const r of leftovers) { await markRowPcDone(r); doneCount++; }
+        for (const r of leftovers) { await markRowPcDone(r); doneCount++; doneQty += (Number(r.qty) || 0); }
         updateProgressUI();
         completingTarget = true;
 
@@ -1907,7 +2088,7 @@
         await sendCharsWithEnter(sendQty, tune.qtyKeyGap, tune.qtyAfterWait);
 
         await markRowPcDone(matched);
-        doneCount++; toteDoneInCurrent++; updateProgressUI();
+        doneCount++; doneQty += (Number(matched.qty) || 0); toteDoneInCurrent++; updateProgressUI();
         scheduleNextTick(tune.loopWait);
         return;
       }
@@ -2033,6 +2214,16 @@
         }
       }
 
+      // 알 수 없는 화면(에러 메시지 등) 또는 무응답 화면이 6초 이상 지속 시 알림 후 일시정지
+      if (!unknownScreenSince) {
+        unknownScreenSince = Date.now();
+      } else if (Date.now() - unknownScreenSince > 6000) {
+        unknownScreenSince = 0;
+        playAlertBeep();
+        pauseOnStuck('RDT 예외/미인식 화면 6초 지속');
+        return;
+      }
+
       scheduleNextTick(tune.loopWait);
     }
 
@@ -2066,41 +2257,47 @@
         return;
       }
 
-      if (flagshipSet.has(finishedStore)) {
-        const remStoreRows = allWaveRows.filter((r) =>
-          String(r.mark_for_key || '').trim().toUpperCase() === finishedStore &&
-          String(r.pc_pick_status || '').toUpperCase() !== 'Y'
-        );
-        if (remStoreRows.length > 0) {
-          const concepts = Array.from(new Set(remStoreRows.map((r) => String(r.concept || '').trim() || '(미지정)'))).sort();
-          const pickedConcept = await showStepModal({
-            badge: '다음 컨셉',
-            title: `[${finishedLabel}] 완료 — 다음 컨셉 선택`,
-            desc: '이어서 처리할 Flagship 컨셉을 선택하세요.',
-            mode: 'select',
-            options: concepts.map((c) => {
-              const cnt = remStoreRows.filter((r) => (String(r.concept || '').trim() || '(미지정)') === c).length;
-              return { value: c, label: `${c} (잔여 ${cnt}건)` };
-            })
-          });
-          if (pickedConcept) {
-            curConcept = pickedConcept;
+      const remStoreGroups = buildStoreGroups().filter((g) => g.store === finishedStore && g.doneRows < g.totalRows);
+      if (remStoreGroups.length > 0) {
+        const pickedKey = await showStepModal({
+          badge: '다음 Loadkey',
+          title: `[${finishedLabel}] 완료 — 다음 컨셉/Loadkey 선택`,
+          desc: '같은 매장에 남은 Loadkey가 있습니다. 이어서 처리할 대상을 선택하세요.',
+          mode: 'select',
+          options: remStoreGroups.map((g) => {
+            const remQ = Math.max(0, g.totalQty - g.doneQty);
+            const remL = Math.max(0, g.totalRows - g.doneRows);
+            const namePart = g.concept ? `${g.concept} · ` : '';
+            return { value: g.key, label: `${namePart}LK:${g.loadkey || '-'} (잔여 ${remQ.toLocaleString()}개 / ${remL}라인)` };
+          })
+        });
+        if (pickedKey) {
+          const nextG = remStoreGroups.find((g) => g.key === pickedKey);
+          if (nextG) {
+            curGroupKey = nextG.key;
+            curStore = nextG.store;
+            curConcept = nextG.concept;
+            curLoadkey = nextG.loadkey;
             await openTotePopupsAndRun();
             return;
           }
-          curStore = '';
-          curConcept = '';
-          curToteId = '';
-          curRows = [];
-          updateTargetBox();
-          renderStoreStatusTable(false);
-          setStepText(`[${finishedLabel}] 처리 완료 — 다음 매장 스캔 대기`, 'ok');
-          return;
         }
+        curGroupKey = '';
+        curStore = '';
+        curConcept = '';
+        curLoadkey = '';
+        curToteId = '';
+        curRows = [];
+        updateTargetBox();
+        renderStoreStatusTable(false);
+        setStepText(`[${finishedLabel}] 처리 완료 — 다음 매장 스캔 대기`, 'ok');
+        return;
       }
 
+      curGroupKey = '';
       curStore = '';
       curConcept = '';
+      curLoadkey = '';
       curToteId = '';
       curRows = [];
       updateTargetBox();
@@ -2113,19 +2310,24 @@
 
     // ================= 초기 구동 =================
     async function boot() {
-      loadTuneSettings();
-      await loadServerConfig();
-      initTerminal();
       document.getElementById('ui-wk').textContent = WAVEKEY || '-';
 
       try {
         const saved = window.loadSceSession ? window.loadSceSession() : null;
         if (saved && saved.login_id) {
           const users = await window.sceFetch(`app_users?login_id=eq.${encodeURIComponent(saved.login_id)}&limit=1`);
-          workerName = (users && users.length) ? (users[0].display_name || users[0].login_id) : saved.login_id;
+          if (users && users.length) {
+            workerName = users[0].display_name || users[0].login_id;
+            userRole = String(users[0].role || 'WORKER').toUpperCase();
+          } else {
+            workerName = saved.login_id;
+          }
         }
       } catch (e) {}
       document.getElementById('ui-worker').textContent = workerName;
+
+      await Promise.all([loadTuneSettings(), loadServerConfig()]);
+      initTerminal();
 
       await reloadWaveData();
       connectRdt();
