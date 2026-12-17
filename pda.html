@@ -10,8 +10,8 @@
   <title>DC11 MWMS - PDA</title>
   <script src="./config.js"></script>
   <script src="./ptl_core.js"></script>
-  <script src="./return_core.js?v=1.7.4"></script>
-  <script src="./return_pda.js?v=1.7.4"></script>
+  <script src="./return_core.js?v=1.7.7"></script>
+  <script src="./return_pda.js?v=1.7.7"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     html {
@@ -2130,23 +2130,31 @@
       pdaQrScan.pwBurst = false;
     }
 
+    function cleanPdaLoginText(raw) {
+      var s = String(raw || '');
+      // Zebra DataWedge AIM 접두어(]Q1, ]d2, ]C1 등) 및 비인쇄 제어문자 제거
+      s = s.replace(/^\][A-Za-z][0-9]/, '');
+      s = s.replace(/[\x00-\x1F\x7F]/g, '');
+      return s.trim();
+    }
+
     function parsePdaQrCredential(raw) {
-      var s = String(raw || '').trim();
+      var s = String(raw || '').replace(/^\][A-Za-z][0-9]/, '').trim();
       if (!s) return null;
-      var parts = s.split(/[\t\r\n]+|\s+/).filter(Boolean);
+      var parts = s.split(/[\x00-\x1F\x7F\s]+/).filter(Boolean);
       if (parts.length >= 2) {
-        return { id: parts[0], pw: parts.slice(1).join('') };
+        return { id: cleanPdaLoginText(parts[0]), pw: cleanPdaLoginText(parts.slice(1).join('')) };
       }
       return null;
     }
 
     function applyPdaQrSplitIfNeeded() {
-      resetPdaQrScanState();
       var idEl = document.getElementById('pdaLoginId');
       var pwEl = document.getElementById('pdaLoginPw');
       if (!idEl || !pwEl) return false;
       var parsed = parsePdaQrCredential(idEl.value);
       if (!parsed) return false;
+      resetPdaQrScanState();
       idEl.value = parsed.id;
       pwEl.value = parsed.pw;
       return true;
@@ -2171,7 +2179,7 @@
           handlePdaLogin();
           return;
         }
-        var curId = idEl.value.trim();
+        var curId = cleanPdaLoginText(idEl.value);
         idEl.value = curId;
         if (!curId) return;
 
@@ -2336,8 +2344,8 @@
 
       var idEl = document.getElementById('pdaLoginId');
       var pwEl = document.getElementById('pdaLoginPw');
-      var loginId = idEl ? idEl.value.trim() : '';
-      var pw = pwEl ? pwEl.value.trim() : '';
+      var loginId = idEl ? cleanPdaLoginText(idEl.value) : '';
+      var pw = pwEl ? cleanPdaLoginText(pwEl.value) : '';
       var btn = document.getElementById('pdaLoginBtn');
       document.getElementById('pdaAuthAlert').classList.remove('show');
       if (!loginId || !pw || pdaLoginBusy) return;
@@ -2346,8 +2354,13 @@
       btn.disabled = true;
       btn.textContent = '확인 중...';
       try {
+        if (/[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(loginId)) {
+          throw new Error('한글 입력 상태입니다 (입력값: "' + loginId + '"). 영문 전환(Shift+Space) 후 다시 스캔해 주세요.');
+        }
         var rows = await window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1');
-        if (!rows || !rows.length) throw new Error('등록되지 않은 아이디입니다.');
+        if (!rows || !rows.length) {
+          throw new Error('등록되지 않은 아이디입니다. (입력값: "' + loginId + '", 길이:' + loginId.length + ')');
+        }
         var u = rows[0];
         if (!u.is_active) throw new Error('비활성화된 계정입니다. 관리자에게 문의하세요.');
         if (u.password_hash !== window.sceSha256(pw)) throw new Error('비밀번호가 일치하지 않습니다.');
