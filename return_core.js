@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return Inbound 공용 코어 모듈 (return_core.js v1.3.0)
+// DC11 MWMS - Return Inbound 공용 코어 모듈 (return_core.js v1.3.1)
 // - PC(return_inbound.js) 및 PDA(return_pda.js) 공통 사용
 // - 브랜드 컬러 / TTS ('에이치엠', '코스', '아르켓', '앤아더')
 // - 송장 패턴 검증(오스캔 강력 차단) & 한진 리스트 + 롯데 대역대 판별
@@ -103,8 +103,8 @@
 
   // ================= 송장 정규화 및 오스캔 차단 검증 =================
   function normalizeTracking(raw) {
-    let s = String(raw || '').trim();
-    // GS1 / DataWedge 제어문자·접두어 제거
+    let s = String(raw || '').replace(/[\x00-\x1F\x7F\u200B-\u200D\uFEFF]+/g, '').trim();
+    // GS1 / DataWedge AIM 접두어(]Q1, ]C1, ]d2 등) 제거
     s = s.replace(/^\][A-Za-z][0-9]/, '');
     return s.replace(/[\s\-_]+/g, '').toUpperCase();
   }

@@ -1,8 +1,8 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.4.2)
+// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.4.3)
 // - Zebra PDA / 모바일 화이트톤(Light Mode) 전용 고속 연속 스캔
 // - 1회 스캔: 입고 증빙 + 브랜드 자동 분류 + CS Check + RDT Get Digital RET 큐 적재
-// - 다중 파셀(중복 송장): 3초 이내 자동 차단 / 당일 중복 시 추가 입고(+1) 선택 / 타일자 자동 +1
+// - 다중 파셀(중복 송장): 3초 이내 자동 차단 / 3초 초과 자동 별도 파셀 추가 입고(+1)
 // - 롤테이너 QR 슬롯 모드 (설정 ON 시 활성):
 //   1) 브랜드 QR(RT-HM-YYYY-MM-DD-001) 원스캔 즉시 지정·교체
 //   2) 동일 QR 재스캔 시 자동 마감(슬롯 해제) -> 다음 송장 스캔 시 새 QR 스캔 안내 팝업
@@ -138,14 +138,14 @@
         if (inp.getAttribute('inputmode') === 'none') {
           clearTimeout(R.scanTimer);
           R.scanTimer = setTimeout(() => {
-            if (!R.locked && !R.isScanning && inp.value.trim().length >= 6) {
+            if (!R.locked && !R.isScanning && inp.value.trim().length >= 1) {
               processPdaScan();
             }
-          }, 230);
+          }, 260);
         }
       });
-      inp.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.keyCode === 13) {
           e.preventDefault();
           clearTimeout(R.scanTimer);
           if (R.locked || R.isScanning) { inp.value = ''; return; }
@@ -167,8 +167,8 @@
           }, 220);
         }
       });
-      qInp.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') {
+      qInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.keyCode === 13) {
           e.preventDefault();
           clearTimeout(R.quickScanTimer);
           processQuickBrandInput();
@@ -182,14 +182,14 @@
         if (cInp.getAttribute('inputmode') === 'none') {
           clearTimeout(R.containerScanTimer);
           R.containerScanTimer = setTimeout(() => {
-            if (cInp.value.trim().length >= 8) {
+            if (cInp.value.trim().length >= 1) {
               processContainerQrInput();
             }
-          }, 220);
+          }, 260);
         }
       });
-      cInp.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') {
+      cInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.keyCode === 13) {
           e.preventDefault();
           clearTimeout(R.containerScanTimer);
           processContainerQrInput();
@@ -904,17 +904,9 @@
         triggerCardFlash('#FDE68A', 280);
         setHeroState('#FEF3C7', '#D97706', '#78350F', '연속 중복 차단', '이미 방금 스캔됨', trackingNo);
         setStatus('3초 이내 중복 스캔 자동 차단됨', '#B45309');
-      } else if (res && (res.code === 'DUPLICATE_SAME_DAY' || res.code === 'DUPLICATE')) {
-        RC().stopTTS();
-        RC().playDupBeep();
-        triggerCardFlash('#FDE68A', 320);
-        openPdaDupModal({
-          trackingNo,
-          carrier,
-          brand,
-          source,
-          existing: res.existing || {}
-        });
+      } else if (res && (res.code === 'DUPLICATE_SAME_DAY' || res.code === 'DUPLICATE') && !allowDuplicate) {
+        // 3초 초과 중복 건은 버튼 선택 없이 자동으로 별도 파셀(+1) 입고 처리
+        await commitPdaInbound(trackingNo, carrier, brand, source, true);
         return;
       } else {
         RC().playMisscanSiren();
