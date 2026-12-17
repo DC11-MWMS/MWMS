@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.4.1)
+// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.4.2)
 // - Zebra PDA / 모바일 화이트톤(Light Mode) 전용 고속 연속 스캔
 // - 1회 스캔: 입고 증빙 + 브랜드 자동 분류 + CS Check + RDT Get Digital RET 큐 적재
 // - 다중 파셀(중복 송장): 3초 이내 자동 차단 / 당일 중복 시 추가 입고(+1) 선택 / 타일자 자동 +1
@@ -218,6 +218,7 @@
       if (global.showModal) global.showModal('alert', '오류', 'return_core.js 파일이 로드되지 않았습니다.');
       return;
     }
+    try {
     bindInputsOnce();
     stopPolling();
 
@@ -267,6 +268,9 @@
       if (!R.active || document.hidden) return;
       refreshSummaryAndRdt(false);
     }, 30000);
+    } catch (err) {
+      if (global.showModal) global.showModal('alert', '입고 Scan 열기 오류', err && err.message ? err.message : String(err));
+    }
   }
 
   function stopPolling() {
@@ -1053,7 +1057,8 @@
   async function submitPdaRdtReconnect() {
     const u = getAuthUser();
     if (!u || !u.login_id) return;
-    const pw = (document.getElementById('retPdaRdtPwInput')?.value || '').trim();
+    const pwEl = document.getElementById('retPdaRdtPwInput');
+    const pw = (pwEl && pwEl.value ? pwEl.value : '').trim();
     try {
       await RC().requestRdtSessionConnect(R.storerkey, u.login_id, getWorkerName(), pw || null);
       closePdaRdtModal();

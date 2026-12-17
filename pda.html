@@ -8,11 +8,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>DC11 MWMS - PDA</title>
-  <script>window.SCE_AUTH_SCOPE = "PDA";</script>
   <script src="./config.js"></script>
   <script src="./ptl_core.js"></script>
-  <script src="./return_core.js"></script>
-  <script src="./return_pda.js"></script>
+  <script src="./return_core.js?v=1.7.4"></script>
+  <script src="./return_pda.js?v=1.7.4"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     html {
@@ -2085,21 +2084,12 @@
         // PC 공용 동 계정(PTL1~8)으로 남아 있는 경우 작업자 ID 재로그인 유도
         if (window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(saved.login_id)) {
           clearPdaSession();
-          if (window.sceClearAuthState) window.sceClearAuthState();
-        } else if (!window.sceHasAuthToken || !window.sceHasAuthToken()) {
-          clearPdaSession();
-          showOnlyView('authView');
-          showAuthAlert('보안 업데이트로 1회 다시 로그인해 주세요.');
-          setTimeout(function() { document.getElementById('pdaLoginId').focus(); }, 100);
-          return;
         } else {
           try {
-            await window.sceEnsureAuthToken();
             await hydratePdaSession(saved.login_id);
             return;
           } catch (e) {
             clearPdaSession();
-            if (window.sceClearAuthState) window.sceClearAuthState();
           }
         }
       }
@@ -2356,26 +2346,11 @@
       btn.disabled = true;
       btn.textContent = '확인 중...';
       try {
-        if (window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(loginId)) {
-          throw new Error('PTL1~8은 전광판 전용 공용 계정입니다. 작업자 본인 아이디로 로그인해 주세요.');
-        }
-        var authRes = await window.sceAuthSignIn(loginId, pw, true);
-        var authUid = (authRes && authRes.user && authRes.user.id) || '';
-        var rows = authUid
-          ? await window.sceFetch('app_users?auth_user_id=eq.' + encodeURIComponent(authUid) + '&limit=1')
-          : [];
-        if (!rows || !rows.length) {
-          rows = await window.sceFetch('app_users?login_id=ilike.' + encodeURIComponent(loginId) + '&limit=1');
-        }
-        if (!rows || !rows.length) {
-          if (window.sceAuthSignOut) await window.sceAuthSignOut();
-          throw new Error('등록되지 않은 아이디입니다.');
-        }
+        var rows = await window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1');
+        if (!rows || !rows.length) throw new Error('등록되지 않은 아이디입니다.');
         var u = rows[0];
-        if (!u.is_active) {
-          if (window.sceAuthSignOut) await window.sceAuthSignOut();
-          throw new Error('비활성화된 계정입니다. 관리자에게 문의하세요.');
-        }
+        if (!u.is_active) throw new Error('비활성화된 계정입니다. 관리자에게 문의하세요.');
+        if (u.password_hash !== window.sceSha256(pw)) throw new Error('비밀번호가 일치하지 않습니다.');
         if (window.RETURN_CORE) window.RETURN_CORE.setRdtPassword(pw);
 
         window.sceFetch('app_users?id=eq.' + u.id, {
@@ -2384,7 +2359,6 @@
         }).catch(function(){});
 
         if (window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(u.login_id)) {
-          if (window.sceAuthSignOut) await window.sceAuthSignOut();
           throw new Error('PTL1~8은 전광판 전용 공용 계정입니다. 작업자 본인 아이디로 로그인해 주세요.');
         }
         savePdaSession({ login_id: u.login_id, activeStorer: u.default_storerkey || 'HMOMNI' });
@@ -2403,12 +2377,8 @@
     }
 
     async function hydratePdaSession(loginId) {
-      var authUid = window.sceGetAuthUserId ? window.sceGetAuthUserId() : '';
-      var userQuery = authUid
-        ? ('app_users?auth_user_id=eq.' + encodeURIComponent(authUid) + '&limit=1')
-        : ('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1');
       var results = await Promise.all([
-        window.sceFetch(userQuery),
+        window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1'),
         window.sceFetch('storer_masters?order=storerkey.asc')
       ]);
       var users = results[0], storers = results[1] || [];
@@ -2476,7 +2446,7 @@
           + '</button>';
 
         html += '<div class="hub-section-lbl">RETURN</div>';
-        html += '<button class="module-tile ret-tile" onclick="window.RETURN_PDA && window.RETURN_PDA.open()">'
+        html += '<button class="module-tile ret-tile" onclick="openReturnModule()">'
           + '<div class="tile-title"><span>입고 Scan</span><span style="font-size:12px;background:#00243D;padding:2px 7px;border-radius:4px;">HMOMNI</span></div>'
           + '<div class="tile-sub">반품 입고 스캔 · 브랜드 분류 · CS Check · RDT 연동</div>'
           + '</button>';
@@ -2499,9 +2469,6 @@
       }
       if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
       clearPdaSession();
-      setTimeout(function() {
-        if (window.sceAuthSignOut) window.sceAuthSignOut();
-      }, 600);
       authUser = null;
       worker = '';
       var idEl = document.getElementById('pdaLoginId');
@@ -2510,6 +2477,14 @@
       if (pwEl) pwEl.value = '';
       showOnlyView('authView');
       setTimeout(function() { if (idEl) idEl.focus(); }, 100);
+    }
+
+    function openReturnModule() {
+      if (!window.RETURN_CORE || !window.RETURN_PDA) {
+        showModal('alert', '모듈 로드 오류', '입고 Scan 스크립트(return_core.js / return_pda.js)가 로드되지 않았습니다.\nGitHub 파일 업로드 및 브라우저 새로고침을 확인해 주세요.');
+        return;
+      }
+      window.RETURN_PDA.open();
     }
 
     function openOsoModule() {
