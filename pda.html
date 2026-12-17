@@ -8,10 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>DC11 MWMS - PDA</title>
+  <script>window.SCE_AUTH_SCOPE = "PDA";</script>
   <script src="./config.js"></script>
   <script src="./ptl_core.js"></script>
-  <script src="./return_core.js?v=1.7.8"></script>
-  <script src="./return_pda.js?v=1.7.8"></script>
+  <script src="./return_core.js"></script>
+  <script src="./return_pda.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     html {
@@ -2055,6 +2056,7 @@
     }
 
     async function bootPda() {
+      bindPdaQrLoginHandlers();
       loadPtlTtsConfig();
       updateTtsButtonUI();
       updatePtlTtsButtonUI();
@@ -2083,12 +2085,21 @@
         // PC 공용 동 계정(PTL1~8)으로 남아 있는 경우 작업자 ID 재로그인 유도
         if (window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(saved.login_id)) {
           clearPdaSession();
+          if (window.sceClearAuthState) window.sceClearAuthState();
+        } else if (!window.sceHasAuthToken || !window.sceHasAuthToken()) {
+          clearPdaSession();
+          showOnlyView('authView');
+          showAuthAlert('보안 업데이트로 1회 다시 로그인해 주세요.');
+          setTimeout(function() { document.getElementById('pdaLoginId').focus(); }, 100);
+          return;
         } else {
           try {
+            await window.sceEnsureAuthToken();
             await hydratePdaSession(saved.login_id);
             return;
           } catch (e) {
             clearPdaSession();
+            if (window.sceClearAuthState) window.sceClearAuthState();
           }
         }
       }
@@ -2096,24 +2107,275 @@
       setTimeout(function() { document.getElementById('pdaLoginId').focus(); }, 100);
     }
 
+    var pdaLoginBusy = false;
+    var pdaQrScan = {
+      idFirstAt: 0,
+      idLastAt: 0,
+      idPrevLen: 0,
+      idBurst: false,
+      jumpAt: 0,
+      lastSepAt: 0,
+      confirmedScanner: false,
+      pwFirstAt: 0,
+      pwLastAt: 0,
+      pwPrevLen: 0,
+      pwBurst: false,
+      splitTimer: null,
+      autoSubmitTimer: null
+    };
+
+    function resetPdaQrScanState() {
+      if (pdaQrScan.splitTimer) { clearTimeout(pdaQrScan.splitTimer); pdaQrScan.splitTimer = null; }
+      if (pdaQrScan.autoSubmitTimer) { clearTimeout(pdaQrScan.autoSubmitTimer); pdaQrScan.autoSubmitTimer = null; }
+      pdaQrScan.idFirstAt = 0;
+      pdaQrScan.idLastAt = 0;
+      pdaQrScan.idPrevLen = 0;
+      pdaQrScan.idBurst = false;
+      pdaQrScan.jumpAt = 0;
+      pdaQrScan.lastSepAt = 0;
+      pdaQrScan.confirmedScanner = false;
+      pdaQrScan.pwFirstAt = 0;
+      pdaQrScan.pwLastAt = 0;
+      pdaQrScan.pwPrevLen = 0;
+      pdaQrScan.pwBurst = false;
+    }
+
+    function parsePdaQrCredential(raw) {
+      var s = String(raw || '').trim();
+      if (!s) return null;
+      var parts = s.split(/[\t\r\n]+|\s+/).filter(Boolean);
+      if (parts.length >= 2) {
+        return { id: parts[0], pw: parts.slice(1).join('') };
+      }
+      return null;
+    }
+
+    function applyPdaQrSplitIfNeeded() {
+      resetPdaQrScanState();
+      var idEl = document.getElementById('pdaLoginId');
+      var pwEl = document.getElementById('pdaLoginPw');
+      if (!idEl || !pwEl) return false;
+      var parsed = parsePdaQrCredential(idEl.value);
+      if (!parsed) return false;
+      idEl.value = parsed.id;
+      pwEl.value = parsed.pw;
+      return true;
+    }
+
+    function isPdaCtrlSepKey(e) {
+      if (!e || !e.ctrlKey || e.altKey) return false;
+      var k = String(e.key || '').toLowerCase();
+      var kc = e.keyCode || 0;
+      return k === 'j' || k === 'i' || k === 'm' || kc === 74 || kc === 73 || kc === 77;
+    }
+
+    function handlePdaLoginSepKey(targetEl, isTabKey, isCtrlSep) {
+      var idEl = document.getElementById('pdaLoginId');
+      var pwEl = document.getElementById('pdaLoginPw');
+      if (!idEl || !pwEl) return;
+      var now = Date.now();
+
+      if (targetEl === idEl) {
+        if (pdaQrScan.splitTimer) { clearTimeout(pdaQrScan.splitTimer); pdaQrScan.splitTimer = null; }
+        if (applyPdaQrSplitIfNeeded()) {
+          handlePdaLogin();
+          return;
+        }
+        var curId = idEl.value.trim();
+        idEl.value = curId;
+        if (!curId) return;
+
+        var idElapsed = pdaQrScan.idFirstAt ? (now - pdaQrScan.idFirstAt) : 9999;
+        var isFastId = isCtrlSep || pdaQrScan.idBurst || (curId.length >= 3 && idElapsed <= 650);
+
+        if (isFastId) {
+          pdaQrScan.confirmedScanner = true;
+          pdaQrScan.jumpAt = now;
+          pdaQrScan.lastSepAt = now;
+          pdaQrScan.pwFirstAt = 0;
+          pdaQrScan.pwLastAt = 0;
+          pdaQrScan.pwPrevLen = 0;
+          pdaQrScan.pwBurst = false;
+          pwEl.value = '';
+          pwEl.focus();
+        } else if (!isTabKey && pwEl.value) {
+          handlePdaLogin();
+        } else {
+          pdaQrScan.confirmedScanner = false;
+          pdaQrScan.jumpAt = now;
+          pdaQrScan.lastSepAt = now;
+          pwEl.focus();
+        }
+        return;
+      }
+
+      if (targetEl === pwEl) {
+        if (!pwEl.value) {
+          // DataMatrix(ID + \n + \t + \n + PW) 구분자가 빈 비번 칸에 연달아 들어올 때
+          if (isCtrlSep || (pdaQrScan.jumpAt && (now - pdaQrScan.jumpAt) <= 1500)) {
+            pdaQrScan.confirmedScanner = true;
+            pdaQrScan.lastSepAt = now;
+          }
+          return;
+        }
+        if (!isTabKey) {
+          if (pdaQrScan.autoSubmitTimer) { clearTimeout(pdaQrScan.autoSubmitTimer); pdaQrScan.autoSubmitTimer = null; }
+          handlePdaLogin();
+        }
+      }
+    }
+
+    function bindPdaQrLoginHandlers() {
+      var idEl = document.getElementById('pdaLoginId');
+      var pwEl = document.getElementById('pdaLoginPw');
+      if (!idEl || !pwEl || idEl.dataset.qrBound === '1') return;
+      idEl.dataset.qrBound = '1';
+
+      // PC 스캐너가 ASCII 0x0A(LF)/0x09(TAB)를 Ctrl+J/Ctrl+I로 보낼 때 크롬 다운로드 창 열림 차단
+      document.addEventListener('keydown', function(e) {
+        var authEl = document.getElementById('authView');
+        if (!authEl || authEl.style.display !== 'block') return;
+        if (isPdaCtrlSepKey(e)) {
+          e.preventDefault();
+          e.stopPropagation();
+          var k = String(e.key || '').toLowerCase();
+          var isTabCtrl = (k === 'i' || e.keyCode === 73);
+          handlePdaLoginSepKey(e.target, isTabCtrl, true);
+        }
+      }, true);
+
+      idEl.addEventListener('keydown', function(e) {
+        if (isPdaCtrlSepKey(e)) return;
+        if (e.key === 'Tab' || e.keyCode === 9) {
+          e.preventDefault();
+          handlePdaLoginSepKey(idEl, true, false);
+          return;
+        }
+        if (e.key === 'Enter' || e.keyCode === 13) {
+          e.preventDefault();
+          handlePdaLoginSepKey(idEl, false, false);
+        }
+      });
+
+      idEl.addEventListener('input', function() {
+        var now = Date.now();
+        if (pdaQrScan.splitTimer) { clearTimeout(pdaQrScan.splitTimer); pdaQrScan.splitTimer = null; }
+        var val = idEl.value || '';
+        if (!val) {
+          pdaQrScan.idFirstAt = 0;
+          pdaQrScan.idLastAt = 0;
+          pdaQrScan.idPrevLen = 0;
+          pdaQrScan.idBurst = false;
+          return;
+        }
+        var delta = val.length - pdaQrScan.idPrevLen;
+        if (!pdaQrScan.idFirstAt) pdaQrScan.idFirstAt = now;
+        if (delta >= 2 || (pdaQrScan.idLastAt && (now - pdaQrScan.idLastAt) <= 95)) {
+          pdaQrScan.idBurst = true;
+        }
+        pdaQrScan.idLastAt = now;
+        pdaQrScan.idPrevLen = val.length;
+
+        if (parsePdaQrCredential(val)) {
+          pdaQrScan.splitTimer = setTimeout(function() {
+            pdaQrScan.splitTimer = null;
+            if (applyPdaQrSplitIfNeeded()) {
+              handlePdaLogin();
+            }
+          }, 220);
+        }
+      });
+
+      pwEl.addEventListener('keydown', function(e) {
+        if (isPdaCtrlSepKey(e)) return;
+        if (e.key === 'Tab' || e.keyCode === 9) {
+          var now = Date.now();
+          if (!pwEl.value || pdaQrScan.confirmedScanner || (pdaQrScan.lastSepAt && (now - pdaQrScan.lastSepAt) <= 1500)) {
+            e.preventDefault();
+            handlePdaLoginSepKey(pwEl, true, false);
+          }
+          return;
+        }
+        if (e.key === 'Enter' || e.keyCode === 13) {
+          e.preventDefault();
+          handlePdaLoginSepKey(pwEl, false, false);
+        }
+      });
+
+      pwEl.addEventListener('input', function() {
+        var now = Date.now();
+        if (pdaQrScan.autoSubmitTimer) { clearTimeout(pdaQrScan.autoSubmitTimer); pdaQrScan.autoSubmitTimer = null; }
+        var val = pwEl.value || '';
+        if (!val) {
+          pdaQrScan.pwFirstAt = 0;
+          pdaQrScan.pwLastAt = 0;
+          pdaQrScan.pwPrevLen = 0;
+          pdaQrScan.pwBurst = false;
+          return;
+        }
+        var delta = val.length - pdaQrScan.pwPrevLen;
+        if (!pdaQrScan.pwFirstAt) pdaQrScan.pwFirstAt = now;
+        if (delta >= 2 || (pdaQrScan.pwLastAt && (now - pdaQrScan.pwLastAt) <= 95)) {
+          pdaQrScan.pwBurst = true;
+        }
+        pdaQrScan.pwLastAt = now;
+        pdaQrScan.pwPrevLen = val.length;
+
+        // DataMatrix 끝에 Enter가 없는 경우(ID + \n\t\n + PW) 스캔 완료 후 자동 로그인
+        var curId = idEl.value.trim();
+        var curPw = val.trim();
+        var recentJump = pdaQrScan.lastSepAt > 0 && (now - pdaQrScan.lastSepAt) <= 2200;
+        var firstFast = pdaQrScan.lastSepAt > 0 && (pdaQrScan.pwFirstAt - pdaQrScan.lastSepAt) <= 900;
+        var pwFast = pdaQrScan.pwBurst || (curPw.length >= 3 && (now - pdaQrScan.pwFirstAt) <= 650);
+
+        if (curId.length >= 2 && curPw.length >= 2 && ((pdaQrScan.confirmedScanner && recentJump) || (recentJump && firstFast && pwFast))) {
+          pdaQrScan.autoSubmitTimer = setTimeout(function() {
+            pdaQrScan.autoSubmitTimer = null;
+            if (!pdaLoginBusy && idEl.value.trim() && pwEl.value.trim()) {
+              handlePdaLogin();
+            }
+          }, 320);
+        }
+      });
+    }
+
     async function handlePdaLogin(e) {
-      e.preventDefault();
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      resetPdaQrScanState();
+      applyPdaQrSplitIfNeeded();
+
       var idEl = document.getElementById('pdaLoginId');
       var pwEl = document.getElementById('pdaLoginPw');
       var loginId = idEl ? idEl.value.trim() : '';
       var pw = pwEl ? pwEl.value.trim() : '';
       var btn = document.getElementById('pdaLoginBtn');
       document.getElementById('pdaAuthAlert').classList.remove('show');
-      if (!loginId || !pw) return;
+      if (!loginId || !pw || pdaLoginBusy) return;
 
+      pdaLoginBusy = true;
       btn.disabled = true;
       btn.textContent = '확인 중...';
       try {
-        var rows = await window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1');
-        if (!rows || !rows.length) throw new Error('등록되지 않은 아이디입니다.');
+        if (window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(loginId)) {
+          throw new Error('PTL1~8은 전광판 전용 공용 계정입니다. 작업자 본인 아이디로 로그인해 주세요.');
+        }
+        var authRes = await window.sceAuthSignIn(loginId, pw, true);
+        var authUid = (authRes && authRes.user && authRes.user.id) || '';
+        var rows = authUid
+          ? await window.sceFetch('app_users?auth_user_id=eq.' + encodeURIComponent(authUid) + '&limit=1')
+          : [];
+        if (!rows || !rows.length) {
+          rows = await window.sceFetch('app_users?login_id=ilike.' + encodeURIComponent(loginId) + '&limit=1');
+        }
+        if (!rows || !rows.length) {
+          if (window.sceAuthSignOut) await window.sceAuthSignOut();
+          throw new Error('등록되지 않은 아이디입니다.');
+        }
         var u = rows[0];
-        if (!u.is_active) throw new Error('비활성화된 계정입니다. 관리자에게 문의하세요.');
-        if (u.password_hash !== window.sceSha256(pw)) throw new Error('비밀번호가 일치하지 않습니다.');
+        if (!u.is_active) {
+          if (window.sceAuthSignOut) await window.sceAuthSignOut();
+          throw new Error('비활성화된 계정입니다. 관리자에게 문의하세요.');
+        }
         if (window.RETURN_CORE) window.RETURN_CORE.setRdtPassword(pw);
 
         window.sceFetch('app_users?id=eq.' + u.id, {
@@ -2122,6 +2384,7 @@
         }).catch(function(){});
 
         if (window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(u.login_id)) {
+          if (window.sceAuthSignOut) await window.sceAuthSignOut();
           throw new Error('PTL1~8은 전광판 전용 공용 계정입니다. 작업자 본인 아이디로 로그인해 주세요.');
         }
         savePdaSession({ login_id: u.login_id, activeStorer: u.default_storerkey || 'HMOMNI' });
@@ -2129,15 +2392,23 @@
         await hydratePdaSession(u.login_id);
       } catch (err) {
         showAuthAlert(err.message || '로그인 실패');
+        if (idEl) { idEl.value = ''; }
+        if (pwEl) { pwEl.value = ''; }
+        setTimeout(function() { if (idEl) idEl.focus(); }, 80);
       } finally {
+        pdaLoginBusy = false;
         btn.disabled = false;
         btn.textContent = '로그인';
       }
     }
 
     async function hydratePdaSession(loginId) {
+      var authUid = window.sceGetAuthUserId ? window.sceGetAuthUserId() : '';
+      var userQuery = authUid
+        ? ('app_users?auth_user_id=eq.' + encodeURIComponent(authUid) + '&limit=1')
+        : ('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1');
       var results = await Promise.all([
-        window.sceFetch('app_users?login_id=eq.' + encodeURIComponent(loginId) + '&limit=1'),
+        window.sceFetch(userQuery),
         window.sceFetch('storer_masters?order=storerkey.asc')
       ]);
       var users = results[0], storers = results[1] || [];
@@ -2228,6 +2499,9 @@
       }
       if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
       clearPdaSession();
+      setTimeout(function() {
+        if (window.sceAuthSignOut) window.sceAuthSignOut();
+      }, 600);
       authUser = null;
       worker = '';
       var idEl = document.getElementById('pdaLoginId');
