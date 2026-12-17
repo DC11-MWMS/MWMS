@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.5.0)
+// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.7.1)
 // - 4탭 구성: 입고 스캔 / 일별 현황(꺾은선 추이 차트) / 생산성 현황(2계층) / CS Check
 // - 상단 버튼: RDT 모니터 / 한진 리스트(모달) / 설정(규칙·브랜드 바코드 75x50·65x30·시스템) / 새로고침
 // - PDA 스캔 열기(pda.html?module=return) · RDT 상태 단순화(완료/지연) · 타 모듈 UI/툴팁 통일
@@ -58,6 +58,7 @@
     todayContainers: [],
     containerStatusMap: new Map(),
     activeContainerFilter: '',
+    dupOnlyFilter: false,
     selectedContainerId: '',
 
     // Tab 1: 입고 스캔 (조회일 기준)
@@ -88,8 +89,28 @@
     hanjinQuery: '',
 
     // 설정 모달
-    settingsTab: 'RULES', // 'RULES' | 'BARCODE' | 'SYS'
-    barcodeSize: '75x50'  // '75x50' | '65x30'
+    settingsTab: 'RULES', // 'RULES' | 'CONTAINER' | 'BARCODE' | 'LEGACY' | 'SYS'
+    barcodeSize: '75x50', // '75x50' | '65x30'
+
+    // 기존 엑셀 이관 상태
+    legacy: {
+      fileName: '',
+      workbook: null,
+      sheetNames: [],
+      selectedSheet: '',
+      rawRows: [],        // [{ scan_date, tracking_no, brand, carrier, isError, checkVal }]
+      minDate: '',
+      maxDate: '',
+      filterFrom: '',
+      filterTo: '',
+      excludeError: true,
+      dedupFile: true,
+      skipDbExisting: true,
+      uploading: false,
+      progressDone: 0,
+      progressTotal: 0,
+      lastResult: null
+    }
   };
 
   function getUser() {
@@ -754,6 +775,11 @@
     renderScanTab();
   }
 
+  function toggleDupOnlyFilter() {
+    S.dupOnlyFilter = !S.dupOnlyFilter;
+    renderScanTab();
+  }
+
   // ================= 탭 1: 입고 스캔 (관제 + PDA 스캔 열기) =================
   function renderScanTab() {
     const body = document.getElementById('ret-tab-body');
@@ -761,6 +787,25 @@
 
     const s = S.todaySummary;
     const r = S.rdtCounts;
+    const manage = canManage();
+
+    // 조회일 기준 동일 송장 중복 횟수 계산
+    const dupCountMap = new Map();
+    for (const row of S.todayLogs) {
+      const tn = String(row.tracking_no || '').trim();
+      if (!tn) continue;
+      dupCountMap.set(tn, (dupCountMap.get(tn) || 0) + 1);
+    }
+    const isRowDup = (row) => {
+      const tn = String(row.tracking_no || '').trim();
+      return (dupCountMap.get(tn) || 0) > 1 || Number(row.parcel_seq) > 1;
+    };
+    const dupRowCount = S.todayLogs.filter(isRowDup).length;
+    if (dupRowCount === 0 && S.dupOnlyFilter) S.dupOnlyFilter = false;
+
+    const dupBtnStyle = S.dupOnlyFilter
+      ? 'background:#D97706;color:#fff;border-color:#B45309;'
+      : 'border-color:#F59E0B;color:#B45309;background:#FFFBEB;';
 
     body.innerHTML = `
       <div class="ret-bar">
@@ -770,6 +815,7 @@
           <a class="btn btn-primary btn-sm" style="background:#0284C7;text-decoration:none;" href="${esc(getPdaReturnUrl())}" target="_blank" rel="noopener">PDA 스캔 열기</a>
           ${(S.containerCfg.enabled || S.todayContainers.length > 0 || S.todayLogs.some((x) => x.container_id)) ? '<button class="btn btn-navy btn-sm" onclick="window._retIn.openContainerStatusModal()">롤테이너 현황</button>' : ''}
           ${S.containerCfg.enabled ? '<button class="btn btn-outline btn-sm" onclick="window._retIn.openQrPrintModal()">롤테이너 QR 출력</button>' : ''}
+          ${dupRowCount > 0 ? `<button type="button" class="btn btn-outline btn-sm" style="${dupBtnStyle}" onclick="window._retIn.toggleDupOnlyFilter()">${S.dupOnlyFilter ? `중복만 보기 해제 (${dupRowCount}건)` : `중복만 보기 (${dupRowCount}건)`}</button>` : ''}
           <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.exportTodayExcel()">엑셀(.xlsx)</button>
         </div>
         <div class="ret-bar-right" style="font-size:12px;color:var(--text-sub);">
@@ -794,57 +840,93 @@
     `;
 
     if (window.MWMS_TABLE) {
-      const filteredLogs = S.activeContainerFilter
+      let filteredLogs = S.activeContainerFilter
         ? S.todayLogs.filter((row) => (String(row.container_id || '').trim() || '(미지정)') === S.activeContainerFilter)
         : S.todayLogs;
-      const tableRows = filteredLogs.map((row) => Object.assign({}, row, {
-        _rdtTxt: isRdtDoneStatus(row.rdt_status) ? '완료' : '지연'
-      }));
-      const filterTitle = S.activeContainerFilter
-        ? ` — <span style="color:#0369A1;">${esc(RC().formatRolltainerShort(S.activeContainerFilter))} (${filteredLogs.length}건)</span>`
+      if (S.dupOnlyFilter) {
+        filteredLogs = filteredLogs.filter(isRowDup);
+      }
+      const tableRows = filteredLogs.map((row) => {
+        const tn = String(row.tracking_no || '').trim();
+        const dayCnt = dupCountMap.get(tn) || 1;
+        const dup = dayCnt > 1 || Number(row.parcel_seq) > 1;
+        return Object.assign({}, row, {
+          _rdtTxt: isRdtDoneStatus(row.rdt_status) ? '완료' : '지연',
+          _dupDayCnt: dayCnt,
+          _dupTxt: dup ? '중복' : '-'
+        });
+      });
+      const filterParts = [];
+      if (S.activeContainerFilter) filterParts.push(`<span style="color:#0369A1;">${esc(RC().formatRolltainerShort(S.activeContainerFilter))}</span>`);
+      if (S.dupOnlyFilter) filterParts.push(`<span style="color:#B45309;">중복만 보기</span>`);
+      const filterTitle = filterParts.length
+        ? ` — ${filterParts.join(' · ')} (${filteredLogs.length}건)`
         : '';
+
+      const cols = [
+        { key: 'scanned_at', label: '스캔 시각', width: 92, getValue: (row) => RC().formatHMS(row.scanned_at), renderHtml: (row) => `<span style="font-variant-numeric:tabular-nums;color:var(--text-sub);">${RC().formatHMS(row.scanned_at)}</span>` },
+        {
+          key: 'tracking_no', label: '송장번호', width: 162,
+          renderHtml: (row) => {
+            const seqBadge = Number(row.parcel_seq) > 1
+              ? ` <span class="ret-chip ret-chip-blue" style="font-size:10px;padding:1px 5px;">${Number(row.parcel_seq)}차</span>`
+              : '';
+            return `<strong style="font-family:Consolas,monospace;">${esc(row.tracking_no)}</strong>${seqBadge}`;
+          }
+        },
+        {
+          key: '_dupTxt', label: '중복', width: 82,
+          getValue: (row) => row._dupTxt,
+          renderHtml: (row) => {
+            if (row._dupDayCnt > 1) {
+              return `<span class="ret-chip ret-chip-warn" title="금일 동일 송장 ${row._dupDayCnt}건 스캔">중복(${row._dupDayCnt}건)</span>`;
+            }
+            if (Number(row.parcel_seq) > 1) {
+              return `<span class="ret-chip ret-chip-blue" title="이전 일자 스캔 이력 있음 (${Number(row.parcel_seq)}차)">타일중복</span>`;
+            }
+            return '<span style="color:var(--text-muted);">-</span>';
+          }
+        },
+        { key: 'brand', label: '브랜드', width: 82, renderHtml: (row) => brandChipHtml(row.brand) },
+        {
+          key: 'container_id', label: '롤테이너', width: 136,
+          getValue: (row) => row.container_id || '-',
+          renderHtml: (row) => row.container_id
+            ? `<span class="ret-container-chip" title="${esc(row.container_id)}">${esc(row.container_id)}</span>`
+            : '<span style="color:var(--text-muted);">-</span>'
+        },
+        { key: 'carrier', label: '택배사', width: 68, getValue: (row) => row.carrier || '-' },
+        { key: 'classify_source', label: '분류 기준', width: 88, getValue: (row) => classifySourceLabel(row.classify_source) },
+        {
+          key: 'is_cs_check', label: 'CS Check', width: 90,
+          getValue: (row) => row.is_cs_check ? 'CS Check' : '',
+          renderHtml: (row) => row.is_cs_check ? `<span class="ret-chip ret-chip-cs" title="${esc(row.cs_memo || '')}">CS Check</span>` : '-'
+        },
+        { key: 'cs_memo', label: 'CS 전달내용', width: 185, getValue: (row) => row.cs_memo || '-', renderHtml: (row) => `<span style="font-size:11.5px;color:${row.is_cs_check ? '#B91C1C' : 'var(--text-muted)'};font-weight:${row.is_cs_check ? '700' : '400'};">${esc(row.cs_memo || '-')}</span>` },
+        { key: 'worker_name', label: '작업자', width: 98, getValue: (row) => row.worker_name || row.worker_id },
+        { key: '_rdtTxt', label: 'RDT 상태', width: 82, renderHtml: (row) => rdtStatusChipHtml(row.rdt_status, row.rdt_message) },
+        {
+          key: '_edit', label: '브랜드 변경', width: 92, filterable: false, getValue: () => '',
+          renderHtml: (row) => `<select style="height:24px;font-size:11px;border:1px solid var(--border);border-radius:3px;" onchange="window._retIn.changeLogBrand(${row.id}, this.value)">
+            ${['HM','COS','ARK','AOS','미분류'].map((b) => `<option value="${b}" ${row.brand === b ? 'selected' : ''}>${b}</option>`).join('')}
+          </select>`
+        }
+      ];
+
+      if (manage) {
+        cols.push({
+          key: '_del', label: '삭제', width: 62, filterable: false, getValue: () => '',
+          renderHtml: (row) => `<button type="button" class="btn btn-danger-outline btn-sm" onclick="window._retIn.deleteInboundLog(${row.id})">삭제</button>`
+        });
+      }
+
       window.MWMS_TABLE.render('ret-mt-today-logs', {
         tableId: 'ret_today_inbound_logs',
         maxHeight: '55vh',
         emptyText: '해당 조건에 입고 스캔된 내역이 없습니다.',
         toolbarLeftHtml: `<strong style="color:var(--ms-navy);">입고 스캔 내역 (${esc(S.scanDate)})${filterTitle}</strong>`,
         rows: tableRows,
-        columns: [
-          { key: 'scanned_at', label: '스캔 시각', width: 92, getValue: (row) => RC().formatHMS(row.scanned_at), renderHtml: (row) => `<span style="font-variant-numeric:tabular-nums;color:var(--text-sub);">${RC().formatHMS(row.scanned_at)}</span>` },
-          {
-            key: 'tracking_no', label: '송장번호', width: 162,
-            renderHtml: (row) => {
-              const seqBadge = Number(row.parcel_seq) > 1
-                ? ` <span class="ret-chip ret-chip-blue" style="font-size:10px;padding:1px 5px;">${Number(row.parcel_seq)}차</span>`
-                : '';
-              return `<strong style="font-family:Consolas,monospace;">${esc(row.tracking_no)}</strong>${seqBadge}`;
-            }
-          },
-          { key: 'brand', label: '브랜드', width: 82, renderHtml: (row) => brandChipHtml(row.brand) },
-          {
-            key: 'container_id', label: '롤테이너', width: 136,
-            getValue: (row) => row.container_id || '-',
-            renderHtml: (row) => row.container_id
-              ? `<span class="ret-container-chip" title="${esc(row.container_id)}">${esc(row.container_id)}</span>`
-              : '<span style="color:var(--text-muted);">-</span>'
-          },
-          { key: 'carrier', label: '택배사', width: 68, getValue: (row) => row.carrier || '-' },
-          { key: 'classify_source', label: '분류 기준', width: 88, getValue: (row) => classifySourceLabel(row.classify_source) },
-          {
-            key: 'is_cs_check', label: 'CS Check', width: 90,
-            getValue: (row) => row.is_cs_check ? 'CS Check' : '',
-            renderHtml: (row) => row.is_cs_check ? `<span class="ret-chip ret-chip-cs" title="${esc(row.cs_memo || '')}">CS Check</span>` : '-'
-          },
-          { key: 'cs_memo', label: 'CS 전달내용', width: 185, getValue: (row) => row.cs_memo || '-', renderHtml: (row) => `<span style="font-size:11.5px;color:${row.is_cs_check ? '#B91C1C' : 'var(--text-muted)'};font-weight:${row.is_cs_check ? '700' : '400'};">${esc(row.cs_memo || '-')}</span>` },
-          { key: 'worker_name', label: '작업자', width: 98, getValue: (row) => row.worker_name || row.worker_id },
-          { key: '_rdtTxt', label: 'RDT 상태', width: 82, renderHtml: (row) => rdtStatusChipHtml(row.rdt_status, row.rdt_message) },
-          {
-            key: '_edit', label: '브랜드 변경', width: 92, filterable: false, getValue: () => '',
-            renderHtml: (row) => `<select style="height:24px;font-size:11px;border:1px solid var(--border);border-radius:3px;" onchange="window._retIn.changeLogBrand(${row.id}, this.value)">
-              ${['HM','COS','ARK','AOS','미분류'].map((b) => `<option value="${b}" ${row.brand === b ? 'selected' : ''}>${b}</option>`).join('')}
-            </select>`
-          }
-        ]
+        columns: cols
       });
     }
   }
@@ -867,6 +949,44 @@
       }
     } catch (err) {
       toast('브랜드 변경 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function deleteInboundLog(logId) {
+    if (!canManage()) {
+      toast('관리자(ADMIN/MANAGER)만 삭제할 수 있습니다.', 'err');
+      return;
+    }
+    const target = S.todayLogs.find((x) => Number(x.id) === Number(logId));
+    const seqTxt = target && Number(target.parcel_seq) > 1 ? ` (${target.parcel_seq}차)` : '';
+    const desc = target
+      ? `[${target.tracking_no}${seqTxt} · ${target.brand || '-'} · ${RC().formatHMS(target.scanned_at)}]`
+      : `ID ${logId}`;
+    if (!confirm(`${desc} 입고 내역을 삭제하시겠습니까?
+삭제 후 일별 집계에도 자동 반영됩니다.`)) return;
+
+    const targetDate = (target && target.scan_date) ? target.scan_date : S.scanDate;
+    try {
+      const deleted = await window.sceFetch(`return_inbound_logs?id=eq.${encodeURIComponent(logId)}`, {
+        method: 'DELETE',
+        headers: { 'Prefer': 'return=representation' }
+      });
+      if (Array.isArray(deleted) && deleted.length === 0) {
+        toast('삭제 권한이 없거나 이미 삭제된 항목입니다.', 'err');
+        await loadTodayLogs(false);
+        return;
+      }
+      await window.sceFetch('rpc/return_rebuild_daily_summary', {
+        method: 'POST',
+        body: JSON.stringify({
+          p_storerkey: S.storerkey,
+          p_dates: [targetDate]
+        })
+      }).catch(() => {});
+      toast('입고 내역이 삭제되었습니다.');
+      await loadTodayLogs(false);
+    } catch (err) {
+      toast('삭제 실패: ' + err.message, 'err');
     }
   }
 
@@ -1432,7 +1552,46 @@
     if (ok) toast(`${fname} 다운로드 완료`);
   }
 
-  // ================= 탭 4: CS Check =================
+  // ================= 탭 4: CS Check (Scan check 시트 업로드 · 붙여넣기 · 비고 관리) =================
+  function parseDelimitedText(text, delim) {
+    const rows = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+    const s = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (s[i + 1] === '"') { field += '"'; i++; }
+          else { inQuotes = false; }
+        } else {
+          field += ch;
+        }
+      } else {
+        if (ch === '"' && field === '') {
+          inQuotes = true;
+        } else if (ch === delim) {
+          row.push(field);
+          field = '';
+        } else if (ch === '\n') {
+          row.push(field);
+          rows.push(row);
+          row = [];
+          field = '';
+        } else {
+          field += ch;
+        }
+      }
+    }
+    if (field !== '' || row.length > 0) {
+      row.push(field);
+      rows.push(row);
+    }
+    return rows;
+  }
+
   function renderCsTab() {
     const body = document.getElementById('ret-tab-body');
     if (!body) return;
@@ -1440,19 +1599,23 @@
     const q = S.csQuery.trim().toLowerCase();
     const filtered = S.csHolds.filter((c) => {
       if (S.csStatusFilter !== 'ALL' && c.status !== S.csStatusFilter) return false;
-      if (q && !`${c.tracking_no} ${c.order_no} ${c.memo} ${c.brand} ${c.arrived_worker}`.toLowerCase().includes(q)) return false;
+      if (q && !`${c.tracking_no} ${c.order_no} ${c.memo} ${c.note || ''} ${c.brand} ${c.arrived_worker}`.toLowerCase().includes(q)) return false;
       return true;
     }).map((c) => Object.assign({}, c, {
-      _stLabel: c.status === 'WAITING' ? '입고 대기' : (c.status === 'ARRIVED' ? '입고 확인' : '인계 완료')
+      _stLabel: c.status === 'WAITING' ? '입고 대기' : (c.status === 'ARRIVED' ? '입고 확인' : '처리 완료')
     }));
 
     body.innerHTML = `
       <div class="ret-bar" style="align-items:stretch;flex-direction:column;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-          <strong style="font-size:13px;color:var(--ms-navy);">CS Check 등록 (송장번호 / 주문번호 / 전달내용)</strong>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
+          <strong style="font-size:13px;color:var(--ms-navy);">CS Check 등록 (붙여넣기 또는 Scan check 엑셀 업로드)</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <input type="file" id="ret-cs-file" accept=".xlsx,.xls,.csv" style="display:none;" onchange="window._retIn.onCsFileSelected(event)">
+            <button type="button" class="btn btn-navy btn-sm" onclick="document.getElementById('ret-cs-file').click()">Scan check 엑셀 업로드</button>
+          </div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 140px;gap:8px;align-items:stretch;">
-          <textarea id="ret-cs-paste" class="form-control" style="height:76px;padding:8px 10px;font-family:Consolas,monospace;font-size:12px;line-height:1.45;resize:vertical;" placeholder="410001234567&#9;ORD12345&#9;CS 별도 보관 요청"></textarea>
+          <textarea id="ret-cs-paste" class="form-control" style="height:76px;padding:8px 10px;font-family:Consolas,monospace;font-size:12px;line-height:1.45;resize:vertical;" placeholder="간편 입력: 송장번호 [탭] 전달내용 (또는 송장번호 [탭] 주문번호 [탭] 전달내용)&#10;또는 엑셀 Scan check 행을 그대로 복사·붙여넣기 가능"></textarea>
           <button class="btn btn-primary" style="height:auto;font-size:13px;" onclick="window._retIn.submitCsBulk()">일괄 등록</button>
         </div>
       </div>
@@ -1463,9 +1626,12 @@
             <option value="ALL" ${S.csStatusFilter === 'ALL' ? 'selected' : ''}>전체 상태</option>
             <option value="WAITING" ${S.csStatusFilter === 'WAITING' ? 'selected' : ''}>입고 대기</option>
             <option value="ARRIVED" ${S.csStatusFilter === 'ARRIVED' ? 'selected' : ''}>입고 확인</option>
-            <option value="COMPLETED" ${S.csStatusFilter === 'COMPLETED' ? 'selected' : ''}>인계 완료</option>
+            <option value="COMPLETED" ${S.csStatusFilter === 'COMPLETED' ? 'selected' : ''}>처리 완료</option>
           </select>
-          <input type="text" value="${esc(S.csQuery)}" placeholder="송장번호 / 주문번호 / 전달내용 검색" style="width:250px;" oninput="window._retIn.setCsFilter('q', this.value)">
+          <input type="text" value="${esc(S.csQuery)}" placeholder="송장번호 / 주문번호 / Remark / 비고 검색" style="width:270px;" oninput="window._retIn.setCsFilter('q', this.value)">
+        </div>
+        <div class="ret-bar-right">
+          <button type="button" class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.exportCsExcel()">엑셀(.xlsx)</button>
         </div>
       </div>
 
@@ -1481,29 +1647,44 @@
         rows: filtered,
         columns: [
           {
-            key: '_stLabel', label: '상태', width: 92,
+            key: '_stLabel', label: '상태', width: 88,
             renderHtml: (c) => c.status === 'WAITING'
               ? '<span class="ret-chip ret-chip-warn">입고 대기</span>'
-              : (c.status === 'ARRIVED' ? '<span class="ret-chip ret-chip-cs">입고 확인</span>' : '<span class="ret-chip ret-chip-ok">인계 완료</span>')
+              : (c.status === 'ARRIVED' ? '<span class="ret-chip ret-chip-cs">입고 확인</span>' : '<span class="ret-chip ret-chip-ok">처리 완료</span>')
           },
-          { key: 'tracking_no', label: '송장번호', width: 140, renderHtml: (c) => `<strong style="font-family:Consolas,monospace;">${esc(c.tracking_no)}</strong>` },
-          { key: 'brand', label: '브랜드', width: 78, renderHtml: (c) => c.brand ? brandChipHtml(c.brand) : '-' },
+          { key: 'created_at', label: '등록일', width: 92, getValue: (c) => c.created_at ? String(RC().formatDT(c.created_at)).slice(0, 10) : '-', renderHtml: (c) => `<span style="font-size:11.5px;color:var(--text-sub);">${esc(c.created_at ? String(RC().formatDT(c.created_at)).slice(0, 10) : '-')}</span>` },
+          { key: 'tracking_no', label: '송장번호', width: 136, renderHtml: (c) => `<strong style="font-family:Consolas,monospace;">${esc(c.tracking_no)}</strong>` },
+          { key: 'brand', label: '브랜드', width: 72, renderHtml: (c) => c.brand ? brandChipHtml(c.brand) : '-' },
           {
-            key: 'container_id', label: '롤테이너', width: 136,
+            key: 'container_id', label: '롤테이너', width: 132,
             getValue: (c) => c.container_id || '-',
             renderHtml: (c) => c.container_id
               ? `<span class="ret-container-chip">${esc(c.container_id)}</span>`
               : '<span style="color:var(--text-muted);">-</span>'
           },
-          { key: 'order_no', label: '주문번호', width: 130, renderHtml: (c) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(c.order_no || '-')}</span>` },
-          { key: 'memo', label: '전달내용', width: 240, renderHtml: (c) => `<span style="font-weight:700;color:#991B1B;">${esc(c.memo || '-')}</span>` },
-          { key: 'created_at', label: '등록일시', width: 132, getValue: (c) => RC().formatDT(c.created_at), renderHtml: (c) => `<span style="font-size:11.5px;color:var(--text-sub);">${RC().formatDT(c.created_at)}</span>` },
-          { key: 'arrived_at', label: '입고 확인 시각', width: 132, getValue: (c) => RC().formatDT(c.arrived_at), renderHtml: (c) => `<span style="font-size:11.5px;color:#0369A1;font-weight:700;">${RC().formatDT(c.arrived_at)}</span>` },
-          { key: 'arrived_worker', label: '확인 작업자', width: 96, getValue: (c) => c.arrived_worker || '-' },
+          { key: 'order_no', label: '주문번호', width: 118, renderHtml: (c) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(c.order_no || '-')}</span>` },
+          { key: 'memo', label: 'Remark (전달내용)', width: 260, renderHtml: (c) => `<span style="font-weight:700;color:${c.status === 'COMPLETED' ? 'var(--text-sub)' : '#991B1B'};white-space:pre-wrap;line-height:1.35;">${esc(c.memo || '-')}</span>` },
           {
-            key: '_act', label: '관리', width: 145, filterable: false, getValue: () => '',
+            key: 'arrived_at', label: '입고 확인', width: 130,
+            getValue: (c) => c.arrived_at ? `${RC().formatDT(c.arrived_at)} ${c.arrived_worker || ''}` : '-',
+            renderHtml: (c) => c.arrived_at
+              ? `<span style="font-size:11px;color:#0369A1;font-weight:700;">${RC().formatDT(c.arrived_at).slice(5, 16)} ${esc(c.arrived_worker || '')}</span>`
+              : '<span style="color:var(--text-muted);">-</span>'
+          },
+          {
+            key: 'completed_at', label: '처리일자', width: 92,
+            getValue: (c) => c.completed_at ? String(RC().formatDT(c.completed_at)).slice(0, 10) : '-',
+            renderHtml: (c) => `<span style="font-size:11.5px;color:#047857;font-weight:700;">${esc(c.completed_at ? String(RC().formatDT(c.completed_at)).slice(0, 10) : '-')}</span>`
+          },
+          {
+            key: 'note', label: '비고', width: 150,
+            getValue: (c) => c.note || '',
+            renderHtml: (c) => `<span style="font-size:11.5px;color:var(--text-main);cursor:pointer;text-decoration:underline dotted #94A3B8;" title="클릭하여 비고 수정" onclick="window._retIn.editCsNote(${c.id})">${esc(c.note || '입력...')}</span>`
+          },
+          {
+            key: '_act', label: '관리', width: 140, filterable: false, getValue: () => '',
             renderHtml: (c) => `<div style="display:flex;gap:4px;">
-              ${c.status !== 'COMPLETED' ? `<button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.markCsCompleted(${c.id})">인계 완료</button>` : ''}
+              ${c.status !== 'COMPLETED' ? `<button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.markCsCompleted(${c.id})">처리 완료</button>` : ''}
               <button class="btn btn-danger-outline btn-sm" onclick="window._retIn.deleteCsHold(${c.id})">삭제</button>
             </div>`
           }
@@ -1512,33 +1693,116 @@
     }
   }
 
+  async function upsertCsHoldRows(rows) {
+    for (let i = 0; i < rows.length; i += 200) {
+      const slice = rows.slice(i, i + 200);
+      try {
+        await window.sceFetch('return_cs_holds?on_conflict=storerkey,tracking_no', {
+          method: 'POST',
+          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify(slice)
+        });
+      } catch (err) {
+        // SQL v1.6.1 note 컬럼 미적용 환경 호환 폴백
+        if (String(err.message || '').toLowerCase().includes('note')) {
+          const stripped = slice.map((r) => {
+            const copy = Object.assign({}, r);
+            delete copy.note;
+            return copy;
+          });
+          await window.sceFetch('return_cs_holds?on_conflict=storerkey,tracking_no', {
+            method: 'POST',
+            headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+            body: JSON.stringify(stripped)
+          });
+        } else {
+          throw err;
+        }
+      }
+    }
+  }
+
+  function mergeCsCandidate(dedupMap, item) {
+    const prev = dedupMap.get(item.tracking_no);
+    if (!prev) {
+      dedupMap.set(item.tracking_no, item);
+      return;
+    }
+    // 중복 송장 병합: COMPLETED 상태 우선, 비어있지 않은 Remark/비고/주문번호 보완
+    if (item.status === 'COMPLETED' && prev.status !== 'COMPLETED') {
+      prev.status = 'COMPLETED';
+      if (item.completed_at) prev.completed_at = item.completed_at;
+    }
+    if (!prev.order_no && item.order_no) prev.order_no = item.order_no;
+    if (item.memo && (!prev.memo || item.memo.length > prev.memo.length)) prev.memo = item.memo;
+    if (!prev.note && item.note) prev.note = item.note;
+  }
+
   async function submitCsBulk() {
     const ta = document.getElementById('ret-cs-paste');
     const raw = (ta ? ta.value : '').trim();
     if (!raw) { toast('등록할 CS Check 내역을 입력해 주세요.', 'err'); return; }
 
-    const lines = raw.split(/\r?\n/);
+    const delim = raw.includes('\t') ? '\t' : ',';
+    const grid = parseDelimitedText(raw, delim);
     const u = getUser();
     const dedup = new Map();
 
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const parts = trimmed.includes('\t') ? trimmed.split('\t') : trimmed.split(',');
-      const rawTn = (parts[0] || '').trim();
-      if (/^(송장|운송장|tracking)/i.test(rawTn)) continue;
-      const tn = RC().normalizeTracking(rawTn);
+    for (const parts of grid) {
+      if (!parts || !parts.length) continue;
+      const c0 = String(parts[0] || '').trim();
+      const c1 = String(parts[1] || '').trim();
+      if (!c0 && !c1) continue;
+      if (/^(date|날짜|일자|송장|운송장|tracking)/i.test(c0) || /^(운송장|송장|tracking)/i.test(c1)) continue;
+
+      // 패턴 A: Scan check 엑셀 행 그대로 붙여넣기 (Col0=Date, Col1=운송장번호, ..., Col6=처리여부, Col7=처리일자, Col8=Remark, Col9=비고)
+      const firstDate = parseExcelDateYMD(c0);
+      const secondTn = RC().normalizeTracking(c1);
+      if (firstDate && secondTn && /^\d{8,14}$/.test(secondTn) && parts.length >= 7) {
+        const orderNo = String(parts[3] || '').trim();
+        const doneFlag = /^y$/i.test(String(parts[6] || '').trim());
+        const doneDate = parseExcelDateYMD(parts[7]);
+        const memo = String(parts[8] || '').trim();
+        const note = String(parts[9] || '').trim();
+        const cls = RC().classifyTracking(secondTn, S.hanjinMap, S.brandRules);
+        const obj = {
+          storerkey: S.storerkey,
+          tracking_no: secondTn,
+          order_no: orderNo,
+          memo,
+          note,
+          brand: cls.matched ? cls.brand : '',
+          status: doneFlag ? 'COMPLETED' : 'WAITING',
+          created_by: u.login_id || '',
+          created_at: `${firstDate}T09:00:00+09:00`
+        };
+        if (doneFlag) {
+          obj.completed_at = doneDate ? `${doneDate}T18:00:00+09:00` : `${firstDate}T18:00:00+09:00`;
+          obj.completed_by = '기존이관';
+        }
+        mergeCsCandidate(dedup, obj);
+        continue;
+      }
+
+      // 패턴 B: 간편 입력 (송장번호 / 주문번호 / 전달내용 또는 송장번호 / 전달내용)
+      const tn = RC().normalizeTracking(c0);
       if (!tn || tn.length < 6) continue;
 
-      const orderNo = (parts[1] || '').trim();
-      const memo = parts.slice(2).join(' ').trim();
+      let orderNo = '';
+      let memo = '';
+      if (parts.length === 2) {
+        memo = c1;
+      } else {
+        orderNo = c1;
+        memo = parts.slice(2).join(' ').trim();
+      }
       const cls = RC().classifyTracking(tn, S.hanjinMap, S.brandRules);
-
-      dedup.set(tn, {
+      mergeCsCandidate(dedup, {
         storerkey: S.storerkey,
         tracking_no: tn,
         order_no: orderNo,
         memo,
+        note: '',
         brand: cls.matched ? cls.brand : '',
         status: 'WAITING',
         created_by: u.login_id || ''
@@ -1549,20 +1813,148 @@
     if (!rows.length) { toast('유효한 송장번호가 없습니다.', 'err'); return; }
 
     try {
-      for (let i = 0; i < rows.length; i += 200) {
-        await window.sceFetch('return_cs_holds?on_conflict=storerkey,tracking_no', {
-          method: 'POST',
-          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify(rows.slice(i, i + 200))
-        });
-      }
+      await upsertCsHoldRows(rows);
       if (ta) ta.value = '';
       await loadMasters();
       renderTabs();
       renderCsTab();
-      toast(`CS Check ${rows.length}건 등록 완료`);
+      const doneCnt = rows.filter((x) => x.status === 'COMPLETED').length;
+      const waitCnt = rows.length - doneCnt;
+      toast(`CS Check ${rows.length}건 등록 완료 (대기 ${waitCnt} / 처리완료 ${doneCnt})`);
     } catch (err) {
       toast('CS Check 등록 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function onCsFileSelected(e) {
+    const file = e && e.target && e.target.files ? e.target.files[0] : null;
+    if (e && e.target) e.target.value = '';
+    if (!file) return;
+    if (typeof XLSX === 'undefined') {
+      toast('엑셀 파서(XLSX)가 로드되지 않았습니다.', 'err');
+      return;
+    }
+
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array', cellStyles: false, cellFormula: false, cellHTML: false, cellNF: false });
+      const names = wb.SheetNames || [];
+      if (!names.length) { toast('시트가 없는 파일입니다.', 'err'); return; }
+
+      const sheetName =
+        names.find((n) => n.trim().toLowerCase() === 'scan check') ||
+        names.find((n) => n.toLowerCase().includes('check') || n.toLowerCase().includes('cs')) ||
+        names[0];
+
+      const ws = wb.Sheets[sheetName];
+      const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+      if (!aoa || aoa.length < 2) { toast('읽을 데이터가 없습니다.', 'err'); return; }
+
+      const normH = (x) => String(x == null ? '' : x).trim().toLowerCase().replace(/\s+/g, '');
+      let hdrIdx = 0;
+      let colDate = -1, colTrack = -1, colOrder = -1, colDone = -1, colDoneDate = -1, colRemark = -1, colNote = -1;
+
+      for (let r = 0; r < Math.min(5, aoa.length); r++) {
+        const row = aoa[r] || [];
+        let dI = -1, tI = -1, oI = -1, yI = -1, ddI = -1, rmI = -1, nI = -1;
+        for (let c = 0; c < row.length; c++) {
+          const h = normH(row[c]);
+          if (!h) continue;
+          if (dI === -1 && (h === 'date' || h === '날짜' || h === '등록일' || h === '일자')) dI = c;
+          if (tI === -1 && (h === '운송장번호' || h === '송장번호' || h === '반송장' || h === '송장' || h === 'tracking_no')) tI = c;
+          if (oI === -1 && (h === '주문번호' || h === 'order_no' || h === 'orderno')) oI = c;
+          if (yI === -1 && (h === '처리여부' || h === '완료여부' || h === 'status')) yI = c;
+          if (ddI === -1 && (h === '처리일자' || h === '완료일자')) ddI = c;
+          if (rmI === -1 && (h === 'remark' || h === '전달내용' || h === '내용' || h === '사유' || h === 'memo')) rmI = c;
+          if (nI === -1 && (h === '비고' || h === 'note')) nI = c;
+        }
+        if (tI !== -1) {
+          hdrIdx = r;
+          colDate = dI; colTrack = tI; colOrder = oI; colDone = yI; colDoneDate = ddI; colRemark = rmI; colNote = nI;
+          break;
+        }
+      }
+
+      // 헤더 미발견 시 Scan check 기본 컬럼 위치 폴백
+      if (colTrack === -1) {
+        hdrIdx = 0;
+        colDate = 0; colTrack = 1; colOrder = 3; colDone = 6; colDoneDate = 7; colRemark = 8; colNote = 9;
+      }
+
+      const u = getUser();
+      const dedup = new Map();
+      for (let r = hdrIdx + 1; r < aoa.length; r++) {
+        const row = aoa[r];
+        if (!row || !row.length) continue;
+        const rawTn = row[colTrack];
+        const tn = typeof rawTn === 'number' ? Math.round(rawTn).toString() : RC().normalizeTracking(rawTn);
+        if (!tn || tn.length < 6) continue;
+
+        const regDate = colDate >= 0 ? parseExcelDateYMD(row[colDate]) : '';
+        const orderNo = colOrder >= 0 ? String(row[colOrder] == null ? '' : row[colOrder]).trim() : '';
+        const doneRaw = colDone >= 0 ? String(row[colDone] == null ? '' : row[colDone]).trim() : '';
+        const isDone = /^(y|yes|완료|처리완료|o|1)$/i.test(doneRaw);
+        const doneDate = colDoneDate >= 0 ? parseExcelDateYMD(row[colDoneDate]) : '';
+        const memo = colRemark >= 0 ? String(row[colRemark] == null ? '' : row[colRemark]).trim() : '';
+        const note = colNote >= 0 ? String(row[colNote] == null ? '' : row[colNote]).trim() : '';
+
+        const cls = RC().classifyTracking(tn, S.hanjinMap, S.brandRules);
+        const obj = {
+          storerkey: S.storerkey,
+          tracking_no: tn,
+          order_no: orderNo,
+          memo,
+          note,
+          brand: cls.matched ? cls.brand : '',
+          status: isDone ? 'COMPLETED' : 'WAITING',
+          created_by: u.login_id || ''
+        };
+        if (regDate) obj.created_at = `${regDate}T09:00:00+09:00`;
+        if (isDone) {
+          obj.completed_at = doneDate ? `${doneDate}T18:00:00+09:00` : (regDate ? `${regDate}T18:00:00+09:00` : new Date().toISOString());
+          obj.completed_by = '기존이관';
+        }
+        mergeCsCandidate(dedup, obj);
+      }
+
+      const items = Array.from(dedup.values());
+      if (!items.length) {
+        toast(`[${sheetName}] 시트에서 유효한 운송장번호를 찾지 못했습니다.`, 'err');
+        return;
+      }
+
+      const waitCnt = items.filter((x) => x.status !== 'COMPLETED').length;
+      const doneCnt = items.length - waitCnt;
+      if (!confirm(`[${sheetName}] 시트에서 총 ${items.length}건 (입고 대기 ${waitCnt}건 / 처리 완료 ${doneCnt}건)을 인식했습니다.\nCS Check에 일괄 등록할까요?`)) {
+        return;
+      }
+
+      await upsertCsHoldRows(items);
+      await loadMasters();
+      renderTabs();
+      renderCsTab();
+      toast(`CS Check ${items.length}건 업로드 완료 (입고 대기 ${waitCnt} / 처리 완료 ${doneCnt})`);
+    } catch (err) {
+      toast('Scan check 엑셀 업로드 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function editCsNote(id) {
+    const cur = S.csHolds.find((c) => c.id === id);
+    if (!cur) return;
+    const val = prompt(`[${cur.tracking_no}] 비고 입력 (예: 환불처리 완료)`, cur.note || '');
+    if (val === null) return;
+    try {
+      await window.sceFetch(`return_cs_holds?id=eq.${id}`, {
+        method: 'PATCH',
+        headers: { 'Prefer': 'return=minimal' },
+        body: JSON.stringify({ note: val.trim() })
+      });
+      await loadMasters();
+      renderCsTab();
+      toast('비고가 저장되었습니다.');
+    } catch (err) {
+      toast('비고 저장 실패 (SQL v1.6.1 실행 확인): ' + err.message, 'err');
     }
   }
 
@@ -1581,7 +1973,7 @@
       await loadMasters();
       renderTabs();
       renderCsTab();
-      toast('인계 완료 처리되었습니다.');
+      toast('처리 완료되었습니다.');
     } catch (err) {
       toast('처리 실패: ' + err.message, 'err');
     }
@@ -1598,6 +1990,35 @@
     } catch (err) {
       toast('삭제 실패: ' + err.message, 'err');
     }
+  }
+
+  function exportCsExcel() {
+    if (!window.MWMS_TABLE || !S.csHolds.length) {
+      toast('다운로드할 CS Check 데이터가 없습니다.', 'err');
+      return;
+    }
+    const rows = S.csHolds.map((c) => [
+      c.created_at ? String(RC().formatDT(c.created_at)).slice(0, 10) : '',
+      String(c.tracking_no || ''),
+      String(c.brand || ''),
+      String(c.container_id || ''),
+      String(c.order_no || ''),
+      c.status === 'COMPLETED' ? 'Y' : (c.status === 'ARRIVED' ? '입고확인' : ''),
+      c.completed_at ? String(RC().formatDT(c.completed_at)).slice(0, 10) : '',
+      String(c.memo || ''),
+      String(c.note || ''),
+      c.arrived_at ? RC().formatDT(c.arrived_at) : '',
+      String(c.arrived_worker || '')
+    ]);
+    const fname = `Return_CS_Check_${RC().todayYMD()}.xlsx`;
+    const ok = window.MWMS_TABLE.exportSheetsXlsx(fname, [{
+      name: 'Scan_check',
+      headers: ['Date', '운송장번호', '브랜드', '롤테이너', '주문번호', '처리여부', '처리일자', 'Remark', '비고', '입고확인시각', '확인작업자'],
+      rows,
+      textCols: [0, 1, 3, 4, 6, 9],
+      colWidths: [12, 16, 9, 20, 15, 10, 12, 36, 20, 19, 12]
+    }]);
+    if (ok) toast(`${fname} 다운로드 완료`);
   }
 
   // ================= 모달 1: 한진 리스트 업로드 & 미입고 확인 =================
@@ -2759,6 +3180,7 @@
             <button id="ret-st-RULES" class="btn btn-navy btn-sm" onclick="window._retIn.switchSettingsTab('RULES')">대역대 · 계약번호</button>
             <button id="ret-st-CONTAINER" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('CONTAINER')">롤테이너 QR</button>
             <button id="ret-st-BARCODE" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('BARCODE')">브랜드 바코드 출력</button>
+            <button id="ret-st-LEGACY" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('LEGACY')">기존 엑셀 이관</button>
             <button id="ret-st-SYS" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('SYS')">RDT 접속 · 용량 관리</button>
           </div>
           <div id="ret-settings-body"></div>
@@ -2781,13 +3203,14 @@
 
   function switchSettingsTab(tab) {
     S.settingsTab = tab;
-    ['RULES', 'CONTAINER', 'BARCODE', 'SYS'].forEach((t) => {
+    ['RULES', 'CONTAINER', 'BARCODE', 'LEGACY', 'SYS'].forEach((t) => {
       const b = document.getElementById('ret-st-' + t);
       if (b) b.className = 'btn btn-sm ' + (t === tab ? 'btn-navy' : 'btn-outline');
     });
     if (tab === 'RULES') renderSettingsRules();
     else if (tab === 'CONTAINER') renderSettingsContainer();
     else if (tab === 'BARCODE') renderSettingsBarcode();
+    else if (tab === 'LEGACY') renderSettingsLegacy();
     else renderSettingsSys();
   }
 
@@ -3315,6 +3738,509 @@ ${items.map((it, i) => `
     win.document.close();
   }
 
+  // ================= 설정 탭: 기존 엑셀 이력 일괄 이관 =================
+  function parseExcelDateYMD(val) {
+    if (val === null || val === undefined || val === '') return '';
+    if (val instanceof Date && !isNaN(val.getTime())) {
+      const p = (n) => String(n).padStart(2, '0');
+      return `${val.getFullYear()}-${p(val.getMonth() + 1)}-${p(val.getDate())}`;
+    }
+    if (typeof val === 'number' && val > 25000 && val < 80000) {
+      const ms = Date.UTC(1899, 11, 30) + Math.round(val) * 86400000;
+      const d = new Date(ms);
+      if (!isNaN(d.getTime())) {
+        const p = (n) => String(n).padStart(2, '0');
+        return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+      }
+    }
+    const s = String(val).trim();
+    // YYYY-MM-DD / YYYY.M.D / YYYY/M/D
+    let m = s.match(/^(\d{4})[\-\.\/](\d{1,2})[\-\.\/](\d{1,2})/);
+    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    // MM-DD-YYYY / M/D/YYYY (예: 11-26-2026, 12-3-2026)
+    m = s.match(/^(\d{1,2})[\-\.\/](\d{1,2})[\-\.\/](\d{4})$/);
+    if (m) {
+      const mo = parseInt(m[1], 10), da = parseInt(m[2], 10);
+      if (mo >= 1 && mo <= 12 && da >= 1 && da <= 31) {
+        return `${m[3]}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
+      }
+    }
+    // YYYYMMDD
+    m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    // YY-MM-DD
+    m = s.match(/^(\d{2})[\-\.\/](\d{1,2})[\-\.\/](\d{1,2})/);
+    if (m) return `20${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    return '';
+  }
+
+  function normalizeLegacyBrand(raw) {
+    const s = String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!s || s === 'ERROR' || s === '#N/A' || s === '#REF!' || s === '#VALUE!' || s === 'ERR' || s === '미인식' || s === '-') {
+      return '';
+    }
+    if (s === 'HM' || s === 'H&M' || s === '에이치엠') return 'HM';
+    if (s === 'COS' || s === '코스') return 'COS';
+    if (s === 'ARK' || s === 'ARKET' || s === '아르켓') return 'ARK';
+    if (s === 'AOS' || s === '&OTHER' || s === '&OTHERSTORIES' || s === 'ANDOTHER' || s === '앤아더' || s === '앤아더스토리즈') return 'AOS';
+    return '';
+  }
+
+  function inferLegacyCarrier(brand, trackingNo) {
+    const cls = RC().classifyTracking(trackingNo, S.hanjinMap, S.brandRules);
+    if (cls.matched) return cls.carrier;
+    if (brand === 'ARK' || brand === 'AOS') return '한진';
+    if (brand === 'HM' || brand === 'COS') return '롯데';
+    return '미확인';
+  }
+
+  function parseLegacySheet(wb, sheetName) {
+    const ws = wb.Sheets[sheetName];
+    if (!ws) return [];
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+    if (!aoa || !aoa.length) return [];
+
+    // 1) 헤더 행 탐색 (상위 5행 내에서 '날짜/일자' + '송장/반송장' 탐색)
+    let startDataRow = 1;
+    let colDate = -1, colTrack = -1, colCheck = -1, colFallbackBrand = -1, colBrand = -1;
+    const normH = (x) => String(x == null ? '' : x).trim().toLowerCase().replace(/\s+/g, '');
+
+    for (let r = 0; r < Math.min(5, aoa.length); r++) {
+      const row = aoa[r] || [];
+      let dIdx = -1, dAlt = -1, tIdx = -1, cIdx = -1, fbIdx = -1, bIdx = -1;
+      for (let c = 0; c < row.length; c++) {
+        const h = normH(row[c]);
+        if (!h) continue;
+        if (dIdx === -1 && (h === '날짜' || h === '입고일자' || h === '일자' || h === 'scan_date')) dIdx = c;
+        else if (dAlt === -1 && h === 'date') dAlt = c;
+        if (tIdx === -1 && (h === '반송장' || h === '송장번호' || h === '운송장번호' || h === '송장' || h === 'tracking_no')) tIdx = c;
+        if (cIdx === -1 && (h === '체크' || h === 'check')) cIdx = c;
+        if (fbIdx === -1 && (h === '미인식브랜드' || h.includes('미인식'))) fbIdx = c;
+        if (bIdx === -1 && (h === '브랜드명' || h === '브랜드' || h === 'brand')) bIdx = c;
+      }
+      if (tIdx !== -1 && (dIdx !== -1 || dAlt !== -1)) {
+        startDataRow = r + 1;
+        colDate = dIdx !== -1 ? dIdx : dAlt;
+        colTrack = tIdx;
+        colCheck = cIdx;
+        colFallbackBrand = fbIdx;
+        colBrand = bIdx;
+        break;
+      }
+    }
+
+    // 2) 헤더 미발견 시: 첫 행이 바로 데이터(헤더 없는 3열 '일자, 송장, 브랜드' 등)인지 자동 판별
+    if (colDate === -1 || colTrack === -1) {
+      const r0 = aoa[0] || [];
+      const firstIsData = !!parseExcelDateYMD(r0[0]) && String(r0[1] || '').replace(/\D/g, '').length >= 6;
+      startDataRow = firstIsData ? 0 : 1;
+      const sample = aoa[startDataRow] || r0;
+      colDate = 0;
+      colTrack = 1;
+      if (sample.length <= 3) {
+        // 3열 간편 양식 (A:일자, B:송장, C:브랜드) 또는 2열 (A:일자, B:송장)
+        colCheck = -1;
+        colFallbackBrand = -1;
+        colBrand = sample.length >= 3 ? 2 : -1;
+      } else {
+        // 원본 5열+ 양식 (A:날짜, B:반송장, C:체크, D:미인식 브랜드, E:브랜드 명)
+        colCheck = 2;
+        colFallbackBrand = 3;
+        colBrand = 4;
+      }
+    }
+
+    const parsed = [];
+    for (let r = startDataRow; r < aoa.length; r++) {
+      const row = aoa[r];
+      if (!row || !row.length) continue;
+      const scanDate = parseExcelDateYMD(row[colDate]);
+      const rawTrack = row[colTrack];
+      let trackStr = '';
+      if (typeof rawTrack === 'number') {
+        trackStr = Math.round(rawTrack).toString();
+      } else {
+        trackStr = RC().normalizeTracking(rawTrack);
+      }
+      if (!scanDate || !trackStr || trackStr.length < 6) continue;
+
+      const rawBrand = colBrand >= 0 ? String(row[colBrand] == null ? '' : row[colBrand]).trim() : '';
+      const rawFallback = colFallbackBrand >= 0 ? String(row[colFallbackBrand] == null ? '' : row[colFallbackBrand]).trim() : '';
+      const checkVal = colCheck >= 0 ? String(row[colCheck] == null ? '' : row[colCheck]).trim() : '';
+
+      // 1) 브랜드 명 -> 2) 미인식 브랜드 수동 기입 -> 3) ERROR 여부 판정
+      let brand = normalizeLegacyBrand(rawBrand) || normalizeLegacyBrand(rawFallback);
+      const isErrText = /^(ERROR|#N\/A|#REF!|#VALUE!|ERR)$/i.test(rawBrand.trim());
+      let isError = false;
+
+      if (!brand) {
+        if (isErrText) {
+          isError = true;
+          brand = '미분류';
+        } else {
+          const cls = RC().classifyTracking(trackStr, S.hanjinMap, S.brandRules);
+          brand = cls.matched ? cls.brand : '미분류';
+        }
+      }
+
+      parsed.push({
+        scan_date: scanDate,
+        tracking_no: trackStr,
+        brand,
+        carrier: inferLegacyCarrier(brand, trackStr),
+        isError,
+        checkVal
+      });
+    }
+    return parsed;
+  }
+
+  function computeLegacyFilteredList() {
+    const L = S.legacy;
+    const fromD = L.filterFrom || '';
+    const toD = L.filterTo || '';
+    const seen = new Set();
+    const out = [];
+    let errExcluded = 0;
+    let dupExcluded = 0;
+    let dateExcluded = 0;
+    const counts = { HM: 0, COS: 0, ARK: 0, AOS: 0, 미분류: 0 };
+
+    for (let i = 0; i < L.rawRows.length; i++) {
+      const r = L.rawRows[i];
+      if ((fromD && r.scan_date < fromD) || (toD && r.scan_date > toD)) {
+        dateExcluded++;
+        continue;
+      }
+      if (L.excludeError && r.isError) {
+        errExcluded++;
+        continue;
+      }
+      if (L.dedupFile) {
+        const key = `${r.scan_date}||${r.tracking_no}`;
+        if (seen.has(key)) {
+          dupExcluded++;
+          continue;
+        }
+        seen.add(key);
+      }
+      out.push(r);
+      if (counts[r.brand] !== undefined) counts[r.brand]++;
+      else counts['미분류']++;
+    }
+    return { rows: out, counts, errExcluded, dupExcluded, dateExcluded };
+  }
+
+  async function onLegacyFileSelected(e) {
+    const file = e && e.target && e.target.files ? e.target.files[0] : (e && e.dataTransfer && e.dataTransfer.files ? e.dataTransfer.files[0] : null);
+    if (e && e.target) e.target.value = '';
+    if (!file) return;
+    if (typeof XLSX === 'undefined') {
+      toast('엑셀 파서(XLSX)가 로드되지 않았습니다.', 'err');
+      return;
+    }
+
+    const body = document.getElementById('ret-settings-body');
+    if (body) {
+      body.innerHTML = `<div style="padding:36px 20px;text-align:center;color:var(--ms-navy);font-weight:800;">
+        "${esc(file.name)}" 파일을 분석하는 중입니다...<br>
+        <span style="font-size:12px;font-weight:600;color:var(--text-sub);display:inline-block;margin-top:6px;">용량이 큰 엑셀 파일은 5~15초 정도 걸릴 수 있습니다.</span>
+      </div>`;
+    }
+
+    // 브라우저 UI 페인트 직후 무거운 파싱 수행
+    setTimeout(async () => {
+      try {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, {
+          type: 'array',
+          cellStyles: false,
+          cellFormula: false,
+          cellHTML: false,
+          cellNF: false
+        });
+        const names = wb.SheetNames || [];
+        if (!names.length) throw new Error('시트가 없는 파일입니다.');
+
+        // 우선순위: 통합 스캔 시트 원본 -> 통합 스캔 시트 -> '스캔' 포함 -> 첫 번째 시트
+        const preferred =
+          names.find((n) => n.trim() === '통합 스캔 시트 원본') ||
+          names.find((n) => n.trim() === '통합 스캔 시트') ||
+          names.find((n) => n.includes('스캔')) ||
+          names[0];
+
+        S.legacy.fileName = file.name;
+        S.legacy.workbook = wb;
+        S.legacy.sheetNames = names;
+        S.legacy.lastResult = null;
+        selectLegacySheet(preferred);
+      } catch (err) {
+        toast('파일 읽기 실패: ' + err.message, 'err');
+        renderSettingsLegacy();
+      }
+    }, 60);
+  }
+
+  function selectLegacySheet(sheetName) {
+    const L = S.legacy;
+    if (!L.workbook) return;
+    L.selectedSheet = sheetName;
+    L.rawRows = parseLegacySheet(L.workbook, sheetName);
+    L.lastResult = null;
+
+    let minD = '', maxD = '';
+    for (let i = 0; i < L.rawRows.length; i++) {
+      const d = L.rawRows[i].scan_date;
+      if (!minD || d < minD) minD = d;
+      if (!maxD || d > maxD) maxD = d;
+    }
+    L.minDate = minD;
+    L.maxDate = maxD;
+    L.filterFrom = minD;
+    L.filterTo = maxD;
+    renderSettingsLegacy();
+  }
+
+  function updateLegacyOption(key, val) {
+    const L = S.legacy;
+    if (key === 'from') L.filterFrom = val;
+    else if (key === 'to') L.filterTo = val;
+    else if (key === 'excludeError') L.excludeError = !!val;
+    else if (key === 'dedupFile') L.dedupFile = !!val;
+    else if (key === 'skipDbExisting') L.skipDbExisting = !!val;
+    renderSettingsLegacy();
+  }
+
+  function clearLegacyState() {
+    S.legacy.fileName = '';
+    S.legacy.workbook = null;
+    S.legacy.sheetNames = [];
+    S.legacy.selectedSheet = '';
+    S.legacy.rawRows = [];
+    S.legacy.minDate = '';
+    S.legacy.maxDate = '';
+    S.legacy.filterFrom = '';
+    S.legacy.filterTo = '';
+    S.legacy.lastResult = null;
+    renderSettingsLegacy();
+  }
+
+  async function runLegacyImport() {
+    const L = S.legacy;
+    if (L.uploading) return;
+    const prep = computeLegacyFilteredList();
+    if (!prep.rows.length) {
+      toast('이관할 대상 행이 없습니다.', 'err');
+      return;
+    }
+
+    const datesArr = Array.from(new Set(prep.rows.map((r) => r.scan_date))).sort();
+    const ok = confirm(
+      `총 ${prep.rows.length.toLocaleString()}건 (${datesArr[0]} ~ ${datesArr[datesArr.length - 1]}, ${datesArr.length}일치)을 DB로 이관합니다.\n\n` +
+      `- RDT 재전송 안 함(완료 처리)\n` +
+      `- 작업자 생산성 통계에서 자동 제외\n` +
+      `- 일별 현황 자동 재집계\n\n진행하시겠습니까?`
+    );
+    if (!ok) return;
+
+    L.uploading = true;
+    L.progressDone = 0;
+    L.progressTotal = prep.rows.length;
+    L.lastResult = null;
+    renderSettingsLegacy();
+
+    const BATCH_SIZE = 500;
+    let totalInserted = 0;
+    let totalSkipped = 0;
+
+    try {
+      for (let i = 0; i < prep.rows.length; i += BATCH_SIZE) {
+        const chunk = prep.rows.slice(i, i + BATCH_SIZE).map((r) => ({
+          scan_date: r.scan_date,
+          tracking_no: r.tracking_no,
+          brand: r.brand,
+          carrier: r.carrier
+        }));
+        const res = await window.sceFetch('rpc/return_import_legacy_batch', {
+          method: 'POST',
+          body: JSON.stringify({
+            p_storerkey: S.storerkey,
+            p_rows: chunk,
+            p_skip_existing: !!L.skipDbExisting
+          })
+        });
+        totalInserted += Number(res && res.inserted) || 0;
+        totalSkipped += Number(res && res.skipped) || 0;
+        L.progressDone = Math.min(prep.rows.length, i + chunk.length);
+        const barEl = document.getElementById('ret-leg-prog-fill');
+        const txtEl = document.getElementById('ret-leg-prog-txt');
+        if (barEl) barEl.style.width = Math.round((L.progressDone / L.progressTotal) * 100) + '%';
+        if (txtEl) txtEl.textContent = `업로드 중... ${L.progressDone.toLocaleString()} / ${L.progressTotal.toLocaleString()}건 (신규 ${totalInserted.toLocaleString()} · 중복 ${totalSkipped.toLocaleString()})`;
+      }
+
+      const txtEl = document.getElementById('ret-leg-prog-txt');
+      if (txtEl) txtEl.textContent = `일별 현황(${datesArr.length}일) 재집계 중...`;
+
+      await window.sceFetch('rpc/return_rebuild_daily_summary', {
+        method: 'POST',
+        body: JSON.stringify({
+          p_storerkey: S.storerkey,
+          p_dates: datesArr
+        })
+      });
+
+      L.uploading = false;
+      L.lastResult = {
+        inserted: totalInserted,
+        skipped: totalSkipped,
+        datesCount: datesArr.length,
+        rangeText: `${datesArr[0]} ~ ${datesArr[datesArr.length - 1]}`
+      };
+      // 메모리 절약 위해 워크북 해제
+      L.workbook = null;
+      L.rawRows = [];
+      renderSettingsLegacy();
+      toast(`기존 내역 이관 완료 (신규 ${totalInserted.toLocaleString()}건 / 중복 건너뜀 ${totalSkipped.toLocaleString()}건)`);
+      await loadTodayLogs(false);
+    } catch (err) {
+      L.uploading = false;
+      renderSettingsLegacy();
+      toast('기존 내역 이관 실패: ' + err.message, 'err');
+    }
+  }
+
+  function renderSettingsLegacy() {
+    const body = document.getElementById('ret-settings-body');
+    if (!body) return;
+    const L = S.legacy;
+
+    if (L.uploading) {
+      const pct = L.progressTotal > 0 ? Math.round((L.progressDone / L.progressTotal) * 100) : 0;
+      body.innerHTML = `
+        <div style="padding:26px 16px;text-align:center;background:#F8FAFC;border:1px solid var(--border);border-radius:6px;">
+          <div style="font-size:14px;font-weight:900;color:var(--ms-navy);margin-bottom:10px;">기존 엑셀 내역 DB 이관 진행 중</div>
+          <div style="width:100%;height:12px;background:#E2E8F0;border-radius:99px;overflow:hidden;margin-bottom:8px;">
+            <div id="ret-leg-prog-fill" style="height:100%;width:${pct}%;background:linear-gradient(90deg,#0284C7,#10B981);transition:width 0.15s;"></div>
+          </div>
+          <div id="ret-leg-prog-txt" style="font-size:12.5px;font-weight:700;color:var(--text-sub);">
+            업로드 중... ${L.progressDone.toLocaleString()} / ${L.progressTotal.toLocaleString()}건
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:8px;">완료될 때까지 창을 닫지 마세요.</div>
+        </div>
+      `;
+      return;
+    }
+
+    let resultHtml = '';
+    if (L.lastResult) {
+      const r = L.lastResult;
+      resultHtml = `
+        <div style="padding:12px 14px;border-radius:6px;background:#ECFDF5;border:1.5px solid #10B981;color:#065F46;margin-bottom:12px;font-size:12.5px;line-height:1.55;">
+          <strong>이관 완료!</strong> (${esc(r.rangeText)} · ${r.datesCount}일치)<br>
+          신규 등록: <strong>${r.inserted.toLocaleString()}건</strong> · 기존 중복 건너뜀: <strong>${r.skipped.toLocaleString()}건</strong><br>
+          <span style="font-size:11.5px;color:#047857;">[송장 검색] 및 [일별 현황] 탭에서 바로 조회할 수 있습니다.</span>
+        </div>
+      `;
+    }
+
+    if (!L.workbook) {
+      body.innerHTML = `
+        ${resultHtml}
+        <div id="ret-leg-drop" class="ret-dropzone" onclick="document.getElementById('ret-leg-file').click()" style="padding:22px 16px;">
+          <input type="file" id="ret-leg-file" accept=".xlsx,.xls,.csv" style="display:none;" onchange="window._retIn.onLegacyFileSelected(event)">
+          <div style="font-size:14.5px;font-weight:900;color:var(--ms-navy);margin-bottom:4px;">기존 반품 스캔 엑셀(.xlsx / .csv) 선택 또는 드래그</div>
+          <div style="font-size:12px;color:var(--text-sub);line-height:1.5;">
+            <strong>일자 · 송장 · 브랜드</strong> 3열만 만든 파일(헤더 유/무 무관) 또는 <strong>통합 스캔 시트 원본</strong>을 모두 자동 인식합니다.<br>
+            <span style="color:#0369A1;">※ 새 엑셀에 <code>일자 / 송장 / 브랜드</code> 3열만 값 붙여넣기(또는 CSV 저장)해서 올리면 가장 빠릅니다.</span>
+          </div>
+        </div>
+
+        <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:6px;padding:10px 12px;font-size:12px;color:var(--text-sub);line-height:1.6;">
+          <strong style="color:var(--ms-navy);">이관 시 자동 안전 처리</strong><br>
+          • <strong>RDT 미전송:</strong> 과거 이력은 <code>SKIPPED(완료)</code>로 저장되어 RDT로 중복 전송되지 않습니다.<br>
+          • <strong>생산성 보호:</strong> 작업자가 <code>기존이관(LEGACY)</code>으로 구분되어 실제 작업자 UPH에 섞이지 않습니다.<br>
+          • <strong>일별 집계 동기화:</strong> 이관 완료 시 해당 일자의 <code>일별 현황</code> 및 추이 차트가 자동 재계산됩니다.
+        </div>
+      `;
+      const dz = document.getElementById('ret-leg-drop');
+      if (dz) {
+        dz.ondragover = (ev) => { ev.preventDefault(); dz.classList.add('dragover'); };
+        dz.ondragleave = () => dz.classList.remove('dragover');
+        dz.ondrop = (ev) => {
+          ev.preventDefault();
+          dz.classList.remove('dragover');
+          onLegacyFileSelected(ev);
+        };
+      }
+      return;
+    }
+
+    const prep = computeLegacyFilteredList();
+    const sheetOpts = L.sheetNames.map((n) => `<option value="${esc(n)}" ${n === L.selectedSheet ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    const totalErrInRaw = L.rawRows.filter((r) => r.isError).length;
+
+    body.innerHTML = `
+      ${resultHtml}
+      <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:6px;padding:12px 14px;margin-bottom:10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <div style="font-size:13px;font-weight:900;color:var(--ms-navy);">
+            파일: ${esc(L.fileName)} <span style="font-weight:700;color:var(--text-sub);">(원본 인식 ${L.rawRows.length.toLocaleString()}행)</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="window._retIn.clearLegacyState()">다른 파일 선택</button>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <label style="display:block;font-size:11px;font-weight:700;margin-bottom:3px;">대상 시트</label>
+            <select class="form-control" style="height:32px;min-width:170px;" onchange="window._retIn.selectLegacySheet(this.value)">${sheetOpts}</select>
+          </div>
+          <div>
+            <label style="display:block;font-size:11px;font-weight:700;margin-bottom:3px;">이관 시작일</label>
+            <input type="date" class="form-control" style="height:32px;width:136px;" value="${esc(L.filterFrom)}" onchange="window._retIn.updateLegacyOption('from', this.value)">
+          </div>
+          <div>
+            <label style="display:block;font-size:11px;font-weight:700;margin-bottom:3px;">이관 종료일</label>
+            <input type="date" class="form-control" style="height:32px;width:136px;" value="${esc(L.filterTo)}" onchange="window._retIn.updateLegacyOption('to', this.value)">
+          </div>
+        </div>
+
+        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;font-weight:700;color:var(--text-main);">
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="checkbox" ${L.excludeError ? 'checked' : ''} onchange="window._retIn.updateLegacyOption('excludeError', this.checked)">
+            <span>브랜드 'ERROR' 행 제외 (${totalErrInRaw.toLocaleString()}건)</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="checkbox" ${L.dedupFile ? 'checked' : ''} onchange="window._retIn.updateLegacyOption('dedupFile', this.checked)">
+            <span>파일 내 (일자+송장) 중복 제거</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="checkbox" ${L.skipDbExisting ? 'checked' : ''} onchange="window._retIn.updateLegacyOption('skipDbExisting', this.checked)">
+            <span>DB 기등록 (일자+송장) 건너뛰기</span>
+          </label>
+        </div>
+      </div>
+
+      <div style="background:#FFFFFF;border:1.5px solid #BFDBFE;border-radius:6px;padding:12px 14px;margin-bottom:10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <strong style="font-size:13.5px;color:#0369A1;">이관 예정: 총 ${prep.rows.length.toLocaleString()}건</strong>
+          <span style="font-size:11.5px;color:var(--text-sub);">
+            제외됨 — ERROR ${prep.errExcluded.toLocaleString()} · 파일중복 ${prep.dupExcluded.toLocaleString()}${prep.dateExcluded > 0 ? ` · 기간외 ${prep.dateExcluded.toLocaleString()}` : ''}
+          </span>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;font-weight:800;margin-bottom:12px;">
+          <span style="color:#991B1B;">HM: ${prep.counts.HM.toLocaleString()}</span>
+          <span style="color:#0F172A;">COS: ${prep.counts.COS.toLocaleString()}</span>
+          <span style="color:#14532D;">ARK: ${prep.counts.ARK.toLocaleString()}</span>
+          <span style="color:#5B21B6;">AOS: ${prep.counts.AOS.toLocaleString()}</span>
+          <span style="color:#64748B;">미분류: ${prep.counts['미분류'].toLocaleString()}</span>
+        </div>
+        <button class="btn btn-primary" style="width:100%;height:38px;font-size:13.5px;" ${prep.rows.length === 0 ? 'disabled' : ''} onclick="window._retIn.runLegacyImport()">
+          ${prep.rows.length.toLocaleString()}건 DB 이관 실행
+        </button>
+      </div>
+    `;
+  }
+
   function renderSettingsSys() {
     const body = document.getElementById('ret-settings-body');
     body.innerHTML = `
@@ -3505,9 +4431,12 @@ ${items.map((it, i) => `
     onScanDateChange: async (val) => {
       if (!val) return;
       S.scanDate = val;
+      S.dupOnlyFilter = false;
       await loadTodayLogs(false);
     },
+    toggleDupOnlyFilter,
     changeLogBrand,
+    deleteInboundLog,
     reassignPendingToMe,
     exportTodayExcel,
 
@@ -3563,8 +4492,11 @@ ${items.map((it, i) => `
       else if (k === 'q') S.csQuery = v;
       renderCsTab();
     },
+    onCsFileSelected,
+    editCsNote,
     markCsCompleted,
     deleteCsHold,
+    exportCsExcel,
 
     // 한진 리스트 모달
     openHanjinModal,
@@ -3616,6 +4548,11 @@ ${items.map((it, i) => `
     printRolltainerA4Qr,
     onQrPrintDateChange,
     resetQrNextSeqForDate,
+    onLegacyFileSelected,
+    selectLegacySheet,
+    updateLegacyOption,
+    clearLegacyState,
+    runLegacyImport,
     saveRdtConnConfig,
     runManualCleanup
   };

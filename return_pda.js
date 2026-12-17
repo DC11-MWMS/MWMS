@@ -1,8 +1,8 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.4.3)
+// DC11 MWMS - Return > 입고 Scan PDA Module (return_pda.js v1.4.4)
 // - Zebra PDA / 모바일 화이트톤(Light Mode) 전용 고속 연속 스캔
 // - 1회 스캔: 입고 증빙 + 브랜드 자동 분류 + CS Check + RDT Get Digital RET 큐 적재
-// - 다중 파셀(중복 송장): 3초 이내 자동 차단 / 3초 초과 자동 별도 파셀 추가 입고(+1)
+// - 중복 차단 룰 없음: 모든 스캔 즉시 허용 (PC 리스트에서 중복 확인 및 관리자 삭제)
 // - 롤테이너 QR 슬롯 모드 (설정 ON 시 활성):
 //   1) 브랜드 QR(RT-HM-YYYY-MM-DD-001) 원스캔 즉시 지정·교체
 //   2) 동일 QR 재스캔 시 자동 마감(슬롯 해제) -> 다음 송장 스캔 시 새 QR 스캔 안내 팝업
@@ -605,7 +605,7 @@
       const p = R.pendingContainerParcel;
       R.pendingContainerParcel = null;
       closePdaContainerModal(true);
-      await commitPdaInbound(p.trackingNo, p.carrier, p.brand, p.source, false);
+      await commitPdaInbound(p.trackingNo, p.carrier, p.brand, p.source, true);
       return;
     }
 
@@ -820,7 +820,7 @@
       return;
     }
 
-    await commitPdaInboundWithContainerCheck(trackingNo, cls.carrier, cls.brand, cls.source, false);
+    await commitPdaInboundWithContainerCheck(trackingNo, cls.carrier, cls.brand, cls.source, true);
   }
 
   async function commitPdaInboundWithContainerCheck(trackingNo, carrier, brand, source, allowDuplicate) {
@@ -857,7 +857,7 @@
           p_worker_id: u ? u.login_id : 'PDA',
           p_worker_name: getWorkerName() || 'PDA',
           p_container_id: containerId,
-          p_allow_duplicate: !!allowDuplicate
+          p_allow_duplicate: allowDuplicate !== false
         })
       });
 
@@ -898,14 +898,7 @@
         } else {
           setStatus(`[${m.label}] 입고 완료`, '#15803D');
         }
-      } else if (res && res.code === 'DOUBLE_SCAN') {
-        RC().stopTTS();
-        RC().playDupBeep();
-        triggerCardFlash('#FDE68A', 280);
-        setHeroState('#FEF3C7', '#D97706', '#78350F', '연속 중복 차단', '이미 방금 스캔됨', trackingNo);
-        setStatus('3초 이내 중복 스캔 자동 차단됨', '#B45309');
-      } else if (res && (res.code === 'DUPLICATE_SAME_DAY' || res.code === 'DUPLICATE') && !allowDuplicate) {
-        // 3초 초과 중복 건은 버튼 선택 없이 자동으로 별도 파셀(+1) 입고 처리
+      } else if (res && (res.code === 'DOUBLE_SCAN' || res.code === 'DUPLICATE_SAME_DAY' || res.code === 'DUPLICATE') && allowDuplicate === false) {
         await commitPdaInbound(trackingNo, carrier, brand, source, true);
         return;
       } else {
@@ -996,7 +989,7 @@
     if (!tn) { focusScanInput(); return; }
     const isManual = brand !== '미분류';
     const carrier = (brand === 'ARK' || brand === 'AOS') ? '한진' : ((brand === 'HM' || brand === 'COS') ? '롯데' : '미확인');
-    await commitPdaInboundWithContainerCheck(tn, carrier, brand, isManual ? 'MANUAL' : 'UNCLASSIFIED', false);
+    await commitPdaInboundWithContainerCheck(tn, carrier, brand, isManual ? 'MANUAL' : 'UNCLASSIFIED', true);
   }
 
   function cancelPdaUnclassModal() {
