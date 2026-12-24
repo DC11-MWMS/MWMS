@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.5.1 - 생산성 현황 관리자(ADMIN/MANAGER) 전용 제한)
+// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.5.2 - 기출고(status 9) 미검수 자동 제외 · 생산성 현황 관리자 전용 제한)
 // - TodayMbol 기준 당일 출고 매장별 Pack Confirm 토트 검수 현황
 // - 현황 갱신(원격 SQL 브릿지 B2B_SHIP_SYNC) / 인시던스 분리 / 검수 이력
 // - 송장 필수 매장 설정(기본 KR0060) / 고객 증빙용 4시트 엑셀(.xlsx) 다운로드
@@ -532,12 +532,22 @@
     S.logs = bk.logs;
   }
 
+  function isShippedStatusOnly(statusStr) {
+    const parts = String(statusStr || '').split(',').map((p) => p.trim()).filter(Boolean);
+    return parts.length > 0 && parts.every((p) => p === '9');
+  }
+
+  function isExcludedShippedTote(t) {
+    return !t.is_checked && isShippedStatusOnly(t.status_codes);
+  }
+
   function rebuildActiveDatasets() {
     const regTotes = [], ncgTotes = [];
     const regIncs = [], ncgIncs = [];
     const toteTrackMap = new Map();
 
     (S.rawTotes || []).forEach((t) => {
+      if (isExcludedShippedTote(t)) return;
       const tr = getTrackOfOrderGroup(t.ordergroup);
       const id = String(t.dropid || '').trim().toUpperCase();
       if (id) toteTrackMap.set(id, tr || 'INACTIVE');
@@ -546,6 +556,7 @@
     });
 
     (S.rawIncidents || []).forEach((i) => {
+      if (isShippedStatusOnly(i.status_code)) return;
       const tr = getTrackOfOrderGroup(i.ordergroup);
       const dId = String(i.dropid || '').trim().toUpperCase();
       const cId = String(i.caseid || '').trim().toUpperCase();

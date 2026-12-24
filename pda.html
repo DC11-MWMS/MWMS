@@ -6131,6 +6131,15 @@
       return track === 'NCG' ? 'NCG' : '일반';
     }
 
+    function isB2bShippedStatusOnly(statusStr) {
+      var parts = String(statusStr || '').split(',').map(function(p) { return p.trim(); }).filter(Boolean);
+      return parts.length > 0 && parts.every(function(p) { return p === '9'; });
+    }
+
+    function isB2bExcludedShippedTote(t) {
+      return !t.is_checked && isB2bShippedStatusOnly(t.status_codes);
+    }
+
     function isB2bOgActive(og) {
       var k = String(og || '').trim().toUpperCase();
       if (!k) return true;
@@ -6319,7 +6328,7 @@
         var chunk = await window.sceFetch(
           'b2b_ship_totes?storerkey=eq.' + encodeURIComponent(b2bState.storerkey)
           + '&ship_date=eq.' + encodeURIComponent(b2bState.shipDate)
-          + '&select=store_code,mbolkey,ordergroup,ctn_type,is_checked,extra_qty&order=store_code.asc',
+          + '&select=store_code,mbolkey,ordergroup,ctn_type,is_checked,extra_qty,status_codes&order=store_code.asc',
           { headers: { 'Range-Unit': 'items', 'Range': from + '-' + (from + pageSize - 1) } }
         );
         if (!Array.isArray(chunk) || !chunk.length) break;
@@ -6341,6 +6350,7 @@
       var curTrack = b2bState.activeTrack === 'NCG' ? 'NCG' : 'REGULAR';
 
       (b2bState.rawTotesCache || []).forEach(function(t) {
+        if (isB2bExcludedShippedTote(t)) return;
         var tr = getB2bOrderGroupTrack(t.ordergroup);
         if (!tr) return;
         stats[tr].total += 1;
@@ -6786,11 +6796,12 @@
           'b2b_ship_totes?storerkey=eq.' + encodeURIComponent(b2bState.storerkey)
           + '&ship_date=eq.' + encodeURIComponent(b2bState.shipDate)
           + '&store_code=eq.' + encodeURIComponent(b2bState.storeCode)
-          + '&select=dropid,ordergroup,ctn_type,is_checked,extra_qty&limit=1000'
+          + '&select=dropid,ordergroup,ctn_type,is_checked,extra_qty,status_codes&limit=1000'
         );
         var total = 0, checked = 0, extraCnt = 0, toteTot = 0, toteChk = 0, hangTot = 0, hangChk = 0;
         var actualTrack = '';
         (Array.isArray(rows) ? rows : []).forEach(function(t) {
+          if (isB2bExcludedShippedTote(t)) return;
           var tr = getB2bOrderGroupTrack(t.ordergroup);
           if (scannedId && String(t.dropid || '').trim().toUpperCase() === scannedId) {
             actualTrack = tr || '';
@@ -7230,7 +7241,7 @@
         );
         var curTr = b2bState.activeTrack === 'NCG' ? 'NCG' : 'REGULAR';
         var trLbl = getB2bTrackLabel(curTr);
-        var list = (Array.isArray(rows) ? rows : []).filter(function(t) { return getB2bOrderGroupTrack(t.ordergroup) === curTr; });
+        var list = (Array.isArray(rows) ? rows : []).filter(function(t) { return !isB2bExcludedShippedTote(t) && getB2bOrderGroupTrack(t.ordergroup) === curTr; });
         document.getElementById('b2bMissingTitle').textContent = '[' + b2bState.storeCode + ' · ' + trLbl + '] 미스캔 토트 (' + list.length + '건)';
         if (!list.length) {
           document.getElementById('b2bMissingList').innerHTML = '<div style="text-align:center;padding:18px;color:#15803D;font-weight:800;">모든 토트 검수가 완료되었습니다.</div>';
