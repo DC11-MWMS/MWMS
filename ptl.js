@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v2.0.5 - 게임모드 리얼 화염·내부 불씨·레벨 단계·멀티 효과음 설정)
+// DC11 MWMS - Outbound > Manual PTL Module (ptl.js v2.0.7 - Realtime 자동 재연결 · Log Ingestion 절감 · 생산성 관리자 전용)
 // - 고정 동 계정(PTL1~PTL8) 자동 진입 + PC 전광판 & PDA 하이브리드
 // - PC 중앙 좌우 대칭 L카트 4대(5열×6행 = 120토트 + 121~ 초과 슬롯)
 // - 동별 Supabase Realtime 단일 채널 구독 (전송량·메시지 최소화)
@@ -82,6 +82,8 @@
     rtClient: null,
     rtChannel: null,
     rtSubscribed: false,
+    rtReconnectTimer: null,
+    rtReconnectAttempt: 0,
     hbTimer: null,
     fallbackPollTimer: null,
     statusPollTimer: null,
@@ -184,6 +186,11 @@
   }
 
   function canDeleteBatchRole() {
+    const u = getUser();
+    return u.role === 'ADMIN' || u.role === 'MANAGER';
+  }
+
+  function canViewProductivity() {
     const u = getUser();
     return u.role === 'ADMIN' || u.role === 'MANAGER';
   }
@@ -1561,11 +1568,45 @@
   // ================= 타이머 / Realtime 정리 =================
   function unsubscribeRealtime() {
     P.rtSubscribed = false;
+    if (P.rtReconnectTimer) { clearTimeout(P.rtReconnectTimer); P.rtReconnectTimer = null; }
     if (P.rtClient && P.rtChannel) {
       try { P.rtClient.removeChannel(P.rtChannel); } catch (e) {}
     }
     P.rtChannel = null;
     updateRealtimePillUI();
+  }
+
+  function scheduleRealtimeReconnect(zoneId, batchId) {
+    if (!P.mounted || P.currentTab !== 'BOARD' || P.currentZoneId !== zoneId) return;
+    if (P.rtReconnectTimer) return;
+    P.rtReconnectAttempt = Math.min(6, (P.rtReconnectAttempt || 0) + 1);
+    const delayMs = Math.min(30000, 5000 * P.rtReconnectAttempt);
+    P.rtReconnectTimer = setTimeout(async () => {
+      P.rtReconnectTimer = null;
+      if (!P.mounted || P.currentTab !== 'BOARD' || P.currentZoneId !== zoneId || P.rtSubscribed) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      try {
+        if (window.sceEnsureAuthToken && window.sceHasAuthToken && window.sceHasAuthToken()) {
+          await window.sceEnsureAuthToken();
+        }
+      } catch (e) {}
+      const curBatchId = P.activeBatch ? P.activeBatch.id : batchId;
+      setupRealtimeSubscription(zoneId, curBatchId);
+    }, delayMs);
+  }
+
+  function onPtlVisibilityChange() {
+    if (!P.mounted || P.currentTab !== 'BOARD') return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (!P.rtSubscribed) {
+        P.rtReconnectAttempt = 0;
+        const curBatchId = P.activeBatch ? P.activeBatch.id : null;
+        setupRealtimeSubscription(P.currentZoneId, curBatchId);
+        if (P.activeBatch && P.activeBatch.status === 'ACTIVE') {
+          fallbackIncrementalSync();
+        }
+      }
+    }
   }
 
   function syncWorkerModeBodyClass() {
@@ -1621,6 +1662,7 @@
     if (P.recentLogsTimer) { clearTimeout(P.recentLogsTimer); P.recentLogsTimer = null; }
     document.removeEventListener('keydown', onGlobalBarcodeKeydown);
     document.removeEventListener('fullscreenchange', updateFullscreenBtnUI);
+    document.removeEventListener('visibilitychange', onPtlVisibilityChange);
   }
   window.cleanupPtlTimers = cleanupPtlTimers;
 
@@ -1656,13 +1698,14 @@
     renderMainShell();
     document.addEventListener('keydown', onGlobalBarcodeKeydown);
     document.addEventListener('fullscreenchange', updateFullscreenBtnUI);
+    document.addEventListener('visibilitychange', onPtlVisibilityChange);
 
     if (P.currentTab === 'BOARD') {
       await Promise.all([checkBridgeStatus(), loadZoneBoardData(true)]);
     } else {
       await Promise.all([checkBridgeStatus(), loadStatusTab(false)]);
     }
-    P.fallbackPollTimer = setInterval(fallbackIncrementalSync, 5000);
+    P.fallbackPollTimer = setInterval(fallbackIncrementalSync, 15000);
   }
   window.renderPtlPage = renderPtlPage;
 
@@ -1931,9 +1974,15 @@
       }
 
       ch.subscribe((status) => {
-        if (!P.mounted) return;
+        if (!P.mounted || P.rtChannel !== ch) return;
         P.rtSubscribed = (status === 'SUBSCRIBED');
         updateRealtimePillUI();
+        if (status === 'SUBSCRIBED') {
+          P.rtReconnectAttempt = 0;
+          if (P.rtReconnectTimer) { clearTimeout(P.rtReconnectTimer); P.rtReconnectTimer = null; }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          scheduleRealtimeReconnect(zoneId, batchId);
+        }
       });
 
       P.rtChannel = ch;
@@ -1943,9 +1992,11 @@
     }
   }
 
-  // Realtime이 일시적으로 끊겼을 때만 가볍게 백업 동기화
+  // Realtime이 일시적으로 끊겼을 때만 가볍게 백업 동기화 (ACTIVE 진행 중 + 활성 탭 한정)
   async function fallbackIncrementalSync() {
     if (!P.mounted || P.currentTab !== 'BOARD' || P.rtSubscribed || !P.activeBatch) return;
+    if (P.activeBatch.status !== 'ACTIVE') return;
+    if (typeof document !== 'undefined' && document.hidden) return;
     try {
       const [batches, totes] = await Promise.all([
         window.sceFetch(`ptl_batches?id=eq.${encodeURIComponent(P.activeBatch.id)}&limit=1`),
@@ -1981,11 +2032,12 @@
       const fw = pendingForceWorkers;
       pendingForceWorkers = false;
       refreshRecentLogsLight(fw);
-    }, 3000);
+    }, 10000);
   }
 
   async function refreshRecentLogsLight(forceWorkers) {
     if (!P.mounted || P.currentTab !== 'BOARD' || !P.activeBatch) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
     const needWorkers = !!forceWorkers || (Date.now() - P.lastWorkersFetchAt >= 60000);
     try {
       const logReq = window.sceFetch(
@@ -3774,8 +3826,9 @@
   async function loadStatusTab(silent) {
     const wrap = document.getElementById('ptl-body-STATUS');
     if (!wrap) return;
+    const showProd = canViewProductivity();
     if (!silent) {
-      wrap.innerHTML = '<div class="table-card" style="padding:28px;text-align:center;color:var(--text-muted);">8개 동 현황과 3계층 생산성을 집계하는 중입니다...</div>';
+      wrap.innerHTML = `<div class="table-card" style="padding:28px;text-align:center;color:var(--text-muted);">${showProd ? '8개 동 현황과 3계층 생산성을 집계하는 중입니다...' : '8개 동 실시간 현황을 불러오는 중입니다...'}</div>`;
     }
 
     const startD = P.statsStartDate || todayYMD();
@@ -3784,43 +3837,54 @@
     P.statsEndDate = endD;
 
     try {
-      const [zonesDash, reportRes] = await Promise.all([
+      const reqs = [
         window.sceFetch('rpc/ptl_get_zone_dashboard', {
           method: 'POST',
           body: JSON.stringify({ p_storerkey: P.storerkey })
-        }),
-        window.sceFetch('rpc/ptl_get_productivity_report', {
-          method: 'POST',
-          body: JSON.stringify({
-            p_storerkey: P.storerkey,
-            p_start_date: startD,
-            p_end_date: endD
-          })
-        }).catch(() => null)
-      ]);
-
-      P.dashboardZones = Array.isArray(zonesDash) ? zonesDash : [];
-
-      if (reportRes && (Array.isArray(reportRes.batches) || Array.isArray(reportRes.workers))) {
-        P.batchStats = Array.isArray(reportRes.batches) ? reportRes.batches : [];
-        P.workerStats = Array.isArray(reportRes.workers) ? reportRes.workers : [];
-      } else {
-        // SQL v3 패치 이전 환경 호환 폴백
-        const [wStats, bStats] = await Promise.all([
-          window.sceFetch('rpc/ptl_get_worker_stats', {
+        })
+      ];
+      if (showProd) {
+        reqs.push(
+          window.sceFetch('rpc/ptl_get_productivity_report', {
             method: 'POST',
-            body: JSON.stringify({ p_storerkey: P.storerkey, p_work_date: endD })
-          }).catch(() => []),
-          window.sceFetch('rpc/ptl_get_batch_productivity', {
-            method: 'POST',
-            body: JSON.stringify({ p_storerkey: P.storerkey, p_work_date: endD, p_limit: 100 })
-          }).catch(() => [])
-        ]);
-        P.workerStats = Array.isArray(wStats) ? wStats : [];
-        P.batchStats = Array.isArray(bStats) ? bStats : [];
+            body: JSON.stringify({
+              p_storerkey: P.storerkey,
+              p_start_date: startD,
+              p_end_date: endD
+            })
+          }).catch(() => null)
+        );
       }
 
-      buildDailyOverallStats();
+      const [zonesDash, reportRes] = await Promise.all(reqs);
+      P.dashboardZones = Array.isArray(zonesDash) ? zonesDash : [];
+
+      if (showProd) {
+        if (reportRes && (Array.isArray(reportRes.batches) || Array.isArray(reportRes.workers))) {
+          P.batchStats = Array.isArray(reportRes.batches) ? reportRes.batches : [];
+          P.workerStats = Array.isArray(reportRes.workers) ? reportRes.workers : [];
+        } else {
+          // SQL v3 패치 이전 환경 호환 폴백
+          const [wStats, bStats] = await Promise.all([
+            window.sceFetch('rpc/ptl_get_worker_stats', {
+              method: 'POST',
+              body: JSON.stringify({ p_storerkey: P.storerkey, p_work_date: endD })
+            }).catch(() => []),
+            window.sceFetch('rpc/ptl_get_batch_productivity', {
+              method: 'POST',
+              body: JSON.stringify({ p_storerkey: P.storerkey, p_work_date: endD, p_limit: 100 })
+            }).catch(() => [])
+          ]);
+          P.workerStats = Array.isArray(wStats) ? wStats : [];
+          P.batchStats = Array.isArray(bStats) ? bStats : [];
+        }
+        buildDailyOverallStats();
+      } else {
+        P.batchStats = [];
+        P.workerStats = [];
+        P.dailyStats = [];
+      }
+
       renderStatusTabUI();
     } catch (err) {
       wrap.innerHTML = `<div class="table-card" style="padding:24px;text-align:center;color:var(--danger);">현황 조회 실패: ${esc(err.message)}</div>`;
@@ -3871,12 +3935,50 @@
       </div>`;
     }).join('');
 
-    // 기간 전체 요약 KPI
-    const sumScanned = P.dailyStats.reduce((a, d) => a + d.scanned_qty, 0);
-    const sumBatches = P.dailyStats.reduce((a, d) => a + d.batch_count, 0);
-    const sumManMin = P.dailyStats.reduce((a, d) => a + d.total_man_min, 0);
-    const uniqueWorkers = new Set((P.workerStats || []).map((w) => String(w.worker_id || w.worker_name))).size;
-    const periodOverallUph = sumManMin > 0 ? Math.round((sumScanned / sumManMin) * 60) : 0;
+    const showProd = canViewProductivity();
+    let prodSectionHtml = '';
+
+    if (showProd) {
+      // 기간 전체 요약 KPI
+      const sumScanned = P.dailyStats.reduce((a, d) => a + d.scanned_qty, 0);
+      const sumBatches = P.dailyStats.reduce((a, d) => a + d.batch_count, 0);
+      const sumManMin = P.dailyStats.reduce((a, d) => a + d.total_man_min, 0);
+      const uniqueWorkers = new Set((P.workerStats || []).map((w) => String(w.worker_id || w.worker_name))).size;
+      const periodOverallUph = sumManMin > 0 ? Math.round((sumScanned / sumManMin) * 60) : 0;
+
+      prodSectionHtml = `
+        <!-- 생산성 기간 조회 & 엑셀 다운로드 바 -->
+        <div class="ptl-control-bar" style="margin-bottom:12px;">
+          <div class="ptl-ctrl-left">
+            <strong style="font-size:13px;color:var(--ms-navy);">생산성 조회 기간</strong>
+            <input type="date" id="ptl-st-from" value="${esc(P.statsStartDate)}" style="height:30px;padding:0 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:700;">
+            <span style="color:var(--text-muted);font-weight:700;">~</span>
+            <input type="date" id="ptl-st-to" value="${esc(P.statsEndDate)}" style="height:30px;padding:0 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:700;">
+            <button class="btn btn-primary btn-sm" onclick="window._ptl.applyStatsRange()">조회</button>
+            <button class="btn btn-outline btn-sm" onclick="window._ptl.setStatsPreset('TODAY')">오늘</button>
+            <button class="btn btn-outline btn-sm" onclick="window._ptl.setStatsPreset('WEEK')">최근 7일</button>
+            <button class="btn btn-outline btn-sm" onclick="window._ptl.setStatsPreset('MONTH')">이번 달</button>
+          </div>
+          <div class="ptl-ctrl-right">
+            <span style="font-size:11.5px;color:var(--text-muted);">
+              기간 합계: <strong style="color:var(--ms-navy);">${sumScanned.toLocaleString()}개</strong> ·
+              ${sumBatches}배치 · 실투입 ${uniqueWorkers}명 ·
+              <strong style="color:#047857;">전체 ${periodOverallUph.toLocaleString()} /h</strong>
+            </span>
+            <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._ptl.exportProductivityExcel()">생산성 엑셀(.xlsx)</button>
+          </div>
+        </div>
+
+        <!-- 1계층: 일별 전체 생산성 -->
+        <div id="ptl-tbl-daily-wrap" style="margin-bottom:14px;"></div>
+
+        <!-- 2계층: 그룹별 생산성 (Loadkey 배치별) -->
+        <div id="ptl-tbl-batch-wrap" style="margin-bottom:14px;"></div>
+
+        <!-- 3계층: 개별 생산성 (작업자별) -->
+        <div id="ptl-tbl-worker-wrap"></div>
+      `;
+    }
 
     wrap.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
@@ -3884,44 +3986,14 @@
         <button class="btn btn-outline btn-sm" onclick="window._ptl.refreshStatus()">새로고침</button>
       </div>
       <div class="ptl-dash-grid">${cardsHtml}</div>
-
-      <!-- 생산성 기간 조회 & 엑셀 다운로드 바 -->
-      <div class="ptl-control-bar" style="margin-bottom:12px;">
-        <div class="ptl-ctrl-left">
-          <strong style="font-size:13px;color:var(--ms-navy);">생산성 조회 기간</strong>
-          <input type="date" id="ptl-st-from" value="${esc(P.statsStartDate)}" style="height:30px;padding:0 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:700;">
-          <span style="color:var(--text-muted);font-weight:700;">~</span>
-          <input type="date" id="ptl-st-to" value="${esc(P.statsEndDate)}" style="height:30px;padding:0 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:700;">
-          <button class="btn btn-primary btn-sm" onclick="window._ptl.applyStatsRange()">조회</button>
-          <button class="btn btn-outline btn-sm" onclick="window._ptl.setStatsPreset('TODAY')">오늘</button>
-          <button class="btn btn-outline btn-sm" onclick="window._ptl.setStatsPreset('WEEK')">최근 7일</button>
-          <button class="btn btn-outline btn-sm" onclick="window._ptl.setStatsPreset('MONTH')">이번 달</button>
-        </div>
-        <div class="ptl-ctrl-right">
-          <span style="font-size:11.5px;color:var(--text-muted);">
-            기간 합계: <strong style="color:var(--ms-navy);">${sumScanned.toLocaleString()}개</strong> ·
-            ${sumBatches}배치 · 실투입 ${uniqueWorkers}명 ·
-            <strong style="color:#047857;">전체 ${periodOverallUph.toLocaleString()} /h</strong>
-          </span>
-          <button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._ptl.exportProductivityExcel()">생산성 엑셀(.xlsx)</button>
-        </div>
-      </div>
-
-      <!-- 1계층: 일별 전체 생산성 -->
-      <div id="ptl-tbl-daily-wrap" style="margin-bottom:14px;"></div>
-
-      <!-- 2계층: 그룹별 생산성 (Loadkey 배치별) -->
-      <div id="ptl-tbl-batch-wrap" style="margin-bottom:14px;"></div>
-
-      <!-- 3계층: 개별 생산성 (작업자별) -->
-      <div id="ptl-tbl-worker-wrap"></div>
+      ${prodSectionHtml}
     `;
 
-    renderProductivityTables();
+    if (showProd) renderProductivityTables();
   }
 
   function renderProductivityTables() {
-    if (!window.MWMS_TABLE) return;
+    if (!canViewProductivity() || !window.MWMS_TABLE) return;
 
     // 1계층: 일별 전체 생산성
     window.MWMS_TABLE.render('ptl-tbl-daily-wrap', {
@@ -4023,6 +4095,7 @@
   }
 
   function exportProductivityExcel() {
+    if (!canViewProductivity()) return;
     if (!window.MWMS_TABLE) return;
     if (!P.dailyStats.length && !P.batchStats.length && !P.workerStats.length) {
       toast('다운로드할 생산성 데이터가 없습니다.', 'err');
@@ -4352,6 +4425,7 @@
   }
 
   function renderHistoryDetailProdPillHtml() {
+    if (!canViewProductivity()) return '';
     const validLogs = (P.historyDetailLogs || []).filter((l) => l.delta === 1 && !l.is_undone && l.barcode_type !== 'ADMIN_EDIT');
     if (!validLogs.length) return '';
     const wMap = new Map();

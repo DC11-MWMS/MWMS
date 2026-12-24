@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.7.1)
+// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.7.2 - 생산성 현황 관리자(ADMIN/MANAGER) 전용 제한)
 // - 4탭 구성: 입고 스캔 / 일별 현황(꺾은선 추이 차트) / 생산성 현황(2계층) / CS Check
 // - 상단 버튼: RDT 모니터 / 한진 리스트(모달) / 설정(규칙·브랜드 바코드 75x50·65x30·시스템) / 새로고침
 // - PDA 스캔 열기(pda.html?module=return) · RDT 상태 단순화(완료/지연) · 타 모듈 UI/툴팁 통일
@@ -695,16 +695,22 @@
     const waitCsCnt = S.csHolds.filter((c) => c.status === 'WAITING').length;
     const tabs = [
       { id: 'SCAN', label: `입고 스캔 (${S.todayLogs.length.toLocaleString()})` },
-      { id: 'DAILY', label: '일별 현황' },
-      { id: 'PROD', label: '생산성 현황' },
-      { id: 'CS_CHECK', label: `CS Check (${waitCsCnt > 0 ? `대기 ${waitCsCnt}` : S.csHolds.length})` }
+      { id: 'DAILY', label: '일별 현황' }
     ];
+    if (canManage()) {
+      tabs.push({ id: 'PROD', label: '생산성 현황' });
+    }
+    tabs.push({ id: 'CS_CHECK', label: `CS Check (${waitCsCnt > 0 ? `대기 ${waitCsCnt}` : S.csHolds.length})` });
     el.innerHTML = tabs.map((t) =>
       `<button class="ret-tab ${S.currentTab === t.id ? 'active' : ''}" onclick="window._retIn.switchTab('${t.id}')">${esc(t.label)}</button>`
     ).join('');
   }
 
   function renderCurrentTabBody() {
+    if (S.currentTab === 'PROD' && !canManage()) {
+      S.currentTab = 'SCAN';
+      renderTabs();
+    }
     if (S.currentTab === 'SCAN') renderScanTab();
     else if (S.currentTab === 'DAILY') loadAndRenderDailyTab();
     else if (S.currentTab === 'PROD') loadAndRenderProdTab();
@@ -1386,6 +1392,7 @@
   }
 
   async function loadAndRenderProdTab() {
+    if (!canManage()) return;
     const body = document.getElementById('ret-tab-body');
     if (!body) return;
     body.innerHTML = '<div class="table-card" style="padding:28px;text-align:center;color:var(--text-muted);">생산성 현황을 집계하는 중입니다...</div>';
@@ -1520,6 +1527,7 @@
   }
 
   function exportProdExcel() {
+    if (!canManage()) return;
     if (!window.MWMS_TABLE) return;
     if (!S.prodDaily.length && !S.prodWorkers.length) {
       toast('다운로드할 생산성 데이터가 없습니다.', 'err');
@@ -4418,12 +4426,14 @@ ${items.map((it, i) => `
     },
     reloadAll: async () => {
       await Promise.all([loadMasters(), refreshBridgeAndSessions()]);
+      if (S.currentTab === 'PROD' && !canManage()) S.currentTab = 'SCAN';
       if (S.currentTab === 'SCAN') await loadTodayLogs(true);
       else if (S.currentTab === 'DAILY') { await loadAndRenderDailyTab(); toast('최신 현황을 불러왔습니다.'); }
       else if (S.currentTab === 'PROD') { await loadAndRenderProdTab(); toast('최신 현황을 불러왔습니다.'); }
       else { renderTabs(); renderCsTab(); toast('최신 현황을 불러왔습니다.'); }
     },
     switchTab: (tab) => {
+      if (tab === 'PROD' && !canManage()) return;
       S.currentTab = tab;
       renderTabs();
       renderCurrentTabBody();

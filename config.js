@@ -1,12 +1,12 @@
 // =========================================================
-// DC11 MWMS - 공통 Supabase 연결 및 Auth JWT 설정 (config.js v1.1.0)
+// DC11 MWMS - 공통 Supabase 연결 및 Auth JWT 설정 (config.js v1.2.0 - 2시간 무활동 자동 로그아웃)
 // - Supabase Auth 정식 JWT 발급 · 자동 갱신(Refresh) · 동시 요청 병합
 // - PC(index.html / oso_rdt.html)와 PDA(pda.html) 인증 세션 독립 분리
 // =========================================================
 window.SCE_CONFIG = {
   SUPABASE_URL: 'https://wbfcyjnibglmmotuwnso.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR',
-  APP_VERSION: '1.1.1',
+  APP_VERSION: '1.2.0',
   CENTER_NAME: 'DC11-1'
 };
 
@@ -17,6 +17,9 @@ window.SCE_AUTH_SCOPE = window.SCE_AUTH_SCOPE || (
 window.SCE_SESSION_KEY = 'maersk_mini_sce_session_v1';
 window.SCE_PC_AUTH_KEY = 'maersk_mini_sce_auth_v1';
 window.SCE_PDA_AUTH_KEY = 'DC11_MWMS_PDA_AUTH_V1';
+window.SCE_PC_ACT_KEY = 'DC11_MWMS_PC_LAST_ACT_V1';
+window.SCE_PDA_ACT_KEY = 'DC11_MWMS_PDA_LAST_ACT_V1';
+window.SCE_IDLE_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2시간 (120분)
 
 // 순수 JS SHA-256 (HTTPS / localhost / file:// 모든 환경 동일 동작, UTF-8 지원)
 window.sceSha256 = function(str) {
@@ -429,9 +432,102 @@ window.sceRunBridgeAuthSync = async function(action, payload, requestedBy) {
 // 1) 만료 10분 전 백그라운드 자동 갱신 (5분 주기 점검)
 // 2) 절전/백그라운드 복귀 시 즉시 토큰 상태 점검
 // 3) 동일 브라우저 다른 탭(index.html <-> oso_rdt.html)의 토큰 갱신 실시간 동기화
+
+// ================= 2시간(120분) 무활동 자동 로그아웃 관리 (로컬 저장 · DB 호출 0건) =================
+let _sceLastActWriteMs = 0;
+let _sceIdleWatcherCfg = null;
+let _sceIdleCheckTimer = null;
+let _sceIdleBound = false;
+let _sceIdleTriggering = false;
+
+function _sceActStorageKey() {
+  return window.SCE_AUTH_SCOPE === 'PDA' ? window.SCE_PDA_ACT_KEY : window.SCE_PC_ACT_KEY;
+}
+
+window.sceTouchActivity = function(forceWrite) {
+  const now = Date.now();
+  if (!forceWrite && (now - _sceLastActWriteMs) < 10000) return;
+  _sceLastActWriteMs = now;
+  try { localStorage.setItem(_sceActStorageKey(), String(now)); } catch (e) {}
+};
+
+window.sceGetLastActivity = function() {
+  try {
+    const raw = localStorage.getItem(_sceActStorageKey());
+    const ts = raw ? parseInt(raw, 10) : 0;
+    return (!isNaN(ts) && ts > 0) ? ts : 0;
+  } catch (e) {
+    return 0;
+  }
+};
+
+window.sceClearActivity = function() {
+  _sceLastActWriteMs = 0;
+  try { localStorage.removeItem(_sceActStorageKey()); } catch (e) {}
+};
+
+window.sceIsIdleExpired = function(timeoutMs) {
+  const limit = Number(timeoutMs) || window.SCE_IDLE_TIMEOUT_MS || (2 * 60 * 60 * 1000);
+  const last = window.sceGetLastActivity();
+  if (!last) return false;
+  return (Date.now() - last) >= limit;
+};
+
+function _sceCheckIdleLogout() {
+  const cfg = _sceIdleWatcherCfg;
+  if (!cfg || _sceIdleTriggering) return false;
+  if (typeof cfg.isLoggedIn === 'function' && !cfg.isLoggedIn()) return false;
+  if (typeof cfg.isExempt === 'function' && cfg.isExempt()) return false;
+  if (window.sceIsIdleExpired(cfg.timeoutMs)) {
+    _sceIdleTriggering = true;
+    try {
+      if (typeof cfg.onTimeout === 'function') cfg.onTimeout();
+    } finally {
+      setTimeout(function() { _sceIdleTriggering = false; }, 1500);
+    }
+    return true;
+  }
+  return false;
+}
+
+window.sceInitIdleWatcher = function(opts) {
+  _sceIdleWatcherCfg = Object.assign({
+    timeoutMs: window.SCE_IDLE_TIMEOUT_MS
+  }, opts || {});
+
+  if (_sceIdleCheckTimer) {
+    clearInterval(_sceIdleCheckTimer);
+    _sceIdleCheckTimer = null;
+  }
+  _sceIdleCheckTimer = setInterval(_sceCheckIdleLogout, 60 * 1000);
+
+  if (_sceIdleBound || typeof document === 'undefined') return;
+  _sceIdleBound = true;
+
+  function onUserInteraction() {
+    const cfg = _sceIdleWatcherCfg;
+    if (!cfg) return;
+    if (typeof cfg.isLoggedIn === 'function' && !cfg.isLoggedIn()) return;
+    if (typeof cfg.isExempt === 'function' && cfg.isExempt()) return;
+    if (_sceCheckIdleLogout()) return;
+    window.sceTouchActivity(false);
+  }
+
+  ['pointerdown', 'keydown', 'touchstart', 'click', 'input', 'change'].forEach(function(ev) {
+    document.addEventListener(ev, onUserInteraction, { passive: true, capture: true });
+  });
+  document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'visible') _sceCheckIdleLogout();
+  });
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('focus', _sceCheckIdleLogout);
+  }
+};
+
 (function _initSceAutoRefresh() {
   async function checkAndRefresh() {
     try {
+      if (_sceCheckIdleLogout()) return;
       const st = window.sceLoadAuthState();
       if (!st || !st.refresh_token) return;
       const nowSec = Math.floor(Date.now() / 1000);

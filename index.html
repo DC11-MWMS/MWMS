@@ -1066,8 +1066,26 @@
       return;
     }
 
+    if (typeof window.sceInitIdleWatcher === 'function') {
+      window.sceInitIdleWatcher({
+        timeoutMs: window.SCE_IDLE_TIMEOUT_MS,
+        isLoggedIn: () => !!state.user,
+        isExempt: () => !!(state.user && /^PTL[1-8]$/i.test(String(state.user.login_id || '').trim())),
+        onTimeout: () => logout('2시간 동안 활동이 없어 자동 로그아웃되었습니다. 다시 로그인해 주세요.')
+      });
+    }
+
     const saved = window.loadSceSession();
     if (saved && saved.login_id) {
+      const isSavedExempt = /^PTL[1-8]$/i.test(String(saved.login_id || '').trim());
+      if (!isSavedExempt && window.sceIsIdleExpired && window.sceIsIdleExpired()) {
+        window.clearSceSession();
+        if (window.sceClearActivity) window.sceClearActivity();
+        if (window.sceAuthSignOut) window.sceAuthSignOut();
+        showLoginView();
+        showLoginAlert('2시간 동안 활동이 없어 자동 로그아웃되었습니다. 다시 로그인해 주세요.', 'warn');
+        return;
+      }
       if (!window.sceHasAuthToken || !window.sceHasAuthToken()) {
         window.clearSceSession();
         showLoginView();
@@ -1409,6 +1427,7 @@
       login_id: state.user.login_id,
       activeStorer: state.activeStorer
     }, keepPersistent);
+    if (window.sceTouchActivity) window.sceTouchActivity(true);
 
     document.getElementById('login-view').style.display = 'none';
     document.getElementById('app-view').style.display = 'flex';
@@ -1422,19 +1441,26 @@
     navigate(initialPage);
   }
 
-  function logout() {
+  function logout(reasonMsg) {
     if (typeof window.cleanupOsoTimers === 'function') window.cleanupOsoTimers();
     if (typeof window.cleanupLaborTimers === 'function') window.cleanupLaborTimers();
     if (typeof window.cleanupPtlTimers === 'function') window.cleanupPtlTimers();
     if (typeof window.cleanupB2bShipTimers === 'function') window.cleanupB2bShipTimers();
     if (typeof window.cleanupReturnInboundTimers === 'function') window.cleanupReturnInboundTimers();
     if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
+    if (window.sceClearActivity) window.sceClearActivity();
     window.clearSceSession();
     if (window.sceAuthSignOut) window.sceAuthSignOut();
     state.user = null;
     state.currentPage = 'HOME';
+    document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open'));
     showLoginView();
-    showToast('로그아웃되었습니다.');
+    if (typeof reasonMsg === 'string' && reasonMsg) {
+      showLoginAlert(reasonMsg, 'warn');
+    } else {
+      document.getElementById('login-alert').className = 'login-alert';
+      showToast('로그아웃되었습니다.');
+    }
   }
 
   // ================= 상단바 & 브랜드 전환기 =================

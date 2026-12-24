@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.5.0 - 중복 DropID 실물 추가(+1) · 동일 매장 합포장 송장 · 일반/NCG 분리)
+// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.5.1 - 생산성 현황 관리자(ADMIN/MANAGER) 전용 제한)
 // - TodayMbol 기준 당일 출고 매장별 Pack Confirm 토트 검수 현황
 // - 현황 갱신(원격 SQL 브릿지 B2B_SHIP_SYNC) / 인시던스 분리 / 검수 이력
 // - 송장 필수 매장 설정(기본 KR0060) / 고객 증빙용 4시트 엑셀(.xlsx) 다운로드
@@ -1377,15 +1377,21 @@
       { id: 'STORES', label: `매장별 현황 (${S.storeSummaries.length})` },
       { id: 'TOTES', label: `토트 상세 (${S.totes.length.toLocaleString()})` },
       { id: 'INCIDENTS', label: `인시던스 (${S.incidents.length})` },
-      { id: 'LOGS', label: `검수 이력 (${S.logs.length.toLocaleString()})` },
-      { id: 'PROD', label: '생산성 현황' }
+      { id: 'LOGS', label: `검수 이력 (${S.logs.length.toLocaleString()})` }
     ];
+    if (canManage()) {
+      tabs.push({ id: 'PROD', label: '생산성 현황' });
+    }
     el.innerHTML = tabs.map((t) =>
       `<button class="bs-tab ${S.currentTab === t.id ? 'active' : ''}" onclick="window._b2bShip.switchTab('${t.id}')">${esc(t.label)}</button>`
     ).join('');
   }
 
   function renderCurrentTabBody() {
+    if (S.currentTab === 'PROD' && !canManage()) {
+      S.currentTab = 'STORES';
+      renderTabs();
+    }
     if (S.currentTab === 'STORES') renderStoresTab();
     else if (S.currentTab === 'TOTES') renderTotesTab();
     else if (S.currentTab === 'INCIDENTS') renderIncidentsTab();
@@ -1908,6 +1914,7 @@
   }
 
   async function loadAndRenderProdTab() {
+    if (!canManage()) return;
     const body = document.getElementById('bs-tab-body');
     if (!body) return;
     if (!S.prodStartDate) S.prodStartDate = S.shipDate || todayYMD();
@@ -2057,6 +2064,7 @@
   }
 
   function exportProdExcel() {
+    if (!canManage()) return;
     if (!window.MWMS_TABLE) return;
     if (!S.prodDaily.length && !S.prodGroups.length && !S.prodWorkers.length) {
       toast('다운로드할 출하검수 생산성 데이터가 없습니다.', 'err');
@@ -2501,6 +2509,7 @@
     requestSync,
     reload: (notify) => loadAllData(notify),
     switchTab: (tab) => {
+      if (tab === 'PROD' && !canManage()) return;
       S.currentTab = tab;
       renderMetaAndKpis();
       renderTabs();

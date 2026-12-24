@@ -2143,12 +2143,32 @@
         }
       }
 
+      if (typeof window.sceInitIdleWatcher === 'function') {
+        window.sceInitIdleWatcher({
+          timeoutMs: window.SCE_IDLE_TIMEOUT_MS,
+          isLoggedIn: function() { return !!authUser; },
+          isExempt: function() { return false; },
+          onTimeout: function() {
+            pdaLogout('2시간 동안 활동이 없어 자동 로그아웃되었습니다. 다시 로그인해 주세요.');
+          }
+        });
+      }
+
       var saved = loadPdaSession();
       if (saved && saved.login_id) {
         // PC 공용 동 계정(PTL1~8)으로 남아 있는 경우 작업자 ID 재로그인 유도
         if (window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(saved.login_id)) {
           clearPdaSession();
           if (window.sceClearAuthState) window.sceClearAuthState();
+        } else if (window.sceIsIdleExpired && window.sceIsIdleExpired()) {
+          clearPdaWorkState();
+          clearPdaSession();
+          if (window.sceClearActivity) window.sceClearActivity();
+          if (window.sceAuthSignOut) window.sceAuthSignOut();
+          showOnlyView('authView');
+          showAuthAlert('2시간 동안 활동이 없어 자동 로그아웃되었습니다. 다시 로그인해 주세요.');
+          setTimeout(function() { document.getElementById('pdaLoginId').focus(); }, 100);
+          return;
         } else if (!window.sceHasAuthToken || !window.sceHasAuthToken()) {
           clearPdaSession();
           showOnlyView('authView');
@@ -2479,6 +2499,7 @@
 
       authUser = users[0];
       worker = String(authUser.display_name || authUser.login_id || '').trim();
+      if (window.sceTouchActivity) window.sceTouchActivity(true);
 
       var allowedKeys = Array.isArray(authUser.allowed_storerkeys) ? authUser.allowed_storerkeys : [];
       var activeMasters = storers.filter(function(s) { return s.is_active; });
@@ -2551,8 +2572,17 @@
       showOnlyView('homeView');
     }
 
-    function pdaLogout() {
+    function pdaLogout(reasonMsg) {
       var logoutWid = (authUser && authUser.login_id) ? authUser.login_id : '';
+      // OSO 피킹 진행 중이었으면 선점 로케이션 해제
+      if (selectedWavekey && selectedSheet && worker && document.getElementById('pdaView').style.display === 'block') {
+        rpcCall('oso_pda_release_reservations', {
+          p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker
+        }).catch(function(){});
+      }
+      clearSortDelayTimer();
+      stopTTS();
+      if (typeof ptlFireEngine !== 'undefined' && ptlFireEngine.stop) ptlFireEngine.stop();
       clearPdaWorkState();
       leavePtlZonePresence();
       if (window.RETURN_PDA && typeof window.RETURN_PDA.logoutRdt === 'function') {
@@ -2561,6 +2591,7 @@
         window.RETURN_PDA.leave();
       }
       if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
+      if (window.sceClearActivity) window.sceClearActivity();
       clearPdaSession();
       setTimeout(function() {
         if (window.sceAuthSignOut) window.sceAuthSignOut();
@@ -2571,7 +2602,13 @@
       var pwEl = document.getElementById('pdaLoginPw');
       if (idEl) idEl.value = '';
       if (pwEl) pwEl.value = '';
+      document.querySelectorAll('.modal-overlay.active').forEach(function(m) { m.classList.remove('active'); });
       showOnlyView('authView');
+      if (typeof reasonMsg === 'string' && reasonMsg) {
+        showAuthAlert(reasonMsg);
+      } else {
+        document.getElementById('pdaAuthAlert').classList.remove('show');
+      }
       setTimeout(function() { if (idEl) idEl.focus(); }, 100);
     }
 
