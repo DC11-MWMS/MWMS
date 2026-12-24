@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.3.1 - 1차 지방/2차 수도권 차수 현황판 · 팀즈 검수 완료 공유 이미지 복사)
+// DC11 MWMS - Outbound > Retail > Shipping Check (b2b_ship.js v1.5.0 - 중복 DropID 실물 추가(+1) · 동일 매장 합포장 송장 · 일반/NCG 분리)
 // - TodayMbol 기준 당일 출고 매장별 Pack Confirm 토트 검수 현황
 // - 현황 갱신(원격 SQL 브릿지 B2B_SHIP_SYNC) / 인시던스 분리 / 검수 이력
 // - 송장 필수 매장 설정(기본 KR0060) / 고객 증빙용 4시트 엑셀(.xlsx) 다운로드
@@ -31,10 +31,16 @@
     waybillStores: ['KR0060'],
     activeOrderGroups: ['ALLO', 'AREPL', 'MREPL'],
     allOrderGroupOptions: ['ALLO', 'AREPL', 'MREPL', 'NCG'],
+    activeTrack: 'REGULAR', // 'REGULAR' | 'NCG'
     regionMap: {},
     rawStoreSummaries: [],
     rawTotes: [],
     rawIncidents: [],
+    rawLogs: [],
+    trackBuckets: {
+      REGULAR: { totes: [], incidents: [], storeSummaries: [], logs: [], checked: 0, total: 0, extra: 0, pct: 0, ogList: [] },
+      NCG: { totes: [], incidents: [], storeSummaries: [], logs: [], checked: 0, total: 0, extra: 0, pct: 0, ogList: [] }
+    },
     storeSummaries: [],
     totes: [],
     incidents: [],
@@ -162,6 +168,44 @@
       .bs-job-banner.done { display: flex; background: #DCFCE7; border: 1px solid #BBF7D0; color: #166534; }
       .bs-job-banner.error { display: flex; background: #FEE2E2; border: 1px solid #FECACA; color: #991B1B; }
 
+      .bs-track-bar {
+        display: flex; align-items: center; gap: 6px; margin-bottom: 10px;
+        background: #EEF2F6; border: 1px solid var(--border); border-radius: 6px;
+        padding: 4px; width: fit-content; max-width: 100%; flex-wrap: wrap;
+      }
+      .bs-track-btn {
+        display: inline-flex; align-items: center; gap: 8px;
+        height: 34px; padding: 0 14px; border: 1px solid transparent; border-radius: 5px;
+        background: transparent; color: var(--text-sub); font-size: 13px; font-weight: 800;
+        cursor: pointer; transition: background-color 0.14s, color 0.14s, box-shadow 0.14s;
+        white-space: nowrap;
+      }
+      .bs-track-btn:hover { color: var(--ms-navy); background: rgba(255,255,255,0.6); }
+      .bs-track-btn.active {
+        background: #FFFFFF; color: var(--ms-navy); border-color: #CBD5E1;
+        box-shadow: 0 1px 4px rgba(0, 36, 61, 0.1);
+      }
+      .bs-track-btn.ncg.active {
+        color: #5B21B6; border-color: #C4B5FD;
+        box-shadow: 0 1px 4px rgba(91, 33, 182, 0.14);
+      }
+      .bs-track-og { font-size: 11px; font-weight: 600; color: var(--text-muted); }
+      .bs-track-cnt {
+        display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 99px;
+        font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums;
+        background: #DCE4EC; color: #334155;
+      }
+      .bs-track-btn.active .bs-track-cnt { background: #E0F2FE; color: #0369A1; }
+      .bs-track-btn.ncg.active .bs-track-cnt { background: #EDE9FE; color: #6D28D9; }
+      .bs-track-cnt.done { background: #DCFCE7 !important; color: #166534 !important; }
+      .bs-track-cnt.off { background: #F1F5F9 !important; color: #94A3B8 !important; }
+      .bs-chip-ncg { background: #EDE9FE; color: #6D28D9; border: 1px solid #DDD6FE; }
+      .bs-ncg-notice {
+        background: #FAF5FF; border: 1px solid #DDD6FE; color: #5B21B6;
+        border-radius: 5px; padding: 9px 12px; margin-bottom: 10px;
+        font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      }
+
       .bs-kpi-grid {
         display: grid; grid-template-columns: repeat(3, minmax(250px, 1fr));
         gap: 10px; margin-bottom: 12px;
@@ -171,15 +215,14 @@
       }
       .bs-wave-card {
         background: #fff; border: 1px solid var(--border); border-radius: 6px;
-        padding: 12px 14px; border-top: 3.5px solid var(--ms-topbar);
+        padding: 12px 14px; border-top: 4px solid #CBD5E1;
         cursor: pointer; transition: box-shadow 0.15s, border-color 0.15s, background-color 0.15s;
         display: flex; flex-direction: column; gap: 7px;
       }
-      .bs-wave-card:hover { box-shadow: 0 3px 10px rgba(0, 36, 61, 0.08); }
+      .bs-wave-card:hover { box-shadow: 0 4px 12px rgba(0, 36, 61, 0.1); }
       .bs-wave-card.active-filter { box-shadow: 0 0 0 2px #0284C7; }
+      .bs-wave-card.wave-active { border-top-color: #0284C7; }
       .bs-wave-card.wave-done { border-top-color: #10B981; background: #F0FDF4; }
-      .bs-wave-card.wave-metro { border-top-color: #2563EB; }
-      .bs-wave-card.wave-all { border-top-color: #00243D; }
       .bs-wc-hd { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
       .bs-wc-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; color: var(--ms-navy); }
       .bs-wc-main { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -359,19 +402,40 @@
     return k.split(',').some((part) => S.activeOrderGroups.includes(part.trim()));
   }
 
-  function rebuildActiveDatasets() {
-    S.totes = (S.rawTotes || []).filter((t) => isOrderGroupActive(t.ordergroup));
-    S.incidents = (S.rawIncidents || []).filter((i) => isOrderGroupActive(i.ordergroup));
+  function isNcgEnabled() {
+    return S.activeOrderGroups.includes('NCG');
+  }
 
-    const mismatchMap = {};
-    (S.rawStoreSummaries || []).forEach((st) => {
-      mismatchMap[st.store_code] = Number(st.mismatch_count) || 0;
-    });
+  function getTrackOfOrderGroup(og) {
+    const parts = String(og || '').trim().toUpperCase().split(',').map((p) => p.trim()).filter(Boolean);
+    if (!parts.length) return S.activeOrderGroups.some((x) => x !== 'NCG') ? 'REGULAR' : null;
+    const activeParts = parts.filter((p) => S.activeOrderGroups.includes(p));
+    if (!activeParts.length) return null;
+    return activeParts.every((p) => p === 'NCG') ? 'NCG' : 'REGULAR';
+  }
 
+  function getTrackLabel(track) {
+    return track === 'NCG' ? 'NCG' : '일반';
+  }
+
+  function getTrackActiveOgs(track) {
+    if (track === 'NCG') return isNcgEnabled() ? ['NCG'] : [];
+    return S.activeOrderGroups.filter((og) => og !== 'NCG');
+  }
+
+  function buildTrackBucket(track, totes, incidents, logs) {
     const incMap = {};
-    S.incidents.forEach((i) => {
+    incidents.forEach((i) => {
       const sc = String(i.store_code || '').trim().toUpperCase();
       if (sc) incMap[sc] = (incMap[sc] || 0) + 1;
+    });
+
+    const mismatchMap = {};
+    logs.forEach((l) => {
+      if (l.result === 'MISMATCH' && l._track === track) {
+        const sc = String(l.target_store || '').trim().toUpperCase();
+        if (sc) mismatchMap[sc] = (mismatchMap[sc] || 0) + 1;
+      }
     });
 
     const map = new Map();
@@ -381,8 +445,10 @@
           store_code: sc,
           mbolSet: new Set(),
           ogSet: new Set(),
+          waybillSet: new Set(),
           total_totes: 0,
           checked_totes: 0,
+          extra_totes: 0,
           tote_total: 0,
           tote_checked: 0,
           hang_total: 0,
@@ -396,17 +462,34 @@
       return map.get(sc);
     };
 
-    S.totes.forEach((t) => {
+    let checked = 0;
+    let extra = 0;
+    totes.forEach((t) => {
       const sc = String(t.store_code || '').trim().toUpperCase();
       if (!sc) return;
       const rec = ensure(sc);
       if (t.mbolkey) rec.mbolSet.add(t.mbolkey);
-      if (t.ordergroup) rec.ogSet.add(String(t.ordergroup).trim().toUpperCase());
+      if (t.ordergroup) {
+        String(t.ordergroup).trim().toUpperCase().split(',').forEach((p) => {
+          const clean = p.trim();
+          if (clean && S.activeOrderGroups.includes(clean)) {
+            if (track === 'NCG' ? clean === 'NCG' : clean !== 'NCG') rec.ogSet.add(clean);
+          }
+        });
+      }
+      const wb = String(t.waybill_no || '').trim();
+      if (wb) rec.waybillSet.add(wb);
+      const ex = Math.max(0, Number(t.extra_qty) || 0);
+      if (ex > 0) {
+        extra += ex;
+        rec.extra_totes += ex;
+      }
       rec.total_totes += 1;
       const isHang = String(t.ctn_type || '').toUpperCase() === 'HANG';
       if (isHang) rec.hang_total += 1;
       else rec.tote_total += 1;
       if (t.is_checked) {
+        checked += 1;
         rec.checked_totes += 1;
         if (isHang) rec.hang_checked += 1;
         else rec.tote_checked += 1;
@@ -417,13 +500,15 @@
       }
     });
 
-    S.storeSummaries = Array.from(map.values()).map((r) => ({
+    const storeSummaries = Array.from(map.values()).map((r) => ({
       store_code: r.store_code,
       mbolkeys: Array.from(r.mbolSet).sort().join(', '),
       ordergroups: Array.from(r.ogSet).sort().join(', '),
       og_list: Array.from(r.ogSet).sort(),
       total_totes: r.total_totes,
       checked_totes: r.checked_totes,
+      extra_totes: r.extra_totes,
+      waybill_count: r.waybillSet.size,
       tote_total: r.tote_total,
       tote_checked: r.tote_checked,
       hang_total: r.hang_total,
@@ -433,6 +518,66 @@
       last_worker_name: r.last_worker_name,
       last_checked_at: r.last_checked_at
     })).sort((a, b) => a.store_code.localeCompare(b.store_code));
+
+    const total = totes.length;
+    const pct = total > 0 ? Math.min(100, Math.round((checked / total) * 100)) : 0;
+    return { totes, incidents, storeSummaries, logs, checked, total, extra, pct, ogList: getTrackActiveOgs(track) };
+  }
+
+  function applyActiveTrackDatasets() {
+    const bk = S.trackBuckets[S.activeTrack] || S.trackBuckets.REGULAR;
+    S.totes = bk.totes;
+    S.incidents = bk.incidents;
+    S.storeSummaries = bk.storeSummaries;
+    S.logs = bk.logs;
+  }
+
+  function rebuildActiveDatasets() {
+    const regTotes = [], ncgTotes = [];
+    const regIncs = [], ncgIncs = [];
+    const toteTrackMap = new Map();
+
+    (S.rawTotes || []).forEach((t) => {
+      const tr = getTrackOfOrderGroup(t.ordergroup);
+      const id = String(t.dropid || '').trim().toUpperCase();
+      if (id) toteTrackMap.set(id, tr || 'INACTIVE');
+      if (tr === 'NCG') ncgTotes.push(t);
+      else if (tr === 'REGULAR') regTotes.push(t);
+    });
+
+    (S.rawIncidents || []).forEach((i) => {
+      const tr = getTrackOfOrderGroup(i.ordergroup);
+      const dId = String(i.dropid || '').trim().toUpperCase();
+      const cId = String(i.caseid || '').trim().toUpperCase();
+      if (dId && !toteTrackMap.has(dId)) toteTrackMap.set(dId, tr || 'INACTIVE');
+      if (cId && !toteTrackMap.has(cId)) toteTrackMap.set(cId, tr || 'INACTIVE');
+      if (tr === 'NCG') ncgIncs.push(i);
+      else if (tr === 'REGULAR') regIncs.push(i);
+    });
+
+    const regLogs = [], ncgLogs = [];
+    (S.rawLogs || []).forEach((l) => {
+      let tr = 'UNMAPPED';
+      if (l.ordergroup) {
+        tr = getTrackOfOrderGroup(l.ordergroup) || 'INACTIVE';
+      } else {
+        const tid = String(l.tote_id || '').trim().toUpperCase();
+        if (tid && toteTrackMap.has(tid)) tr = toteTrackMap.get(tid);
+      }
+      const tagged = Object.assign({}, l, { _track: tr });
+      if (tr === 'REGULAR') regLogs.push(tagged);
+      else if (tr === 'NCG') ncgLogs.push(tagged);
+      else if (tr === 'UNMAPPED') {
+        regLogs.push(tagged);
+        ncgLogs.push(tagged);
+      }
+    });
+
+    S.trackBuckets = {
+      REGULAR: buildTrackBucket('REGULAR', regTotes, regIncs, regLogs),
+      NCG: buildTrackBucket('NCG', ncgTotes, ncgIncs, ncgLogs)
+    };
+    applyActiveTrackDatasets();
   }
 
   function isWaybillStore(storeCode) {
@@ -485,6 +630,8 @@
       </div>
 
       <div id="bs-job-banner" class="bs-job-banner"></div>
+      <div id="bs-track-bar" class="bs-track-bar"></div>
+      <div id="bs-track-notice"></div>
       <div id="bs-kpis" class="bs-kpi-grid"></div>
       <div id="bs-unreg-bar" class="bs-unreg-bar"></div>
       <div id="bs-tabs" class="bs-tabs"></div>
@@ -521,7 +668,7 @@
       S.rawStoreSummaries = Array.isArray(summaries) ? summaries : [];
       S.rawTotes = Array.isArray(totes) ? totes : [];
       S.rawIncidents = Array.isArray(incidents) ? incidents : [];
-      S.logs = Array.isArray(logs) ? logs : [];
+      S.rawLogs = Array.isArray(logs) ? logs : [];
       S.syncMeta = (metas && metas.length) ? metas[0] : null;
       rebuildActiveDatasets();
 
@@ -635,6 +782,8 @@
       storeDone: 0,
       toteTotal: 0,
       toteChecked: 0,
+      extraCnt: 0,
+      waybillBoxCnt: 0,
       remain: 0,
       pct: 0,
       toteTypeTot: 0,
@@ -656,6 +805,8 @@
     if (done) bk.storeDone += 1;
     bk.toteTotal += t;
     bk.toteChecked += c;
+    bk.extraCnt += Number(st.extra_totes) || 0;
+    bk.waybillBoxCnt += Number(st.waybill_count) || 0;
     bk.toteTypeTot += Number(st.tote_total) || 0;
     bk.toteTypeChk += Number(st.tote_checked) || 0;
     bk.hangTypeTot += Number(st.hang_total) || 0;
@@ -718,9 +869,8 @@
   }
 
   function getScopeLabel(scope, wm) {
-    if (scope === 'LOCAL') return wm.localLabel;
-    if (scope === 'METRO') return '수도권';
-    return '전체';
+    const base = scope === 'LOCAL' ? wm.localLabel : (scope === 'METRO' ? '수도권' : '전체');
+    return S.activeTrack === 'NCG' ? `NCG ${base}` : base;
   }
 
   function confirmReportIfIncomplete(scope, wm) {
@@ -758,8 +908,11 @@
     const stores = bk.stores || [];
     const md = S.shipDate ? S.shipDate.slice(5).replace('-', '/') : '';
     const lbl = getScopeLabel(scope, wm);
+    const isNcg = S.activeTrack === 'NCG';
     const title = scope === 'ALL'
-      ? (bk.isDone ? `[${md}] 금일 모든 매장 쉬핑체크 완료` : `[${md}] 전체 쉬핑체크 현황`)
+      ? (bk.isDone
+          ? (isNcg ? `[${md}] NCG 금일 모든 매장 쉬핑체크 완료` : `[${md}] 금일 모든 매장 쉬핑체크 완료`)
+          : (isNcg ? `[${md}] NCG 전체 쉬핑체크 현황` : `[${md}] 전체 쉬핑체크 현황`))
       : `[${md}] ${lbl} 쉬핑체크 ${bk.isDone ? '완료' : '현황'}`;
 
     const now = new Date();
@@ -845,6 +998,9 @@
       `TOTE ${bk.toteTypeChk}/${bk.toteTypeTot}`,
       `Hang ${bk.hangTypeChk}/${bk.hangTypeTot}`
     ];
+    if (bk.extraCnt > 0) {
+      subParts.push(`중복실물 +${bk.extraCnt} (실물 ${(bk.toteChecked + bk.extraCnt).toLocaleString()})`);
+    }
     if (scope === 'ALL') {
       if (wm.LOCAL.toteTotal > 0) subParts.push(`${wm.localLabel} ${wm.LOCAL.toteChecked}/${wm.LOCAL.toteTotal}`);
       if (wm.METRO.toteTotal > 0) subParts.push(`수도권 ${wm.METRO.toteChecked}/${wm.METRO.toteTotal}`);
@@ -940,11 +1096,12 @@
           ctx.fillText(tagTxt, tx + tw / 2, midY);
         }
 
-        // Checked / Total count
+        // Checked / Total count (+extra physical if any)
+        const ex = Number(st.extra_totes) || 0;
         ctx.textAlign = 'right';
-        ctx.fillStyle = done ? '#047857' : '#0F172A';
-        ctx.font = 'bold 13px Consolas, "Malgun Gothic", monospace';
-        ctx.fillText(`${c} / ${t}`, cx + colW - 146, midY);
+        ctx.fillStyle = ex > 0 ? '#B45309' : (done ? '#047857' : '#0F172A');
+        ctx.font = ex > 0 ? 'bold 12px Consolas, "Malgun Gothic", monospace' : 'bold 13px Consolas, "Malgun Gothic", monospace';
+        ctx.fillText(ex > 0 ? `${c}/${t}(+${ex})` : `${c} / ${t}`, cx + colW - 146, midY);
 
         // Mini progress bar
         const barW = 52;
@@ -975,9 +1132,13 @@
     ctx.fillStyle = '#64748B';
     ctx.font = '11px "Malgun Gothic", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`DC11 MWMS · Shipping Check (${S.storerkey}) · 활성 OG: ${S.activeOrderGroups.join(', ')}`, PAD, H - FOOT_H / 2, W - PAD * 2 - 165);
+    const footerOgs = getTrackActiveOgs(S.activeTrack).join(', ') || '-';
+    ctx.fillText(`DC11 MWMS · Shipping Check (${S.storerkey}) · ${getTrackLabel(S.activeTrack)} (${footerOgs})`, PAD, H - FOOT_H / 2, W - PAD * 2 - 165);
     ctx.textAlign = 'right';
-    ctx.fillText(`인시던스 ${bk.incidentCnt}건 · 불일치 ${bk.mismatchCnt}건`, W - PAD, H - FOOT_H / 2);
+    const footRight = bk.extraCnt > 0
+      ? `실물추가 +${bk.extraCnt} · 인시던스 ${bk.incidentCnt} · 불일치 ${bk.mismatchCnt}`
+      : `인시던스 ${bk.incidentCnt}건 · 불일치 ${bk.mismatchCnt}건`;
+    ctx.fillText(footRight, W - PAD, H - FOOT_H / 2);
 
     return canvas;
   }
@@ -1003,7 +1164,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ShippingCheck_${scope}_${S.shipDate}.png`;
+      a.download = `ShippingCheck_${S.activeTrack}_${scope}_${S.shipDate}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1026,6 +1187,13 @@
     renderCurrentTabBody();
   }
 
+  function waveCardStateClass(bk) {
+    if (!bk || bk.toteTotal === 0) return '';
+    if (bk.isDone) return 'wave-done';
+    if (bk.toteChecked > 0) return 'wave-active';
+    return '';
+  }
+
   function waveStatusChipHtml(bk) {
     if (bk.toteTotal === 0) return '<span class="bs-chip bs-chip-wait">물량 없음</span>';
     if (bk.isDone) return '<span class="bs-chip bs-chip-ok">완료 ✓</span>';
@@ -1033,15 +1201,77 @@
     return '<span class="bs-chip bs-chip-wait">대기</span>';
   }
 
-  // ================= 메타 / 3단 차수 현황판 / 탭 렌더링 =================
+  // ================= 메타 / 트랙 전환 / 3단 차수 현황판 / 탭 렌더링 =================
+  function renderTrackBar() {
+    const bar = document.getElementById('bs-track-bar');
+    if (bar) {
+      const regBk = S.trackBuckets.REGULAR || { checked: 0, total: 0, pct: 0, ogList: [] };
+      const ncgBk = S.trackBuckets.NCG || { checked: 0, total: 0, pct: 0, ogList: [] };
+      const regDone = regBk.total > 0 && regBk.checked >= regBk.total;
+      const ncgDone = ncgBk.total > 0 && ncgBk.checked >= ncgBk.total;
+      const ncgOn = isNcgEnabled();
+      const regOgTxt = regBk.ogList.length ? regBk.ogList.join('·') : '비활성';
+
+      bar.innerHTML = `
+        <button type="button" class="bs-track-btn ${S.activeTrack === 'REGULAR' ? 'active' : ''}" onclick="window._b2bShip.switchTrack('REGULAR')">
+          <span>일반</span>
+          <span class="bs-track-og">${esc(regOgTxt)}</span>
+          <span class="bs-track-cnt ${regDone ? 'done' : ''}">${regBk.checked.toLocaleString()} / ${regBk.total.toLocaleString()}${regBk.extra > 0 ? ` (+${regBk.extra})` : ''}</span>
+        </button>
+        <button type="button" class="bs-track-btn ncg ${S.activeTrack === 'NCG' ? 'active' : ''}" onclick="window._b2bShip.switchTrack('NCG')">
+          <span>NCG</span>
+          <span class="bs-track-cnt ${!ncgOn ? 'off' : (ncgDone ? 'done' : '')}">${!ncgOn ? '비활성' : `${ncgBk.checked.toLocaleString()} / ${ncgBk.total.toLocaleString()}${ncgBk.extra > 0 ? ` (+${ncgBk.extra})` : ''}`}</span>
+        </button>
+      `;
+    }
+
+    const noticeEl = document.getElementById('bs-track-notice');
+    if (noticeEl) {
+      if (S.activeTrack === 'NCG' && !isNcgEnabled()) {
+        noticeEl.innerHTML = `
+          <div class="bs-ncg-notice">
+            <span>현재 설정에서 NCG OrderGroup이 비활성화되어 있습니다.</span>
+            ${canManage() ? '<button type="button" class="btn btn-outline btn-sm" onclick="window._b2bShip.openSettings()">설정 열기</button>' : ''}
+          </div>`;
+      } else if (S.activeTrack === 'REGULAR' && !getTrackActiveOgs('REGULAR').length) {
+        noticeEl.innerHTML = `
+          <div class="bs-ncg-notice">
+            <span>현재 설정에서 일반 OrderGroup(ALLO/AREPL/MREPL)이 비활성화되어 있습니다.</span>
+            ${canManage() ? '<button type="button" class="btn btn-outline btn-sm" onclick="window._b2bShip.openSettings()">설정 열기</button>' : ''}
+          </div>`;
+      } else {
+        noticeEl.innerHTML = '';
+      }
+    }
+  }
+
+  function switchTrack(track) {
+    const next = track === 'NCG' ? 'NCG' : 'REGULAR';
+    if (S.activeTrack === next) return;
+    S.activeTrack = next;
+    S.storeOgFilter = 'ALL';
+    S.storeRegionFilter = 'ALL';
+    S.toteOgFilter = 'ALL';
+    S.toteRegionFilter = 'ALL';
+    S.toteStoreFilter = 'ALL';
+    S.totePage = 1;
+    S.logPage = 1;
+    applyActiveTrackDatasets();
+    renderMetaAndKpis();
+    renderTabs();
+    renderCurrentTabBody();
+  }
+
   function renderMetaAndKpis() {
+    renderTrackBar();
     const metaEl = document.getElementById('bs-sync-meta');
     if (metaEl) {
+      const curOgs = getTrackActiveOgs(S.activeTrack).join(', ') || '-';
       if (S.syncMeta && S.syncMeta.synced_at) {
         const by = S.syncMeta.synced_by ? ` (${S.syncMeta.synced_by})` : '';
-        metaEl.innerHTML = `최종 갱신: <strong>${esc(formatHMS(S.syncMeta.synced_at))}</strong>${esc(by)} · 활성 OG: <strong>${esc(S.activeOrderGroups.join(', ') || '-')}</strong> · 송장 필수: <strong>${esc(S.waybillStores.join(', ') || '-')}</strong>`;
+        metaEl.innerHTML = `최종 갱신: <strong>${esc(formatHMS(S.syncMeta.synced_at))}</strong>${esc(by)} · ${esc(getTrackLabel(S.activeTrack))}: <strong>${esc(curOgs)}</strong> · 송장 필수: <strong>${esc(S.waybillStores.join(', ') || '-')}</strong>`;
       } else {
-        metaEl.innerHTML = `최종 갱신: <strong>미조회</strong> · 활성 OG: <strong>${esc(S.activeOrderGroups.join(', ') || '-')}</strong> · 송장 필수: <strong>${esc(S.waybillStores.join(', ') || '-')}</strong>`;
+        metaEl.innerHTML = `최종 갱신: <strong>미조회</strong> · ${esc(getTrackLabel(S.activeTrack))}: <strong>${esc(curOgs)}</strong> · 송장 필수: <strong>${esc(S.waybillStores.join(', ') || '-')}</strong>`;
       }
     }
 
@@ -1049,7 +1279,7 @@
     const curReg = S.currentTab === 'TOTES' ? S.toteRegionFilter : S.storeRegionFilter;
     const isLocalActive = curReg === 'LOCAL_GROUP' || curReg === '지방' || curReg === '제주도';
     const isMetroActive = curReg === '수도권';
-    const isAllActive = curReg === 'ALL';
+    const ncgBadge = S.activeTrack === 'NCG' ? '<span class="bs-chip bs-chip-ncg">NCG</span>' : '';
 
     const local = wm.LOCAL;
     const metro = wm.METRO;
@@ -1058,10 +1288,11 @@
     const kpiEl = document.getElementById('bs-kpis');
     if (kpiEl) {
       kpiEl.innerHTML = `
-        <div class="bs-wave-card ${local.isDone ? 'wave-done' : ''} ${isLocalActive ? 'active-filter' : ''}" onclick="window._b2bShip.focusWaveFilter('LOCAL_GROUP')">
+        <div class="bs-wave-card ${waveCardStateClass(local)} ${isLocalActive ? 'active-filter' : ''}" onclick="window._b2bShip.focusWaveFilter('LOCAL_GROUP')">
           <div class="bs-wc-hd">
             <div class="bs-wc-title">
               <span>1차 · 지방</span>
+              ${ncgBadge}
               ${wm.hasJeju ? `<span class="bs-chip bs-chip-reg-jeju">제주 ${wm.jejuStoreCnt}포함</span>` : ''}
             </div>
             ${waveStatusChipHtml(local)}
@@ -1072,7 +1303,7 @@
           </div>
           <div class="bs-pbar"><div class="bs-pfill ${local.isDone ? 'done' : ''}" style="width:${local.pct}%"></div></div>
           <div class="bs-wc-sub">
-            <span>매장 <strong>${local.storeDone}/${local.storeTotal}</strong></span>
+            <span>매장 <strong>${local.storeDone}/${local.storeTotal}</strong>${local.extraCnt > 0 ? ` · <strong style="color:#B45309;">실물 +${local.extraCnt}</strong>` : ''}</span>
             <span>TOTE ${local.toteTypeChk}/${local.toteTypeTot} · Hang ${local.hangTypeChk}/${local.hangTypeTot}</span>
           </div>
           <div class="bs-wc-actions" onclick="event.stopPropagation()">
@@ -1080,9 +1311,9 @@
           </div>
         </div>
 
-        <div class="bs-wave-card wave-metro ${metro.isDone ? 'wave-done' : ''} ${isMetroActive ? 'active-filter' : ''}" onclick="window._b2bShip.focusWaveFilter('수도권')">
+        <div class="bs-wave-card ${waveCardStateClass(metro)} ${isMetroActive ? 'active-filter' : ''}" onclick="window._b2bShip.focusWaveFilter('수도권')">
           <div class="bs-wc-hd">
-            <div class="bs-wc-title"><span>2차 · 수도권</span></div>
+            <div class="bs-wc-title"><span>2차 · 수도권</span>${ncgBadge}</div>
             ${waveStatusChipHtml(metro)}
           </div>
           <div class="bs-wc-main">
@@ -1091,7 +1322,7 @@
           </div>
           <div class="bs-pbar"><div class="bs-pfill ${metro.isDone ? 'done' : ''}" style="width:${metro.pct}%"></div></div>
           <div class="bs-wc-sub">
-            <span>매장 <strong>${metro.storeDone}/${metro.storeTotal}</strong></span>
+            <span>매장 <strong>${metro.storeDone}/${metro.storeTotal}</strong>${metro.extraCnt > 0 ? ` · <strong style="color:#B45309;">실물 +${metro.extraCnt}</strong>` : ''}</span>
             <span>TOTE ${metro.toteTypeChk}/${metro.toteTypeTot} · Hang ${metro.hangTypeChk}/${metro.hangTypeTot}</span>
           </div>
           <div class="bs-wc-actions" onclick="event.stopPropagation()">
@@ -1099,9 +1330,9 @@
           </div>
         </div>
 
-        <div class="bs-wave-card wave-all ${all.isDone ? 'wave-done' : ''} ${isAllActive ? 'active-filter' : ''}" onclick="window._b2bShip.focusWaveFilter('ALL')">
+        <div class="bs-wave-card ${waveCardStateClass(all)}" onclick="window._b2bShip.focusWaveFilter('ALL')">
           <div class="bs-wc-hd">
-            <div class="bs-wc-title"><span>최종 · 전체 마감</span></div>
+            <div class="bs-wc-title"><span>최종 · 전체 마감</span>${ncgBadge}</div>
             ${waveStatusChipHtml(all)}
           </div>
           <div class="bs-wc-main">
@@ -1110,7 +1341,7 @@
           </div>
           <div class="bs-pbar"><div class="bs-pfill ${all.isDone ? 'done' : ''}" style="width:${all.pct}%"></div></div>
           <div class="bs-wc-sub">
-            <span>매장 <strong>${all.storeDone}/${all.storeTotal}</strong></span>
+            <span>매장 <strong>${all.storeDone}/${all.storeTotal}</strong>${all.extraCnt > 0 ? ` · <strong style="color:#B45309;">실물 +${all.extraCnt}</strong>` : ''}</span>
             <span>
               인시던스 <strong style="color:${all.incidentCnt > 0 ? '#EA580C' : 'var(--text-muted)'};">${all.incidentCnt}</strong> ·
               불일치 <strong style="color:${all.mismatchCnt > 0 ? '#DC2626' : 'var(--text-muted)'};">${all.mismatchCnt}</strong>
@@ -1176,11 +1407,43 @@
     const body = document.getElementById('bs-tab-body');
     if (!body) return;
 
-    const q = S.storeQuery.trim().toLowerCase();
-    const ogOpts = S.activeOrderGroups.map((og) =>
-      `<option value="${esc(og)}" ${S.storeOgFilter === og ? 'selected' : ''}>${esc(og)}</option>`
-    ).join('');
+    const trackOgs = getTrackActiveOgs(S.activeTrack);
+    const ogFilterHtml = S.activeTrack === 'NCG'
+      ? '<span class="bs-chip bs-chip-ncg" style="padding:5px 10px;">NCG 전용</span>'
+      : `<select onchange="window._b2bShip.setStoreOgFilter(this.value)">
+          <option value="ALL" ${S.storeOgFilter === 'ALL' ? 'selected' : ''}>전체 OrderGroup</option>
+          ${trackOgs.map((og) => `<option value="${esc(og)}" ${S.storeOgFilter === og ? 'selected' : ''}>${esc(og)}</option>`).join('')}
+        </select>`;
     const wm = computeWaveMetrics();
+
+    body.innerHTML = `
+      <div class="bs-filter-bar">
+        ${ogFilterHtml}
+        <select onchange="window._b2bShip.setStoreRegionFilter(this.value)">
+          <option value="ALL" ${S.storeRegionFilter === 'ALL' ? 'selected' : ''}>전체 권역</option>
+          <option value="LOCAL_GROUP" ${S.storeRegionFilter === 'LOCAL_GROUP' ? 'selected' : ''}>1차 · ${esc(wm.localLabel)}</option>
+          <option value="수도권" ${S.storeRegionFilter === '수도권' ? 'selected' : ''}>2차 · 수도권</option>
+          ${wm.hasJeju ? `<option value="지방" ${S.storeRegionFilter === '지방' ? 'selected' : ''}>지방만</option><option value="제주도" ${S.storeRegionFilter === '제주도' ? 'selected' : ''}>제주도만</option>` : ''}
+          <option value="미등록" ${S.storeRegionFilter === '미등록' ? 'selected' : ''}>미등록</option>
+        </select>
+        <select onchange="window._b2bShip.setStoreStatusFilter(this.value)">
+          <option value="ALL" ${S.storeStatusFilter === 'ALL' ? 'selected' : ''}>전체 상태</option>
+          <option value="WAIT" ${S.storeStatusFilter === 'WAIT' ? 'selected' : ''}>대기</option>
+          <option value="IN_PROG" ${S.storeStatusFilter === 'IN_PROG' ? 'selected' : ''}>진행 중</option>
+          <option value="DONE" ${S.storeStatusFilter === 'DONE' ? 'selected' : ''}>완료</option>
+        </select>
+        <input type="text" id="bs-store-q" value="${esc(S.storeQuery)}" placeholder="매장코드 / 권역 / MBOL / 검수자 검색" style="width:240px;" oninput="window._b2bShip.setStoreQuery(this.value)">
+        <span style="font-size:11.5px;color:var(--text-muted);">※ 헤더 클릭: 필터·정렬 / 경계 드래그: 너비 조정</span>
+      </div>
+      <div id="bs-mt-stores"></div>
+    `;
+
+    renderStoresTableOnly();
+  }
+
+  function renderStoresTableOnly() {
+    if (!document.getElementById('bs-mt-stores')) return;
+    const q = S.storeQuery.trim().toLowerCase();
     const filtered = S.storeSummaries.filter((st) => {
       const code = getStoreStatusCode(st);
       const reg = getRegion(st.store_code);
@@ -1207,31 +1470,6 @@
       });
     });
 
-    body.innerHTML = `
-      <div class="bs-filter-bar">
-        <select onchange="window._b2bShip.setStoreOgFilter(this.value)">
-          <option value="ALL" ${S.storeOgFilter === 'ALL' ? 'selected' : ''}>전체 OrderGroup</option>
-          ${ogOpts}
-        </select>
-        <select onchange="window._b2bShip.setStoreRegionFilter(this.value)">
-          <option value="ALL" ${S.storeRegionFilter === 'ALL' ? 'selected' : ''}>전체 권역</option>
-          <option value="LOCAL_GROUP" ${S.storeRegionFilter === 'LOCAL_GROUP' ? 'selected' : ''}>1차 · ${esc(wm.localLabel)}</option>
-          <option value="수도권" ${S.storeRegionFilter === '수도권' ? 'selected' : ''}>2차 · 수도권</option>
-          ${wm.hasJeju ? `<option value="지방" ${S.storeRegionFilter === '지방' ? 'selected' : ''}>지방만</option><option value="제주도" ${S.storeRegionFilter === '제주도' ? 'selected' : ''}>제주도만</option>` : ''}
-          <option value="미등록" ${S.storeRegionFilter === '미등록' ? 'selected' : ''}>미등록</option>
-        </select>
-        <select onchange="window._b2bShip.setStoreStatusFilter(this.value)">
-          <option value="ALL" ${S.storeStatusFilter === 'ALL' ? 'selected' : ''}>전체 상태</option>
-          <option value="WAIT" ${S.storeStatusFilter === 'WAIT' ? 'selected' : ''}>대기</option>
-          <option value="IN_PROG" ${S.storeStatusFilter === 'IN_PROG' ? 'selected' : ''}>진행 중</option>
-          <option value="DONE" ${S.storeStatusFilter === 'DONE' ? 'selected' : ''}>완료</option>
-        </select>
-        <input type="text" value="${esc(S.storeQuery)}" placeholder="매장코드 / 권역 / MBOL / 검수자 검색" style="width:240px;" oninput="window._b2bShip.setStoreQuery(this.value)">
-        <span style="font-size:11.5px;color:var(--text-muted);">※ 헤더 클릭: 필터·정렬 / 경계 드래그: 너비 조정</span>
-      </div>
-      <div id="bs-mt-stores"></div>
-    `;
-
     if (window.MWMS_TABLE) {
       window.MWMS_TABLE.render('bs-mt-stores', {
         tableId: 'b2b_ship_stores',
@@ -1249,7 +1487,14 @@
           { key: 'mbolkeys', label: 'MBOL', width: 140, renderHtml: (st) => `<span style="font-family:Consolas,monospace;font-size:11.5px;">${esc(st.mbolkeys || '-')}</span>` },
           { key: '_toteRatio', label: 'TOTE', width: 84, sortType: 'num', getValue: (st) => st.tote_checked || 0, renderHtml: (st) => esc(st._toteRatio) },
           { key: '_hangRatio', label: 'Hang', width: 84, sortType: 'num', getValue: (st) => st.hang_checked || 0, renderHtml: (st) => esc(st._hangRatio) },
-          { key: '_sumRatio', label: '합계', width: 90, sortType: 'num', getValue: (st) => st.checked_totes || 0, renderHtml: (st) => `<strong>${esc(st._sumRatio)}</strong>` },
+          {
+            key: '_sumRatio', label: '합계', width: 108, sortType: 'num', getValue: (st) => st.checked_totes || 0,
+            renderHtml: (st) => `<strong>${esc(st._sumRatio)}</strong>${(Number(st.extra_totes) || 0) > 0 ? ` <span class="bs-chip bs-chip-warn">+${Number(st.extra_totes)}</span>` : ''}`
+          },
+          {
+            key: 'waybill_count', label: '송장박스', width: 78, sortType: 'num', getValue: (st) => st.waybill_count || 0,
+            renderHtml: (st) => (Number(st.waybill_count) || 0) > 0 ? `<span class="bs-chip bs-chip-tote">${st.waybill_count}박스</span>` : '-'
+          },
           {
             key: '_pct', label: '진행률', width: 120, sortType: 'num',
             renderHtml: (st) => `<div style="display:flex;align-items:center;gap:6px;"><div class="bs-pbar"><div class="bs-pfill ${st._statusCode === 'DONE' ? 'done' : ''}" style="width:${st._pct}%"></div></div><strong style="font-size:11.5px;">${st._pct}%</strong></div>`
@@ -1273,29 +1518,14 @@
     const body = document.getElementById('bs-tab-body');
     if (!body) return;
 
-    const q = S.toteQuery.trim().toLowerCase();
-    const ogOpts = S.activeOrderGroups.map((og) =>
-      `<option value="${esc(og)}" ${S.toteOgFilter === og ? 'selected' : ''}>${esc(og)}</option>`
-    ).join('');
+    const trackOgs = getTrackActiveOgs(S.activeTrack);
+    const ogFilterHtml = S.activeTrack === 'NCG'
+      ? '<span class="bs-chip bs-chip-ncg" style="padding:5px 10px;">NCG 전용</span>'
+      : `<select onchange="window._b2bShip.setToteOgFilter(this.value)">
+          <option value="ALL" ${S.toteOgFilter === 'ALL' ? 'selected' : ''}>전체 OrderGroup</option>
+          ${trackOgs.map((og) => `<option value="${esc(og)}" ${S.toteOgFilter === og ? 'selected' : ''}>${esc(og)}</option>`).join('')}
+        </select>`;
     const wm = computeWaveMetrics();
-    const filtered = S.totes.filter((t) => {
-      const reg = getRegion(t.store_code);
-      const og = String(t.ordergroup || '').trim().toUpperCase();
-      if (S.toteOgFilter !== 'ALL' && og !== S.toteOgFilter) return false;
-      if (!matchesRegionFilter(reg, S.toteRegionFilter)) return false;
-      if (S.toteStoreFilter !== 'ALL' && t.store_code !== S.toteStoreFilter) return false;
-      if (S.toteStatusFilter === 'UNCHECKED' && t.is_checked) return false;
-      if (S.toteStatusFilter === 'CHECKED' && !t.is_checked) return false;
-      if (S.toteTypeFilter !== 'ALL' && String(t.ctn_type || '').toUpperCase() !== S.toteTypeFilter) return false;
-      if (q && !`${t.store_code} ${reg} ${t.mbolkey} ${t.dropid} ${t.waybill_no} ${t.checked_by}`.toLowerCase().includes(q)) return false;
-      return true;
-    }).map((t) => Object.assign({}, t, {
-      _region: getRegion(t.store_code),
-      _stTxt: t.is_checked ? '완료' : '미스캔',
-      _typeTxt: String(t.ctn_type || '').toUpperCase() === 'HANG' ? 'Hang' : 'TOTE'
-    }));
-
-    const manage = canManage();
     const storeOptions = Array.from(new Set(S.storeSummaries.map((x) => x.store_code).concat(S.totes.map((x) => x.store_code))))
       .filter(Boolean).sort()
       .map((sc) => `<option value="${esc(sc)}" ${S.toteStoreFilter === sc ? 'selected' : ''}>${esc(sc)}${isWaybillStore(sc) ? ' (송장필수)' : ''}</option>`)
@@ -1303,10 +1533,7 @@
 
     body.innerHTML = `
       <div class="bs-filter-bar">
-        <select onchange="window._b2bShip.setToteOgFilter(this.value)">
-          <option value="ALL" ${S.toteOgFilter === 'ALL' ? 'selected' : ''}>전체 OrderGroup</option>
-          ${ogOpts}
-        </select>
+        ${ogFilterHtml}
         <select onchange="window._b2bShip.setToteRegionFilter(this.value)">
           <option value="ALL" ${S.toteRegionFilter === 'ALL' ? 'selected' : ''}>전체 권역</option>
           <option value="LOCAL_GROUP" ${S.toteRegionFilter === 'LOCAL_GROUP' ? 'selected' : ''}>1차 · ${esc(wm.localLabel)}</option>
@@ -1328,10 +1555,36 @@
           <option value="TOTE" ${S.toteTypeFilter === 'TOTE' ? 'selected' : ''}>TOTE만</option>
           <option value="HANG" ${S.toteTypeFilter === 'HANG' ? 'selected' : ''}>Hang만</option>
         </select>
-        <input type="text" value="${esc(S.toteQuery)}" placeholder="DropID / 송장번호 / 검수자 검색" style="width:230px;" oninput="window._b2bShip.setToteQuery(this.value)">
+        <input type="text" id="bs-tote-q" value="${esc(S.toteQuery)}" placeholder="DropID / 송장번호 / 검수자 검색" style="width:230px;" oninput="window._b2bShip.setToteQuery(this.value)">
       </div>
       <div id="bs-mt-totes"></div>
     `;
+
+    renderTotesTableOnly();
+  }
+
+  function renderTotesTableOnly() {
+    if (!document.getElementById('bs-mt-totes')) return;
+    const q = S.toteQuery.trim().toLowerCase();
+    const filtered = S.totes.filter((t) => {
+      const reg = getRegion(t.store_code);
+      const ogParts = String(t.ordergroup || '').trim().toUpperCase().split(',').map((p) => p.trim()).filter(Boolean);
+      if (S.toteOgFilter !== 'ALL' && !ogParts.includes(S.toteOgFilter)) return false;
+      if (!matchesRegionFilter(reg, S.toteRegionFilter)) return false;
+      if (S.toteStoreFilter !== 'ALL' && t.store_code !== S.toteStoreFilter) return false;
+      if (S.toteStatusFilter === 'UNCHECKED' && t.is_checked) return false;
+      if (S.toteStatusFilter === 'CHECKED' && !t.is_checked) return false;
+      if (S.toteTypeFilter !== 'ALL' && String(t.ctn_type || '').toUpperCase() !== S.toteTypeFilter) return false;
+      if (q && !`${t.store_code} ${reg} ${t.mbolkey} ${t.dropid} ${t.waybill_no} ${t.checked_by}`.toLowerCase().includes(q)) return false;
+      return true;
+    }).map((t) => Object.assign({}, t, {
+      _region: getRegion(t.store_code),
+      _stTxt: t.is_checked ? '완료' : '미스캔',
+      _typeTxt: String(t.ctn_type || '').toUpperCase() === 'HANG' ? 'Hang' : 'TOTE',
+      _extraQty: Math.max(0, Number(t.extra_qty) || 0)
+    }));
+
+    const manage = canManage();
 
     if (window.MWMS_TABLE) {
       const cols = [
@@ -1348,16 +1601,24 @@
           key: '_stTxt', label: '상태', width: 78,
           renderHtml: (t) => t.is_checked ? '<span class="bs-chip bs-chip-ok">완료</span>' : '<span class="bs-chip bs-chip-wait">미스캔</span>'
         },
+        {
+          key: '_extraQty', label: '추가실물', width: 74, sortType: 'num',
+          renderHtml: (t) => t._extraQty > 0 ? `<span class="bs-chip bs-chip-warn">+${t._extraQty}</span>` : '-'
+        },
         { key: 'waybill_no', label: '송장번호', width: 160, renderHtml: (t) => `<span style="font-family:Consolas,monospace;color:#0369A1;font-weight:700;">${esc(t.waybill_no || '-')}</span>` },
         { key: 'checked_by', label: '검수자', width: 100, getValue: (t) => t.checked_by || '-' },
         { key: 'checked_at', label: '검수일시', width: 132, getValue: (t) => formatDT(t.checked_at), renderHtml: (t) => `<span style="font-size:11.5px;color:var(--text-sub);">${formatDT(t.checked_at)}</span>` }
       ];
       if (manage) {
         cols.push({
-          key: '_reset', label: '관리', width: 82, filterable: false, getValue: () => '',
-          renderHtml: (t) => t.is_checked
-            ? `<button class="btn btn-danger-outline btn-sm" onclick="window._b2bShip.resetTote(${t.id},'${esc(t.dropid)}')">초기화</button>`
-            : '-'
+          key: '_reset', label: '관리', width: 132, filterable: false, getValue: () => '',
+          renderHtml: (t) => {
+            if (!t.is_checked) return '-';
+            const undoBtn = t._extraQty > 0
+              ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;border-color:#F59E0B;color:#B45309;" onclick="window._b2bShip.undoExtraTote(${t.id},'${esc(t.dropid)}')">실물-1</button>`
+              : '';
+            return `${undoBtn}<button class="btn btn-danger-outline btn-sm" onclick="window._b2bShip.resetTote(${t.id},'${esc(t.dropid)}')">초기화</button>`;
+          }
         });
       }
 
@@ -1410,6 +1671,8 @@
     if (res === 'OK') return '<span class="bs-chip bs-chip-ok">정상</span>';
     if (res === 'MISMATCH') return '<span class="bs-chip bs-chip-err">불일치</span>';
     if (res === 'DUPLICATE') return '<span class="bs-chip bs-chip-warn">중복</span>';
+    if (res === 'EXTRA_PHYSICAL') return '<span class="bs-chip bs-chip-warn">실물추가</span>';
+    if (res === 'EXTRA_UNDO') return '<span class="bs-chip bs-chip-wait">실물취소</span>';
     if (res === 'NOT_FOUND') return '<span class="bs-chip bs-chip-err">미출고</span>';
     if (res === 'INCIDENT') return '<span class="bs-chip bs-chip-inc">인시던스</span>';
     if (res === 'RESET') return '<span class="bs-chip bs-chip-wait">초기화</span>';
@@ -1420,6 +1683,8 @@
     if (res === 'OK') return '정상';
     if (res === 'MISMATCH') return '불일치';
     if (res === 'DUPLICATE') return '중복';
+    if (res === 'EXTRA_PHYSICAL') return '실물추가';
+    if (res === 'EXTRA_UNDO') return '실물취소';
     if (res === 'NOT_FOUND') return '미출고';
     if (res === 'INCIDENT') return '인시던스';
     if (res === 'RESET') return '초기화';
@@ -1430,6 +1695,29 @@
     const body = document.getElementById('bs-tab-body');
     if (!body) return;
 
+    body.innerHTML = `
+      <div class="bs-filter-bar">
+        <select onchange="window._b2bShip.setLogResultFilter(this.value)">
+          <option value="ALL" ${S.logResultFilter === 'ALL' ? 'selected' : ''}>전체 결과</option>
+          <option value="OK" ${S.logResultFilter === 'OK' ? 'selected' : ''}>정상만</option>
+          <option value="MISMATCH" ${S.logResultFilter === 'MISMATCH' ? 'selected' : ''}>불일치만</option>
+          <option value="DUPLICATE" ${S.logResultFilter === 'DUPLICATE' ? 'selected' : ''}>중복만</option>
+          <option value="EXTRA_PHYSICAL" ${S.logResultFilter === 'EXTRA_PHYSICAL' ? 'selected' : ''}>실물추가만</option>
+          <option value="EXTRA_UNDO" ${S.logResultFilter === 'EXTRA_UNDO' ? 'selected' : ''}>실물취소만</option>
+          <option value="NOT_FOUND" ${S.logResultFilter === 'NOT_FOUND' ? 'selected' : ''}>미출고만</option>
+          <option value="INCIDENT" ${S.logResultFilter === 'INCIDENT' ? 'selected' : ''}>인시던스만</option>
+          <option value="RESET" ${S.logResultFilter === 'RESET' ? 'selected' : ''}>초기화만</option>
+        </select>
+        <input type="text" id="bs-log-q" value="${esc(S.logQuery)}" placeholder="작업자 / 매장 / 토트 / 송장 검색" style="width:240px;" oninput="window._b2bShip.setLogQuery(this.value)">
+      </div>
+      <div id="bs-mt-logs"></div>
+    `;
+
+    renderLogsTableOnly();
+  }
+
+  function renderLogsTableOnly() {
+    if (!document.getElementById('bs-mt-logs')) return;
     const q = S.logQuery.trim().toLowerCase();
     const filtered = S.logs.filter((l) => {
       if (S.logResultFilter !== 'ALL' && l.result !== S.logResultFilter) return false;
@@ -1439,22 +1727,6 @@
       _resTxt: resultLabelPlain(l.result),
       _workerTxt: l.worker_name || l.worker_id || '-'
     }));
-
-    body.innerHTML = `
-      <div class="bs-filter-bar">
-        <select onchange="window._b2bShip.setLogResultFilter(this.value)">
-          <option value="ALL" ${S.logResultFilter === 'ALL' ? 'selected' : ''}>전체 결과</option>
-          <option value="OK" ${S.logResultFilter === 'OK' ? 'selected' : ''}>정상만</option>
-          <option value="MISMATCH" ${S.logResultFilter === 'MISMATCH' ? 'selected' : ''}>불일치만</option>
-          <option value="DUPLICATE" ${S.logResultFilter === 'DUPLICATE' ? 'selected' : ''}>중복만</option>
-          <option value="NOT_FOUND" ${S.logResultFilter === 'NOT_FOUND' ? 'selected' : ''}>미출고만</option>
-          <option value="INCIDENT" ${S.logResultFilter === 'INCIDENT' ? 'selected' : ''}>인시던스만</option>
-          <option value="RESET" ${S.logResultFilter === 'RESET' ? 'selected' : ''}>초기화만</option>
-        </select>
-        <input type="text" value="${esc(S.logQuery)}" placeholder="작업자 / 매장 / 토트 / 송장 검색" style="width:240px;" oninput="window._b2bShip.setLogQuery(this.value)">
-      </div>
-      <div id="bs-mt-logs"></div>
-    `;
 
     if (window.MWMS_TABLE) {
       window.MWMS_TABLE.render('bs-mt-logs', {
@@ -1857,6 +2129,30 @@
     }
   }
 
+  async function undoExtraTote(totePk, dropid) {
+    if (!canManage()) return;
+    if (!confirm(`[${dropid}] 토트의 중복 라벨 추가 실물 수량을 1건 취소(-1)하시겠습니까?`)) return;
+    try {
+      const u = getUser();
+      const res = await window.sceFetch('rpc/b2b_ship_undo_extra_tote', {
+        method: 'POST',
+        body: JSON.stringify({
+          p_tote_pk: totePk,
+          p_actor_id: u.login_id || '',
+          p_actor_name: u.display_name || u.login_id || ''
+        })
+      });
+      if (!res || !res.ok) {
+        toast((res && res.message) || '추가 실물 취소 실패', 'err');
+        return;
+      }
+      toast(`[${dropid}] 추가 실물 -1 취소 완료 (잔여 +${res.extra_qty || 0})`);
+      await loadAllData(false);
+    } catch (err) {
+      toast('추가 실물 취소 실패: ' + err.message, 'err');
+    }
+  }
+
   // ================= 엑셀(.xlsx) 4시트 다운로드 (고객 증빙용) =================
   function applyTextCols(ws, textCols) {
     if (!ws || !ws['!ref']) return;
@@ -1887,12 +2183,14 @@
     // Sheet 1: 매장별 현황
     const aoaStores = [[
       '출고일자', '매장코드', '권역', '송장필수', 'MBOL', 'TOTE 완료', 'TOTE 전체',
-      'Hang 완료', 'Hang 전체', '합계 완료', '합계 전체', '진행률(%)',
+      'Hang 완료', 'Hang 전체', '합계 완료', '합계 전체', '추가실물', '실물합계', '송장박스', '진행률(%)',
       '인시던스', '불일치', '최종 검수자', '최종 검수시각'
     ]];
     S.storeSummaries.forEach((st) => {
       const t = Number(st.total_totes) || 0;
       const c = Number(st.checked_totes) || 0;
+      const ex = Number(st.extra_totes) || 0;
+      const wbCnt = Number(st.waybill_count) || 0;
       const pct = t > 0 ? Math.round((c / t) * 100) : 0;
       aoaStores.push([
         S.shipDate,
@@ -1906,6 +2204,9 @@
         Number(st.hang_total) || 0,
         c,
         t,
+        ex,
+        c + ex,
+        wbCnt,
         pct,
         Number(st.incident_count) || 0,
         Number(st.mismatch_count) || 0,
@@ -1917,7 +2218,7 @@
     applyTextCols(ws1, new Set([0, 1, 4]));
     ws1['!cols'] = [
       { wch: 12 }, { wch: 10 }, { wch: 9 }, { wch: 9 }, { wch: 16 }, { wch: 10 }, { wch: 10 },
-      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 },
+      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 9 }, { wch: 9 }, { wch: 9 }, { wch: 10 },
       { wch: 9 }, { wch: 9 }, { wch: 12 }, { wch: 20 }
     ];
     XLSX.utils.book_append_sheet(wb, ws1, '매장별 현황');
@@ -1925,7 +2226,7 @@
     // Sheet 2: 토트 및 송장 내역
     const aoaTotes = [[
       '출고일자', '매장코드', '권역', 'MBOL', 'DropID', 'CaseID', '유형',
-      'OrderGroup', '검수상태', '송장번호', '검수자', '검수일시'
+      'OrderGroup', '검수상태', '추가실물', '송장번호', '검수자', '검수일시'
     ]];
     S.totes.forEach((t) => {
       aoaTotes.push([
@@ -1938,16 +2239,17 @@
         String(t.ctn_type || ''),
         String(t.ordergroup || ''),
         t.is_checked ? '완료' : '미스캔',
+        Math.max(0, Number(t.extra_qty) || 0),
         String(t.waybill_no || ''),
         String(t.checked_by || ''),
         t.checked_at ? formatDT(t.checked_at) : ''
       ]);
     });
     const ws2 = XLSX.utils.aoa_to_sheet(aoaTotes);
-    applyTextCols(ws2, new Set([0, 1, 3, 4, 5, 9]));
+    applyTextCols(ws2, new Set([0, 1, 3, 4, 5, 10]));
     ws2['!cols'] = [
       { wch: 12 }, { wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 22 }, { wch: 22 }, { wch: 8 },
-      { wch: 14 }, { wch: 9 }, { wch: 22 }, { wch: 12 }, { wch: 20 }
+      { wch: 14 }, { wch: 9 }, { wch: 9 }, { wch: 22 }, { wch: 12 }, { wch: 20 }
     ];
     XLSX.utils.book_append_sheet(wb, ws2, '토트 및 송장 내역');
 
@@ -2008,7 +2310,7 @@
     const now = new Date();
     const p = (n) => String(n).padStart(2, '0');
     const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}_${p(now.getHours())}${p(now.getMinutes())}`;
-    const fname = `Shipping_Check_${S.shipDate}_${stamp}.xlsx`;
+    const fname = `Shipping_Check_${getTrackLabel(S.activeTrack)}_${S.shipDate}_${stamp}.xlsx`;
     XLSX.writeFile(wb, fname);
     toast(`${fname} 다운로드 완료`);
   }
@@ -2028,13 +2330,13 @@
         <div class="modal-bd">
           <div style="font-size:12.5px;font-weight:700;color:var(--ms-navy);margin-bottom:6px;">활성 OrderGroup (검수 대상)</div>
           <p style="font-size:12px;color:var(--text-sub);margin-bottom:8px;line-height:1.45;">
-            체크된 OrderGroup만 매장별 현황·토트 상세·PDA 검수 대상에 포함됩니다. (기본: ALLO, AREPL, MREPL / NCG 비활성)
+            체크된 OrderGroup만 검수 대상에 포함되며, <strong>NCG</strong>는 별도 NCG 탭·3단 카드로 분리 표시됩니다.
           </p>
           <div id="bs-og-box" style="display:flex;gap:12px;flex-wrap:wrap;padding:9px 11px;background:#F8FAFC;border:1px solid var(--border);border-radius:4px;margin-bottom:16px;"></div>
 
           <div style="font-size:12.5px;font-weight:700;color:var(--ms-navy);margin-bottom:6px;">송장 스캔 필수 매장</div>
           <p style="font-size:12px;color:var(--text-sub);margin-bottom:10px;line-height:1.45;">
-            등록된 매장은 PDA에서 토트 스캔 후 택배 송장(10자리 이상)을 이어서 스캔합니다.
+            등록된 매장은 PDA에서 토트 스캔 후 택배 송장(10자리 이상)을 이어서 스캔합니다. (동일 매장 내 합포장 송장 재사용 허용)
           </p>
           <div style="display:flex;gap:6px;margin-bottom:10px;">
             <input type="text" id="bs-wb-inp" class="form-control" style="height:32px;text-transform:uppercase;" placeholder="예: KR0060" onkeydown="if(event.key==='Enter'){event.preventDefault();window._b2bShip.addWaybillStore();}">
@@ -2204,14 +2506,15 @@
       renderTabs();
       renderCurrentTabBody();
     },
+    switchTrack,
     focusWaveFilter,
     copyTeamsImage,
-    setStoreOgFilter: (val) => { S.storeOgFilter = val; renderStoresTab(); },
-    setStoreRegionFilter: (val) => { S.storeRegionFilter = val; renderMetaAndKpis(); renderStoresTab(); },
-    setStoreStatusFilter: (val) => { S.storeStatusFilter = val; renderStoresTab(); },
-    setStoreQuery: (val) => { S.storeQuery = val; renderStoresTab(); },
+    setStoreOgFilter: (val) => { S.storeOgFilter = val; renderStoresTableOnly(); },
+    setStoreRegionFilter: (val) => { S.storeRegionFilter = val; renderMetaAndKpis(); renderStoresTableOnly(); },
+    setStoreStatusFilter: (val) => { S.storeStatusFilter = val; renderStoresTableOnly(); },
+    setStoreQuery: (val) => { S.storeQuery = val; renderStoresTableOnly(); },
     setStoreFilter: (field, val) => {
-      if (field === 'q') S.storeQuery = val;
+      if (field === 'q') { S.storeQuery = val; renderStoresTableOnly(); return; }
       else if (field === 'status') S.storeStatusFilter = val;
       else if (field === 'region') S.storeRegionFilter = val;
       else if (field === 'wb') S.storeOnlyWaybill = !!val;
@@ -2230,23 +2533,23 @@
       renderTotesTab();
     },
     openStoreTotes: (storeCode) => { window._b2bShip.jumpToStoreTotes(storeCode); },
-    setToteOgFilter: (val) => { S.toteOgFilter = val; S.totePage = 1; renderTotesTab(); },
-    setToteRegionFilter: (val) => { S.toteRegionFilter = val; S.totePage = 1; renderMetaAndKpis(); renderTotesTab(); },
-    setToteStoreFilter: (val) => { S.toteStoreFilter = val; S.totePage = 1; renderTotesTab(); },
-    setToteStatusFilter: (val) => { S.toteStatusFilter = val; S.totePage = 1; renderTotesTab(); },
-    setToteTypeFilter: (val) => { S.toteTypeFilter = val; S.totePage = 1; renderTotesTab(); },
-    setToteQuery: (val) => { S.toteQuery = val; S.totePage = 1; renderTotesTab(); },
+    setToteOgFilter: (val) => { S.toteOgFilter = val; S.totePage = 1; renderTotesTableOnly(); },
+    setToteRegionFilter: (val) => { S.toteRegionFilter = val; S.totePage = 1; renderMetaAndKpis(); renderTotesTableOnly(); },
+    setToteStoreFilter: (val) => { S.toteStoreFilter = val; S.totePage = 1; renderTotesTableOnly(); },
+    setToteStatusFilter: (val) => { S.toteStatusFilter = val; S.totePage = 1; renderTotesTableOnly(); },
+    setToteTypeFilter: (val) => { S.toteTypeFilter = val; S.totePage = 1; renderTotesTableOnly(); },
+    setToteQuery: (val) => { S.toteQuery = val; S.totePage = 1; renderTotesTableOnly(); },
     setToteFilter: (field, val) => {
+      if (field === 'q') { S.toteQuery = val; S.totePage = 1; renderTotesTableOnly(); return; }
       if (field === 'region') S.toteRegionFilter = val;
       else if (field === 'store') S.toteStoreFilter = val;
       else if (field === 'status') S.toteStatusFilter = val;
       else if (field === 'type') S.toteTypeFilter = val;
-      else if (field === 'q') S.toteQuery = val;
       S.totePage = 1;
       renderTotesTab();
     },
-    setLogResultFilter: (val) => { S.logResultFilter = val; S.logPage = 1; renderLogsTab(); },
-    setLogQuery: (val) => { S.logQuery = val; S.logPage = 1; renderLogsTab(); },
+    setLogResultFilter: (val) => { S.logResultFilter = val; S.logPage = 1; renderLogsTableOnly(); },
+    setLogQuery: (val) => { S.logQuery = val; S.logPage = 1; renderLogsTableOnly(); },
     resetToteFilters: () => {
       S.toteStoreFilter = 'ALL';
       S.toteStatusFilter = 'ALL';
@@ -2257,8 +2560,8 @@
     },
     goTotePage: (p) => { S.totePage = p; renderTotesTab(); },
     setLogFilter: (field, val) => {
+      if (field === 'q') { S.logQuery = val; S.logPage = 1; renderLogsTableOnly(); return; }
       if (field === 'result') S.logResultFilter = val;
-      else if (field === 'q') S.logQuery = val;
       S.logPage = 1;
       renderLogsTab();
     },
@@ -2270,6 +2573,7 @@
     },
     goLogPage: (p) => { S.logPage = p; renderLogsTab(); },
     resetTote,
+    undoExtraTote,
     exportExcel,
     exportProdExcel,
     applyProdRange: () => {
