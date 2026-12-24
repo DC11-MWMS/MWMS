@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.7.2)
+// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.7.3)
 // - 4탭 구성: 입고 스캔 / 일별 현황(꺾은선 추이 차트) / 생산성 현황(2계층) / CS Check
 // - 상단 버튼: RDT 모니터 / 한진 리스트(모달) / 설정(규칙·브랜드 바코드 75x50·65x30·시스템) / 새로고침
 // - PDA 스캔 열기(pda.html?module=return) · RDT 상태 단순화(완료/지연) · 타 모듈 UI/툴팁 통일
@@ -1682,8 +1682,9 @@
             renderHtml: (c) => `<span style="font-size:11.5px;color:var(--text-main);cursor:pointer;text-decoration:underline dotted #94A3B8;" title="클릭하여 비고 수정" onclick="window._retIn.editCsNote(${c.id})">${esc(c.note || '입력...')}</span>`
           },
           {
-            key: '_act', label: '관리', width: 140, filterable: false, getValue: () => '',
+            key: '_act', label: '관리', width: 186, filterable: false, getValue: () => '',
             renderHtml: (c) => `<div style="display:flex;gap:4px;">
+              <button class="btn btn-outline btn-sm" onclick="window._retIn.openCsEditModal(${c.id})">수정</button>
               ${c.status !== 'COMPLETED' ? `<button class="btn btn-primary btn-sm" style="background:#10B981;" onclick="window._retIn.markCsCompleted(${c.id})">처리 완료</button>` : ''}
               <button class="btn btn-danger-outline btn-sm" onclick="window._retIn.deleteCsHold(${c.id})">삭제</button>
             </div>`
@@ -1954,6 +1955,178 @@
       toast(`CS Check ${items.length}건 업로드 완료 (입고 대기 ${waitCnt} / 처리 완료 ${doneCnt})`);
     } catch (err) {
       toast('Scan check 엑셀 업로드 실패: ' + err.message, 'err');
+    }
+  }
+
+  function ensureCsEditModal() {
+    if (document.getElementById('modal-ret-cs-edit')) return;
+    const div = document.createElement('div');
+    div.className = 'modal-backdrop';
+    div.id = 'modal-ret-cs-edit';
+    div.innerHTML = `
+      <div class="modal" style="max-width:520px;width:95vw;">
+        <div class="modal-hd">
+          <span>CS Check 수정</span>
+          <button class="modal-close" onclick="closeModal('modal-ret-cs-edit')">&times;</button>
+        </div>
+        <form onsubmit="window._retIn.saveCsEdit(event)">
+          <div class="modal-bd">
+            <input type="hidden" id="ret-cse-id">
+            <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:10px;margin-bottom:12px;">
+              <div class="form-group" style="margin-bottom:0;">
+                <label>송장번호 *</label>
+                <input type="text" id="ret-cse-tracking" class="form-control" style="font-family:Consolas,monospace;" required autocomplete="off">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label>상태</label>
+                <select id="ret-cse-status" class="form-control">
+                  <option value="WAITING">입고 대기</option>
+                  <option value="ARRIVED">입고 확인</option>
+                  <option value="COMPLETED">처리 완료</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1.2fr 1.3fr;gap:10px;margin-bottom:12px;">
+              <div class="form-group" style="margin-bottom:0;">
+                <label>브랜드</label>
+                <select id="ret-cse-brand" class="form-control">
+                  <option value="">자동 / 미지정</option>
+                  <option value="HM">HM</option>
+                  <option value="COS">COS</option>
+                  <option value="ARK">ARK</option>
+                  <option value="AOS">AOS</option>
+                  <option value="미분류">미분류</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label>주문번호</label>
+                <input type="text" id="ret-cse-order" class="form-control" style="font-family:Consolas,monospace;" placeholder="선택 입력">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label>롤테이너</label>
+                <input type="text" id="ret-cse-container" class="form-control" style="font-family:Consolas,monospace;" placeholder="선택 입력">
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+              <label>Remark (전달내용)</label>
+              <textarea id="ret-cse-memo" class="form-control" style="height:82px;padding:8px 10px;line-height:1.45;resize:vertical;" placeholder="CS 전달내용 입력"></textarea>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label>비고</label>
+              <input type="text" id="ret-cse-note" class="form-control" placeholder="예: 환불처리 완료">
+            </div>
+          </div>
+          <div class="modal-ft">
+            <button type="button" class="btn btn-outline" onclick="closeModal('modal-ret-cs-edit')">취소</button>
+            <button type="submit" id="ret-cse-submit" class="btn btn-primary">저장</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(div);
+  }
+
+  function openCsEditModal(id) {
+    const cur = S.csHolds.find((c) => Number(c.id) === Number(id));
+    if (!cur) { toast('수정할 항목을 찾을 수 없습니다.', 'err'); return; }
+    ensureCsEditModal();
+    document.getElementById('ret-cse-id').value = cur.id;
+    document.getElementById('ret-cse-tracking').value = cur.tracking_no || '';
+    document.getElementById('ret-cse-status').value = cur.status || 'WAITING';
+    document.getElementById('ret-cse-brand').value = cur.brand || '';
+    document.getElementById('ret-cse-order').value = cur.order_no || '';
+    document.getElementById('ret-cse-container').value = cur.container_id || '';
+    document.getElementById('ret-cse-memo').value = cur.memo || '';
+    document.getElementById('ret-cse-note').value = cur.note || '';
+    window.openModal('modal-ret-cs-edit');
+    setTimeout(() => {
+      const el = document.getElementById('ret-cse-memo');
+      if (el) el.focus();
+    }, 60);
+  }
+
+  async function saveCsEdit(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    const id = Number(document.getElementById('ret-cse-id')?.value || 0);
+    if (!id) return;
+
+    const rawTn = document.getElementById('ret-cse-tracking')?.value || '';
+    const tn = RC().normalizeTracking(rawTn);
+    if (!tn || tn.length < 6) {
+      toast('유효한 송장번호를 입력해 주세요.', 'err');
+      return;
+    }
+
+    const status = document.getElementById('ret-cse-status')?.value || 'WAITING';
+    let brand = (document.getElementById('ret-cse-brand')?.value || '').trim();
+    const orderNo = (document.getElementById('ret-cse-order')?.value || '').trim();
+    const containerId = (document.getElementById('ret-cse-container')?.value || '').trim().toUpperCase();
+    const memo = (document.getElementById('ret-cse-memo')?.value || '').trim();
+    const note = (document.getElementById('ret-cse-note')?.value || '').trim();
+
+    if (!brand) {
+      const cls = RC().classifyTracking(tn, S.hanjinMap, S.brandRules);
+      if (cls && cls.matched) brand = cls.brand;
+    }
+
+    const cur = S.csHolds.find((c) => Number(c.id) === id);
+    const u = getUser();
+    const patch = {
+      tracking_no: tn,
+      status,
+      brand,
+      order_no: orderNo,
+      container_id: containerId,
+      memo,
+      note
+    };
+    if (status === 'COMPLETED') {
+      if (!cur || cur.status !== 'COMPLETED' || !cur.completed_at) {
+        patch.completed_at = new Date().toISOString();
+        patch.completed_by = u.display_name || u.login_id || '';
+      }
+    } else {
+      patch.completed_at = null;
+      patch.completed_by = '';
+    }
+
+    const btn = document.getElementById('ret-cse-submit');
+    if (btn) { btn.disabled = true; btn.textContent = '저장 중...'; }
+    try {
+      try {
+        await window.sceFetch(`return_cs_holds?id=eq.${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: { 'Prefer': 'return=minimal' },
+          body: JSON.stringify(patch)
+        });
+      } catch (err) {
+        // SQL v1.6.1 note 컬럼 미적용 환경 호환 폴백
+        if (String(err.message || '').toLowerCase().includes('note')) {
+          const copy = Object.assign({}, patch);
+          delete copy.note;
+          await window.sceFetch(`return_cs_holds?id=eq.${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            headers: { 'Prefer': 'return=minimal' },
+            body: JSON.stringify(copy)
+          });
+        } else {
+          throw err;
+        }
+      }
+      window.closeModal('modal-ret-cs-edit');
+      await loadMasters();
+      renderTabs();
+      renderCsTab();
+      toast('CS Check 항목이 수정되었습니다.');
+    } catch (err) {
+      const msg = String(err.message || '');
+      if (msg.includes('23505') || msg.toLowerCase().includes('duplicate')) {
+        toast('이미 등록된 송장번호입니다.', 'err');
+      } else {
+        toast('수정 실패: ' + msg, 'err');
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '저장'; }
     }
   }
 
@@ -4511,6 +4684,8 @@ ${items.map((it, i) => `
       renderCsTab();
     },
     onCsFileSelected,
+    openCsEditModal,
+    saveCsEdit,
     editCsNote,
     markCsCompleted,
     deleteCsHold,
