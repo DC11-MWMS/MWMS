@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.7.2 - 생산성 현황 관리자(ADMIN/MANAGER) 전용 제한)
+// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.7.2)
 // - 4탭 구성: 입고 스캔 / 일별 현황(꺾은선 추이 차트) / 생산성 현황(2계층) / CS Check
 // - 상단 버튼: RDT 모니터 / 한진 리스트(모달) / 설정(규칙·브랜드 바코드 75x50·65x30·시스템) / 새로고침
 // - PDA 스캔 열기(pda.html?module=return) · RDT 상태 단순화(완료/지연) · 타 모듈 UI/툴팁 통일
@@ -695,22 +695,16 @@
     const waitCsCnt = S.csHolds.filter((c) => c.status === 'WAITING').length;
     const tabs = [
       { id: 'SCAN', label: `입고 스캔 (${S.todayLogs.length.toLocaleString()})` },
-      { id: 'DAILY', label: '일별 현황' }
+      { id: 'DAILY', label: '일별 현황' },
+      { id: 'PROD', label: '생산성 현황' },
+      { id: 'CS_CHECK', label: `CS Check (${waitCsCnt > 0 ? `대기 ${waitCsCnt}` : S.csHolds.length})` }
     ];
-    if (canManage()) {
-      tabs.push({ id: 'PROD', label: '생산성 현황' });
-    }
-    tabs.push({ id: 'CS_CHECK', label: `CS Check (${waitCsCnt > 0 ? `대기 ${waitCsCnt}` : S.csHolds.length})` });
     el.innerHTML = tabs.map((t) =>
       `<button class="ret-tab ${S.currentTab === t.id ? 'active' : ''}" onclick="window._retIn.switchTab('${t.id}')">${esc(t.label)}</button>`
     ).join('');
   }
 
   function renderCurrentTabBody() {
-    if (S.currentTab === 'PROD' && !canManage()) {
-      S.currentTab = 'SCAN';
-      renderTabs();
-    }
     if (S.currentTab === 'SCAN') renderScanTab();
     else if (S.currentTab === 'DAILY') loadAndRenderDailyTab();
     else if (S.currentTab === 'PROD') loadAndRenderProdTab();
@@ -1392,7 +1386,6 @@
   }
 
   async function loadAndRenderProdTab() {
-    if (!canManage()) return;
     const body = document.getElementById('ret-tab-body');
     if (!body) return;
     body.innerHTML = '<div class="table-card" style="padding:28px;text-align:center;color:var(--text-muted);">생산성 현황을 집계하는 중입니다...</div>';
@@ -1527,7 +1520,6 @@
   }
 
   function exportProdExcel() {
-    if (!canManage()) return;
     if (!window.MWMS_TABLE) return;
     if (!S.prodDaily.length && !S.prodWorkers.length) {
       toast('다운로드할 생산성 데이터가 없습니다.', 'err');
@@ -1702,8 +1694,24 @@
   }
 
   async function upsertCsHoldRows(rows) {
-    for (let i = 0; i < rows.length; i += 200) {
-      const slice = rows.slice(i, i + 200);
+    const nowIso = new Date().toISOString();
+    // PostgREST 일괄 UPSERT 제약: 배열 내 모든 객체의 키 구성을 완전히 통일
+    const normalized = rows.map((r) => ({
+      storerkey: r.storerkey || S.storerkey,
+      tracking_no: r.tracking_no,
+      order_no: r.order_no || '',
+      memo: r.memo || '',
+      note: r.note || '',
+      brand: r.brand || '',
+      status: r.status || 'WAITING',
+      created_by: r.created_by || '',
+      created_at: r.created_at || nowIso,
+      completed_at: r.completed_at || null,
+      completed_by: r.completed_by || ''
+    }));
+
+    for (let i = 0; i < normalized.length; i += 200) {
+      const slice = normalized.slice(i, i + 200);
       try {
         await window.sceFetch('return_cs_holds?on_conflict=storerkey,tracking_no', {
           method: 'POST',
@@ -1736,11 +1744,13 @@
       dedupMap.set(item.tracking_no, item);
       return;
     }
-    // 중복 송장 병합: COMPLETED 상태 우선, 비어있지 않은 Remark/비고/주문번호 보완
+    // 중복 송장 병합: COMPLETED 상태 우선, 비어있지 않은 Remark/비고/주문번호/등록일 보완
     if (item.status === 'COMPLETED' && prev.status !== 'COMPLETED') {
       prev.status = 'COMPLETED';
       if (item.completed_at) prev.completed_at = item.completed_at;
+      if (item.completed_by) prev.completed_by = item.completed_by;
     }
+    if (!prev.created_at && item.created_at) prev.created_at = item.created_at;
     if (!prev.order_no && item.order_no) prev.order_no = item.order_no;
     if (item.memo && (!prev.memo || item.memo.length > prev.memo.length)) prev.memo = item.memo;
     if (!prev.note && item.note) prev.note = item.note;
@@ -4426,14 +4436,12 @@ ${items.map((it, i) => `
     },
     reloadAll: async () => {
       await Promise.all([loadMasters(), refreshBridgeAndSessions()]);
-      if (S.currentTab === 'PROD' && !canManage()) S.currentTab = 'SCAN';
       if (S.currentTab === 'SCAN') await loadTodayLogs(true);
       else if (S.currentTab === 'DAILY') { await loadAndRenderDailyTab(); toast('최신 현황을 불러왔습니다.'); }
       else if (S.currentTab === 'PROD') { await loadAndRenderProdTab(); toast('최신 현황을 불러왔습니다.'); }
       else { renderTabs(); renderCsTab(); toast('최신 현황을 불러왔습니다.'); }
     },
     switchTab: (tab) => {
-      if (tab === 'PROD' && !canManage()) return;
       S.currentTab = tab;
       renderTabs();
       renderCurrentTabBody();
