@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.7.3)
+// DC11 MWMS - Return > 입고 Scan PC Module (return_inbound.js v2.7.4)
 // - 4탭 구성: 입고 스캔 / 일별 현황(꺾은선 추이 차트) / 생산성 현황(2계층) / CS Check
 // - 상단 버튼: RDT 모니터 / 한진 리스트(모달) / 설정(규칙·브랜드 바코드 75x50·65x30·시스템) / 새로고침
 // - PDA 스캔 열기(pda.html?module=return) · RDT 상태 단순화(완료/지연) · 타 모듈 UI/툴팁 통일
@@ -28,6 +28,13 @@
     { label: '오전 휴게', start: '10:40', end: '10:55', enabled: true },
     { label: '점심 시간', start: '12:00', end: '13:10', enabled: true },
     { label: '오후 휴게', start: '15:20', end: '15:40', enabled: true }
+  ];
+
+  const DEFAULT_CS_REMARK_PRESETS = [
+    '별도 보관',
+    '사진 촬영',
+    '불량/파손 확인',
+    '오배송 회수'
   ];
 
   const S = {
@@ -82,6 +89,13 @@
     // Tab 4: CS Check
     csStatusFilter: 'ALL',
     csQuery: '',
+    csRemarkPresets: DEFAULT_CS_REMARK_PRESETS.slice(),
+    editingCsPresetIdx: -1,
+    csAddLookup: null,
+    csAddLookupTimer: null,
+    csAddLookupSeq: 0,
+    csAddBrandTouched: false,
+    csAddStatusTouched: false,
 
     // 한진 리스트 모달
     hanjinDateFilter: 'ALL',
@@ -89,7 +103,7 @@
     hanjinQuery: '',
 
     // 설정 모달
-    settingsTab: 'RULES', // 'RULES' | 'CONTAINER' | 'BARCODE' | 'LEGACY' | 'SYS'
+    settingsTab: 'RULES', // 'RULES' | 'CS_CFG' | 'CONTAINER' | 'BARCODE' | 'LEGACY' | 'SYS'
     barcodeSize: '75x50', // '75x50' | '65x30'
 
     // 기존 엑셀 이관 상태
@@ -417,6 +431,26 @@
       .ret-rt-dot {
         width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: currentColor;
       }
+      .ret-qchip-wrap {
+        display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px;
+      }
+      .ret-qchip {
+        height: 24px; padding: 0 9px; border-radius: 99px;
+        border: 1px solid #CBD5E1; background: #F8FAFC; color: #334155;
+        font-size: 11.5px; font-weight: 700; cursor: pointer;
+        transition: background 0.12s, border-color 0.12s, color 0.12s;
+      }
+      .ret-qchip:hover {
+        background: #E0F2FE; border-color: #0284C7; color: #0369A1;
+      }
+      .ret-cs-lookup {
+        border-radius: 5px; padding: 8px 10px; font-size: 12px; line-height: 1.45;
+        margin-bottom: 10px; display: none;
+      }
+      .ret-cs-lookup.show { display: block; }
+      .ret-cs-lookup.hit { background: #FEF2F2; border: 1px solid #FCA5A5; color: #991B1B; font-weight: 700; }
+      .ret-cs-lookup.dup { background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; font-weight: 700; }
+      .ret-cs-lookup.ok  { background: #F8FAFC; border: 1px solid #E2E8F0; color: #475569; }
     `;
     document.head.appendChild(st);
   }
@@ -475,7 +509,7 @@
         window.sceFetch(`return_brand_rules?storerkey=eq.${sk}&order=rule_type.asc,brand.asc,id.asc`).catch(() => []),
         sceFetchAll(`return_hanjin_manifest?storerkey=eq.${sk}&upload_date=gte.${sinceDate}&order=upload_date.desc,tracking_no.asc`, 20000).catch(() => []),
         sceFetchAll(`return_cs_holds?storerkey=eq.${sk}&order=created_at.desc`, 5000).catch(() => []),
-        window.sceFetch("oso_ui_configs?config_key=in.(RETURN_RDT_CONN,OSO_RDT_CONN,OSO_BREAK_TIMES,RETURN_CONTAINER_CFG)").catch(() => [])
+        window.sceFetch("oso_ui_configs?config_key=in.(RETURN_RDT_CONN,OSO_RDT_CONN,OSO_BREAK_TIMES,RETURN_CONTAINER_CFG,RETURN_CS_REMARK_PRESETS)").catch(() => [])
       ]);
 
       S.brandRules = Array.isArray(rules) ? rules : [];
@@ -508,6 +542,12 @@
         const contRow = cfgRows.find((x) => x.config_key === 'RETURN_CONTAINER_CFG');
         if (contRow && contRow.config_value) {
           S.containerCfg = RC().normalizeContainerConfig(contRow.config_value);
+        }
+        const presetRow = cfgRows.find((x) => x.config_key === 'RETURN_CS_REMARK_PRESETS');
+        if (presetRow && Array.isArray(presetRow.config_value)) {
+          S.csRemarkPresets = presetRow.config_value
+            .map((v) => String(v == null ? '' : v).trim())
+            .filter(Boolean);
         }
       }
     } catch (e) {
@@ -1606,22 +1646,9 @@
     }));
 
     body.innerHTML = `
-      <div class="ret-bar" style="align-items:stretch;flex-direction:column;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
-          <strong style="font-size:13px;color:var(--ms-navy);">CS Check 등록 (붙여넣기 또는 Scan check 엑셀 업로드)</strong>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <input type="file" id="ret-cs-file" accept=".xlsx,.xls,.csv" style="display:none;" onchange="window._retIn.onCsFileSelected(event)">
-            <button type="button" class="btn btn-navy btn-sm" onclick="document.getElementById('ret-cs-file').click()">Scan check 엑셀 업로드</button>
-          </div>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 140px;gap:8px;align-items:stretch;">
-          <textarea id="ret-cs-paste" class="form-control" style="height:76px;padding:8px 10px;font-family:Consolas,monospace;font-size:12px;line-height:1.45;resize:vertical;" placeholder="간편 입력: 송장번호 [탭] 전달내용 (또는 송장번호 [탭] 주문번호 [탭] 전달내용)&#10;또는 엑셀 Scan check 행을 그대로 복사·붙여넣기 가능"></textarea>
-          <button class="btn btn-primary" style="height:auto;font-size:13px;" onclick="window._retIn.submitCsBulk()">일괄 등록</button>
-        </div>
-      </div>
-
       <div class="ret-bar">
         <div class="ret-bar-left">
+          <button type="button" class="btn btn-primary btn-sm" onclick="window._retIn.openCsAddModal()">+ Check 등록</button>
           <select onchange="window._retIn.setCsFilter('status', this.value)">
             <option value="ALL" ${S.csStatusFilter === 'ALL' ? 'selected' : ''}>전체 상태</option>
             <option value="WAITING" ${S.csStatusFilter === 'WAITING' ? 'selected' : ''}>입고 대기</option>
@@ -1641,7 +1668,7 @@
     if (window.MWMS_TABLE) {
       window.MWMS_TABLE.render('ret-mt-cs', {
         tableId: 'ret_cs_holds',
-        maxHeight: '52vh',
+        maxHeight: '64vh',
         emptyText: '등록된 CS Check 항목이 없습니다.',
         toolbarLeftHtml: `<strong style="color:var(--ms-navy);">CS Check 목록 (${filtered.length}건)</strong>`,
         rows: filtered,
@@ -1836,7 +1863,7 @@
       if (ta) ta.value = '';
       await loadMasters();
       renderTabs();
-      renderCsTab();
+      if (S.currentTab === 'CS_CHECK') renderCsTab();
       const doneCnt = rows.filter((x) => x.status === 'COMPLETED').length;
       const waitCnt = rows.length - doneCnt;
       toast(`CS Check ${rows.length}건 등록 완료 (대기 ${waitCnt} / 처리완료 ${doneCnt})`);
@@ -1951,10 +1978,328 @@
       await upsertCsHoldRows(items);
       await loadMasters();
       renderTabs();
-      renderCsTab();
+      if (S.currentTab === 'CS_CHECK') renderCsTab();
       toast(`CS Check ${items.length}건 업로드 완료 (입고 대기 ${waitCnt} / 처리 완료 ${doneCnt})`);
     } catch (err) {
       toast('Scan check 엑셀 업로드 실패: ' + err.message, 'err');
+    }
+  }
+
+  function renderCsRemarkChipsHtml(targetTextareaId) {
+    if (!S.csRemarkPresets || !S.csRemarkPresets.length) return '';
+    return `<div class="ret-qchip-wrap">${S.csRemarkPresets.map((txt, idx) =>
+      `<button type="button" class="ret-qchip" onclick="window._retIn.applyCsRemarkPreset('${esc(targetTextareaId)}', ${idx})">+ ${esc(txt)}</button>`
+    ).join('')}</div>`;
+  }
+
+  function applyCsRemarkPreset(textareaId, idx) {
+    const txt = (S.csRemarkPresets && S.csRemarkPresets[idx]) ? String(S.csRemarkPresets[idx]).trim() : '';
+    const el = document.getElementById(textareaId);
+    if (!txt || !el) return;
+    const cur = el.value.trim();
+    if (!cur) {
+      el.value = txt;
+    } else if (!cur.includes(txt)) {
+      el.value = cur + ', ' + txt;
+    }
+    el.focus();
+  }
+
+  function ensureCsAddModal() {
+    if (document.getElementById('modal-ret-cs-add')) return;
+    const div = document.createElement('div');
+    div.className = 'modal-backdrop';
+    div.id = 'modal-ret-cs-add';
+    div.innerHTML = `
+      <div class="modal" style="max-width:540px;width:95vw;">
+        <div class="modal-hd">
+          <span>CS Check 등록</span>
+          <button class="modal-close" onclick="closeModal('modal-ret-cs-add')">&times;</button>
+        </div>
+        <form onsubmit="window._retIn.saveCsAdd(event, false)">
+          <div class="modal-bd">
+            <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:10px;margin-bottom:10px;">
+              <div class="form-group" style="margin-bottom:0;">
+                <label>송장번호 *</label>
+                <input type="text" id="ret-csa-tracking" class="form-control" style="font-family:Consolas,monospace;" placeholder="송장번호 입력 또는 스캔" required autocomplete="off" oninput="window._retIn.onCsAddTrackingInput(this.value)">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label>브랜드</label>
+                <select id="ret-csa-brand" class="form-control" onchange="window._retIn.onCsAddBrandChange()">
+                  <option value="">자동 판별</option>
+                  <option value="HM">HM</option>
+                  <option value="COS">COS</option>
+                  <option value="ARK">ARK</option>
+                  <option value="AOS">AOS</option>
+                  <option value="미분류">미분류</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="ret-csa-lookup" class="ret-cs-lookup"></div>
+
+            <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:10px;margin-bottom:12px;">
+              <div class="form-group" style="margin-bottom:0;">
+                <label>주문번호</label>
+                <input type="text" id="ret-csa-order" class="form-control" style="font-family:Consolas,monospace;" placeholder="선택 입력">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label>상태</label>
+                <select id="ret-csa-status" class="form-control" onchange="window._retIn.onCsAddStatusChange()">
+                  <option value="WAITING">입고 대기</option>
+                  <option value="ARRIVED">입고 확인</option>
+                  <option value="COMPLETED">처리 완료</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:12px;">
+              <label>Remark (전달내용)</label>
+              <div id="ret-csa-qchips"></div>
+              <textarea id="ret-csa-memo" class="form-control" style="height:82px;padding:8px 10px;line-height:1.45;resize:vertical;" placeholder="CS 요청 전달내용 입력"></textarea>
+            </div>
+
+            <div class="form-group" style="margin-bottom:0;">
+              <label>비고</label>
+              <input type="text" id="ret-csa-note" class="form-control" placeholder="선택 입력 (예: 환불처리 완료)">
+            </div>
+          </div>
+          <div class="modal-ft">
+            <button type="button" class="btn btn-outline" onclick="closeModal('modal-ret-cs-add')">취소</button>
+            <button type="button" id="ret-csa-btn-cont" class="btn btn-navy" onclick="window._retIn.saveCsAdd(event, true)">등록 후 계속</button>
+            <button type="submit" id="ret-csa-btn-save" class="btn btn-primary">등록</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(div);
+  }
+
+  function resetCsAddForm() {
+    if (S.csAddLookupTimer) { clearTimeout(S.csAddLookupTimer); S.csAddLookupTimer = null; }
+    S.csAddLookupSeq++;
+    S.csAddLookup = null;
+    S.csAddBrandTouched = false;
+    S.csAddStatusTouched = false;
+
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setVal('ret-csa-tracking', '');
+    setVal('ret-csa-brand', '');
+    setVal('ret-csa-order', '');
+    setVal('ret-csa-status', 'WAITING');
+    setVal('ret-csa-memo', '');
+    setVal('ret-csa-note', '');
+
+    const lk = document.getElementById('ret-csa-lookup');
+    if (lk) { lk.className = 'ret-cs-lookup'; lk.innerHTML = ''; }
+
+    const qBox = document.getElementById('ret-csa-qchips');
+    if (qBox) qBox.innerHTML = renderCsRemarkChipsHtml('ret-csa-memo');
+  }
+
+  function openCsAddModal() {
+    ensureCsAddModal();
+    resetCsAddForm();
+    window.openModal('modal-ret-cs-add');
+    setTimeout(() => {
+      const el = document.getElementById('ret-csa-tracking');
+      if (el) el.focus();
+    }, 60);
+  }
+
+  function onCsAddBrandChange() {
+    S.csAddBrandTouched = true;
+  }
+
+  function onCsAddStatusChange() {
+    S.csAddStatusTouched = true;
+  }
+
+  function onCsAddTrackingInput(rawVal) {
+    if (S.csAddLookupTimer) { clearTimeout(S.csAddLookupTimer); S.csAddLookupTimer = null; }
+    const tn = RC().normalizeTracking(rawVal);
+    const lk = document.getElementById('ret-csa-lookup');
+    const brandSel = document.getElementById('ret-csa-brand');
+    const stSel = document.getElementById('ret-csa-status');
+
+    S.csAddLookup = null;
+    if (!tn || tn.length < 6) {
+      if (!S.csAddBrandTouched && brandSel) brandSel.value = '';
+      if (!S.csAddStatusTouched && stSel) stSel.value = 'WAITING';
+      if (lk) { lk.className = 'ret-cs-lookup'; lk.innerHTML = ''; }
+      return;
+    }
+
+    // 1) 브랜드 자동 판별 (사용자가 수동 선택하지 않은 경우)
+    const cls = RC().classifyTracking(tn, S.hanjinMap, S.brandRules);
+    if (!S.csAddBrandTouched && brandSel) {
+      brandSel.value = cls.matched ? cls.brand : '';
+    }
+
+    // 2) 기존 CS Check 중복 등록 사전 안내
+    const existingCs = S.csMap.get(tn) || null;
+    if (existingCs && lk) {
+      const stTxt = existingCs.status === 'COMPLETED' ? '처리 완료' : (existingCs.status === 'ARRIVED' ? '입고 확인' : '입고 대기');
+      lk.className = 'ret-cs-lookup show dup';
+      lk.innerHTML = `이미 CS Check에 등록된 송장입니다 (${esc(stTxt)}${existingCs.memo ? ` · ${esc(existingCs.memo.slice(0, 30))}` : ''}). 등록 시 기존 내용을 덮어씁니다.`;
+    } else if (lk) {
+      lk.className = 'ret-cs-lookup show ok';
+      lk.innerHTML = '기입고 이력 확인 중...';
+    }
+
+    // 3) 기입고 즉시 확인 (디바운스 300ms)
+    const seq = ++S.csAddLookupSeq;
+    S.csAddLookupTimer = setTimeout(async () => {
+      try {
+        const sk = encodeURIComponent(S.storerkey);
+        const rows = await window.sceFetch(
+          `return_inbound_logs?storerkey=eq.${sk}&tracking_no=eq.${encodeURIComponent(tn)}&order=scanned_at.desc&limit=1`
+        ).catch(() => []);
+        if (seq !== S.csAddLookupSeq) return;
+
+        const hit = (Array.isArray(rows) && rows.length) ? rows[0] : null;
+        S.csAddLookup = { trackingNo: tn, foundLog: hit, existingCs };
+
+        if (hit) {
+          if (!S.csAddBrandTouched && brandSel && hit.brand && hit.brand !== '미분류') {
+            brandSel.value = hit.brand;
+          }
+          if (!S.csAddStatusTouched && stSel) {
+            stSel.value = 'ARRIVED';
+          }
+          if (lk) {
+            const dt = hit.scanned_at ? RC().formatDT(hit.scanned_at).slice(5, 16) : (hit.scan_date || '-');
+            const who = hit.worker_name || hit.worker_id || '-';
+            const cidTxt = hit.container_id ? ` · 롤테이너 <strong>${esc(hit.container_id)}</strong>` : '';
+            const dupNote = existingCs ? '<div style="margin-top:3px;color:#92400E;">※ 이미 CS Check에 등록된 송장입니다 (저장 시 덮어쓰기).</div>' : '';
+            lk.className = 'ret-cs-lookup show hit';
+            lk.innerHTML = `이미 입고된 송장입니다 — ${esc(dt)} · ${esc(who)}${cidTxt}<br><span style="font-weight:600;font-size:11.5px;">상태가 [입고 확인]으로 자동 설정되었습니다. 현장에서 별도 회수해 주세요.</span>${dupNote}`;
+          }
+        } else {
+          if (!S.csAddStatusTouched && stSel) stSel.value = 'WAITING';
+          if (lk && !existingCs) {
+            const bHint = cls.matched ? ` (${esc(cls.brand)} · ${esc(cls.carrier)} 자동 판별)` : '';
+            lk.className = 'ret-cs-lookup show ok';
+            lk.innerHTML = `미입고 송장 — [입고 대기] 상태로 등록됩니다${bHint}`;
+          }
+        }
+      } catch (e) {}
+    }, 300);
+  }
+
+  async function saveCsAdd(e, keepOpen) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    const rawTn = document.getElementById('ret-csa-tracking')?.value || '';
+    const tn = RC().normalizeTracking(rawTn);
+    if (!tn || tn.length < 6) {
+      toast('유효한 송장번호(6자리 이상)를 입력해 주세요.', 'err');
+      const inp = document.getElementById('ret-csa-tracking');
+      if (inp) inp.focus();
+      return;
+    }
+
+    const existingCs = S.csMap.get(tn) || null;
+    if (existingCs) {
+      if (!confirm(`[${tn}]은 이미 CS Check에 등록된 송장입니다.
+입력한 내용으로 덮어쓰시겠습니까?`)) {
+        return;
+      }
+    }
+
+    const orderNo = (document.getElementById('ret-csa-order')?.value || '').trim();
+    const memo = (document.getElementById('ret-csa-memo')?.value || '').trim();
+    const note = (document.getElementById('ret-csa-note')?.value || '').trim();
+    let status = document.getElementById('ret-csa-status')?.value || 'WAITING';
+    let brand = (document.getElementById('ret-csa-brand')?.value || '').trim();
+
+    // 혹시 사용자가 빠르게 바로 등록을 눌러 디바운스 조회가 아직 안 끝났다면 즉시 1회 확인
+    let hit = (S.csAddLookup && S.csAddLookup.trackingNo === tn) ? S.csAddLookup.foundLog : null;
+    if (!S.csAddLookup || S.csAddLookup.trackingNo !== tn) {
+      try {
+        const sk = encodeURIComponent(S.storerkey);
+        const rows = await window.sceFetch(
+          `return_inbound_logs?storerkey=eq.${sk}&tracking_no=eq.${encodeURIComponent(tn)}&order=scanned_at.desc&limit=1`
+        ).catch(() => []);
+        if (Array.isArray(rows) && rows.length) hit = rows[0];
+      } catch (ignore) {}
+    }
+
+    if (hit && !S.csAddStatusTouched && status === 'WAITING') {
+      status = 'ARRIVED';
+    }
+    if (!brand) {
+      if (hit && hit.brand && hit.brand !== '미분류') {
+        brand = hit.brand;
+      } else {
+        const cls = RC().classifyTracking(tn, S.hanjinMap, S.brandRules);
+        if (cls && cls.matched) brand = cls.brand;
+      }
+    }
+
+    const u = getUser();
+    const nowIso = new Date().toISOString();
+    const payload = {
+      storerkey: S.storerkey,
+      tracking_no: tn,
+      order_no: orderNo,
+      memo,
+      note,
+      brand,
+      status,
+      created_by: u.login_id || '',
+      created_at: (existingCs && existingCs.created_at) ? existingCs.created_at : nowIso,
+      arrived_at: hit ? hit.scanned_at : ((existingCs && existingCs.arrived_at) ? existingCs.arrived_at : null),
+      arrived_worker: hit ? (hit.worker_name || hit.worker_id || '') : ((existingCs && existingCs.arrived_worker) ? existingCs.arrived_worker : ''),
+      container_id: hit ? (hit.container_id || '') : ((existingCs && existingCs.container_id) ? existingCs.container_id : ''),
+      completed_at: status === 'COMPLETED' ? nowIso : null,
+      completed_by: status === 'COMPLETED' ? (u.display_name || u.login_id || '') : ''
+    };
+
+    const btnSave = document.getElementById('ret-csa-btn-save');
+    const btnCont = document.getElementById('ret-csa-btn-cont');
+    if (btnSave) btnSave.disabled = true;
+    if (btnCont) btnCont.disabled = true;
+
+    try {
+      try {
+        await window.sceFetch('return_cs_holds?on_conflict=storerkey,tracking_no', {
+          method: 'POST',
+          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify(payload)
+        });
+      } catch (err) {
+        if (String(err.message || '').toLowerCase().includes('note')) {
+          const copy = Object.assign({}, payload);
+          delete copy.note;
+          await window.sceFetch('return_cs_holds?on_conflict=storerkey,tracking_no', {
+            method: 'POST',
+            headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+            body: JSON.stringify(copy)
+          });
+        } else {
+          throw err;
+        }
+      }
+
+      await loadMasters();
+      renderTabs();
+      if (S.currentTab === 'CS_CHECK') renderCsTab();
+
+      const arrivedMsg = hit ? ' (기입고 확인됨)' : '';
+      toast(`[${tn}] CS Check 등록 완료${arrivedMsg}`);
+
+      if (keepOpen) {
+        resetCsAddForm();
+        const inp = document.getElementById('ret-csa-tracking');
+        if (inp) inp.focus();
+      } else {
+        window.closeModal('modal-ret-cs-add');
+      }
+    } catch (err) {
+      toast('CS Check 등록 실패: ' + err.message, 'err');
+    } finally {
+      if (btnSave) btnSave.disabled = false;
+      if (btnCont) btnCont.disabled = false;
     }
   }
 
@@ -2009,6 +2354,7 @@
             </div>
             <div class="form-group" style="margin-bottom:12px;">
               <label>Remark (전달내용)</label>
+              <div id="ret-cse-qchips"></div>
               <textarea id="ret-cse-memo" class="form-control" style="height:82px;padding:8px 10px;line-height:1.45;resize:vertical;" placeholder="CS 전달내용 입력"></textarea>
             </div>
             <div class="form-group" style="margin-bottom:0;">
@@ -2038,6 +2384,8 @@
     document.getElementById('ret-cse-container').value = cur.container_id || '';
     document.getElementById('ret-cse-memo').value = cur.memo || '';
     document.getElementById('ret-cse-note').value = cur.note || '';
+    const qBox = document.getElementById('ret-cse-qchips');
+    if (qBox) qBox.innerHTML = renderCsRemarkChipsHtml('ret-cse-memo');
     window.openModal('modal-ret-cs-edit');
     setTimeout(() => {
       const el = document.getElementById('ret-cse-memo');
@@ -3369,6 +3717,7 @@
         <div class="modal-bd" style="max-height:78vh;">
           <div style="display:flex;gap:6px;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;flex-wrap:wrap;">
             <button id="ret-st-RULES" class="btn btn-navy btn-sm" onclick="window._retIn.switchSettingsTab('RULES')">대역대 · 계약번호</button>
+            <button id="ret-st-CS_CFG" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('CS_CFG')">CS Check</button>
             <button id="ret-st-CONTAINER" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('CONTAINER')">롤테이너 QR</button>
             <button id="ret-st-BARCODE" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('BARCODE')">브랜드 바코드 출력</button>
             <button id="ret-st-LEGACY" class="btn btn-outline btn-sm" onclick="window._retIn.switchSettingsTab('LEGACY')">기존 엑셀 이관</button>
@@ -3394,15 +3743,177 @@
 
   function switchSettingsTab(tab) {
     S.settingsTab = tab;
-    ['RULES', 'CONTAINER', 'BARCODE', 'LEGACY', 'SYS'].forEach((t) => {
+    S.editingCsPresetIdx = -1;
+    ['RULES', 'CS_CFG', 'CONTAINER', 'BARCODE', 'LEGACY', 'SYS'].forEach((t) => {
       const b = document.getElementById('ret-st-' + t);
       if (b) b.className = 'btn btn-sm ' + (t === tab ? 'btn-navy' : 'btn-outline');
     });
     if (tab === 'RULES') renderSettingsRules();
+    else if (tab === 'CS_CFG') renderSettingsCsCfg();
     else if (tab === 'CONTAINER') renderSettingsContainer();
     else if (tab === 'BARCODE') renderSettingsBarcode();
     else if (tab === 'LEGACY') renderSettingsLegacy();
     else renderSettingsSys();
+  }
+
+  async function saveCsRemarkPresetsToDb(nextList) {
+    const clean = (Array.isArray(nextList) ? nextList : [])
+      .map((x) => String(x == null ? '' : x).trim())
+      .filter(Boolean);
+    const u = getUser();
+    await window.sceFetch('oso_ui_configs', {
+      method: 'POST',
+      headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        config_key: 'RETURN_CS_REMARK_PRESETS',
+        config_value: clean,
+        updated_by: u.login_id || '',
+        updated_at: new Date().toISOString()
+      })
+    });
+    S.csRemarkPresets = clean;
+  }
+
+  function renderSettingsCsCfg() {
+    const body = document.getElementById('ret-settings-body');
+    if (!body) return;
+
+    const list = S.csRemarkPresets || [];
+    const rowsHtml = list.length
+      ? list.map((txt, idx) => {
+          if (S.editingCsPresetIdx === idx) {
+            return `<tr>
+              <td style="text-align:center;color:var(--text-muted);">${idx + 1}</td>
+              <td>
+                <input type="text" id="ret-csp-edit-inp" class="form-control" style="height:28px;font-size:12px;" value="${esc(txt)}" onkeydown="if(event.key==='Enter'){event.preventDefault();window._retIn.saveCsPresetEdit(${idx});}">
+              </td>
+              <td>
+                <div style="display:flex;gap:4px;">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="window._retIn.saveCsPresetEdit(${idx})">저장</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="window._retIn.cancelCsPresetEdit()">취소</button>
+                </div>
+              </td>
+            </tr>`;
+          }
+          return `<tr>
+            <td style="text-align:center;color:var(--text-muted);">${idx + 1}</td>
+            <td><span class="ret-qchip" style="cursor:default;pointer-events:none;">+ ${esc(txt)}</span></td>
+            <td>
+              <div style="display:flex;gap:4px;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="window._retIn.startCsPresetEdit(${idx})">수정</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" onclick="window._retIn.deleteCsPreset(${idx})">삭제</button>
+              </div>
+            </td>
+          </tr>`;
+        }).join('')
+      : '<tr><td colspan="3" class="empty-row">등록된 퀵 칩이 없습니다. 위 입력창에서 자주 쓰는 Remark 문구를 추가해 보세요.</td></tr>';
+
+    body.innerHTML = `
+      <div style="margin-bottom:16px;">
+        <div style="font-size:13px;font-weight:900;color:var(--ms-navy);margin-bottom:6px;">1. 자주 쓰는 Remark 퀵 칩 관리</div>
+        <div style="font-size:11.5px;color:var(--text-sub);margin-bottom:8px;">
+          CS Check 등록 및 수정 팝업의 Remark 상단에 버튼으로 표시됩니다.
+        </div>
+        <div style="display:flex;gap:6px;margin-bottom:10px;">
+          <input type="text" id="ret-csp-new" class="form-control" style="height:32px;flex:1;" placeholder="추가할 Remark 문구 입력 (예: 별도 보관, 사진 촬영, 불량 확인)" onkeydown="if(event.key==='Enter'){event.preventDefault();window._retIn.addCsPreset();}">
+          <button type="button" class="btn btn-primary" onclick="window._retIn.addCsPreset()">추가</button>
+        </div>
+        <div class="table-card">
+          <div class="table-scroll" style="max-height:210px;">
+            <table>
+              <thead><tr><th style="width:46px;text-align:center;">#</th><th>Remark 퀵 칩 문구</th><th style="width:122px;">관리</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <hr style="margin:16px 0;border:none;border-top:1px solid var(--border-light);">
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div>
+            <div style="font-size:13px;font-weight:900;color:var(--ms-navy);">2. CS Check 일괄 등록 · Scan check 엑셀 업로드</div>
+            <div style="font-size:11.5px;color:var(--text-sub);margin-top:2px;">여러 건을 한 번에 등록하거나 기존 Scan check 시트를 올릴 때 사용합니다.</div>
+          </div>
+          <div>
+            <input type="file" id="ret-cs-file" accept=".xlsx,.xls,.csv" style="display:none;" onchange="window._retIn.onCsFileSelected(event)">
+            <button type="button" class="btn btn-navy btn-sm" onclick="document.getElementById('ret-cs-file').click()">Scan check 엑셀 업로드</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 120px;gap:8px;align-items:stretch;">
+          <textarea id="ret-cs-paste" class="form-control" style="height:82px;padding:8px 10px;font-family:Consolas,monospace;font-size:12px;line-height:1.45;resize:vertical;" placeholder="간편 입력: 송장번호 [탭] 전달내용 (또는 송장번호 [탭] 주문번호 [탭] 전달내용)&#10;또는 엑셀 Scan check 행을 그대로 복사·붙여넣기 가능"></textarea>
+          <button type="button" class="btn btn-primary" style="height:auto;font-size:13px;" onclick="window._retIn.submitCsBulk()">일괄 등록</button>
+        </div>
+      </div>
+    `;
+
+    if (S.editingCsPresetIdx >= 0) {
+      setTimeout(() => {
+        const inp = document.getElementById('ret-csp-edit-inp');
+        if (inp) { inp.focus(); inp.select(); }
+      }, 40);
+    }
+  }
+
+  async function addCsPreset() {
+    const inp = document.getElementById('ret-csp-new');
+    const val = (inp ? inp.value : '').trim();
+    if (!val) { toast('추가할 문구를 입력해 주세요.', 'err'); return; }
+    if (S.csRemarkPresets.includes(val)) {
+      toast('이미 등록된 문구입니다.', 'err');
+      return;
+    }
+    try {
+      await saveCsRemarkPresetsToDb(S.csRemarkPresets.concat([val]));
+      renderSettingsCsCfg();
+      toast('Remark 퀵 칩이 추가되었습니다.');
+    } catch (err) {
+      toast('저장 실패: ' + err.message, 'err');
+    }
+  }
+
+  function startCsPresetEdit(idx) {
+    S.editingCsPresetIdx = idx;
+    renderSettingsCsCfg();
+  }
+
+  function cancelCsPresetEdit() {
+    S.editingCsPresetIdx = -1;
+    renderSettingsCsCfg();
+  }
+
+  async function saveCsPresetEdit(idx) {
+    const inp = document.getElementById('ret-csp-edit-inp');
+    const val = (inp ? inp.value : '').trim();
+    if (!val) { toast('문구를 입력해 주세요.', 'err'); return; }
+    const dup = S.csRemarkPresets.some((x, i) => i !== idx && x === val);
+    if (dup) { toast('이미 동일한 문구가 있습니다.', 'err'); return; }
+    const next = S.csRemarkPresets.slice();
+    next[idx] = val;
+    try {
+      await saveCsRemarkPresetsToDb(next);
+      S.editingCsPresetIdx = -1;
+      renderSettingsCsCfg();
+      toast('수정되었습니다.');
+    } catch (err) {
+      toast('수정 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function deleteCsPreset(idx) {
+    const target = S.csRemarkPresets[idx];
+    if (target === undefined) return;
+    if (!confirm(`[${target}] 퀵 칩을 삭제하시겠습니까?`)) return;
+    const next = S.csRemarkPresets.filter((_, i) => i !== idx);
+    try {
+      await saveCsRemarkPresetsToDb(next);
+      S.editingCsPresetIdx = -1;
+      renderSettingsCsCfg();
+      toast('삭제되었습니다.');
+    } catch (err) {
+      toast('삭제 실패: ' + err.message, 'err');
+    }
   }
 
   function renderSettingsRules() {
@@ -4677,6 +5188,17 @@ ${items.map((it, i) => `
     exportProdExcel,
 
     // CS Check
+    openCsAddModal,
+    onCsAddTrackingInput,
+    onCsAddBrandChange,
+    onCsAddStatusChange,
+    applyCsRemarkPreset,
+    saveCsAdd,
+    addCsPreset,
+    startCsPresetEdit,
+    cancelCsPresetEdit,
+    saveCsPresetEdit,
+    deleteCsPreset,
     submitCsBulk,
     setCsFilter: (k, v) => {
       if (k === 'status') S.csStatusFilter = v;
