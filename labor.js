@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.3.3)
+// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.4.0 - ADMIN 전용 자동 타각 종료 RDT Fn705 설정 · 스케줄 · 수동 실행 · 이력)
 // - v1.3.3: 설정 > 출근부 시트 탭 추가 (엑셀 탭 동적 추가·삭제·사용 토글 + FL 출근 인정 키워드 편집)
 // - v1.3.0: 시프티 2단계 권한 제어(시프티 활성화 / 시프티 전체 데이터 조회 및 다운로드) +
 //           단일 CSV 다운로드 + 시프티 Raw 전체 조회·CSV 다운로드 모달 + 설정 내 ADMIN 권한 관리 탭
@@ -42,6 +42,23 @@
     { name: 'FL Night', type: 'FL', team: 'Night', enabled: true }
   ];
   const DEFAULT_FL_KEYWORDS = ['출근', '조출', '반차', 'OT', '특근', '대근'];
+  const DEFAULT_AUTO_END_SCHEDULES = [
+    { time: '18:00', label: '정규 퇴근', enabled: true },
+    { time: '20:50', label: 'OT 마감', enabled: true }
+  ];
+  const DEFAULT_AUTO_END_CFG = {
+    enabled: false,
+    dry_run: true,
+    rdt_host: '10.157.43.142',
+    rdt_port: 8029,
+    rdt_user_id: '',
+    rdt_password: '',
+    schedules: DEFAULT_AUTO_END_SCHEDULES.map((x) => Object.assign({}, x)),
+    exclude_night: true,
+    include_unregistered: true,
+    respect_excluded_ids: false,
+    extra_exclude_ids: []
+  };
 
   const L = {
     mounted: false,
@@ -90,7 +107,12 @@
     hbTimer: null,
     activeFilterCol: 0,
     filterItems: [],
-    activeSettingsTab: 'excl'
+    activeSettingsTab: 'excl',
+    autoEndCfg: Object.assign({}, DEFAULT_AUTO_END_CFG, { schedules: DEFAULT_AUTO_END_SCHEDULES.map((x) => Object.assign({}, x)) }),
+    autoEndLogs: [],
+    autoEndSchemaMissing: false,
+    autoEndOpenLogId: null,
+    autoEndRunning: false
   };
 
   // ================= 유틸 =================
@@ -558,6 +580,25 @@
         background: #F8FAFC; border: 1px solid var(--border); border-radius: 4px;
         padding: 10px 12px; margin-bottom: 12px;
       }
+      .lb-ae-pill {
+        font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 99px;
+        background: #fff; color: var(--text-sub); border: 1px solid var(--border);
+        cursor: pointer;
+      }
+      .lb-ae-pill:hover { filter: brightness(0.96); }
+      .lb-ae-pill.live { background: #ECFDF5; color: #065F46; border-color: #A7F3D0; }
+      .lb-ae-pill.dry { background: #FEF3C7; color: #92400E; border-color: #FDE68A; }
+      .lb-ae-card {
+        background: #F8FAFC; border: 1px solid var(--border); border-radius: 5px;
+        padding: 10px 12px; margin-bottom: 10px;
+      }
+      .lb-ae-sec-title {
+        font-size: 12px; font-weight: 800; color: var(--ms-navy); margin-bottom: 7px;
+      }
+      .lb-ae-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .lb-ae-log-detail {
+        background: #F8FAFC; padding: 8px 10px; border-top: 1px solid var(--border-light);
+      }
     `;
     document.head.appendChild(st);
   }
@@ -592,6 +633,7 @@
           </span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="lb-autoend-badge" class="lb-ae-pill" style="display:none;" onclick="window._lb.openSettings('autoend')" title="클릭하여 자동 타각 종료 설정 열기">자동종료: OFF</span>
           <span id="lb-auto-badge" class="lb-auto-pill">자동 갱신: OFF</span>
           <button class="btn btn-outline" onclick="window._lb.openSettings()">설정</button>
         </div>
@@ -709,6 +751,7 @@
               <button class="lb-tab" data-tab="auto" onclick="window._lb.switchSettingsTab('auto')">자동 갱신</button>
               <button class="lb-tab" data-tab="sheets" onclick="window._lb.switchSettingsTab('sheets')">출근부 시트</button>
               <button class="lb-tab" data-tab="sql" onclick="window._lb.switchSettingsTab('sql')">조회 쿼리 / 출근부 경로</button>
+              <button id="lb-tab-btn-autoend" class="lb-tab" data-tab="autoend" style="display:none;" onclick="window._lb.switchSettingsTab('autoend')">자동 타각 종료</button>
               <button id="lb-tab-btn-sftperm" class="lb-tab" data-tab="sftperm" style="display:none;" onclick="window._lb.switchSettingsTab('sftperm')">시프티 권한</button>
             </div>
 
@@ -819,6 +862,134 @@
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                 <button id="lb-btn-sql-reset" class="btn btn-danger-outline" onclick="window._lb.resetDefaultSql()">기본 쿼리로 복구</button>
                 <button id="lb-btn-sql-save" class="btn btn-primary" onclick="window._lb.saveSqlConfig()">쿼리 및 경로 저장</button>
+              </div>
+            </div>
+
+            <!-- 탭 4: 자동 타각 종료 (ADMIN 전용) -->
+            <div id="lb-stab-autoend" style="display:none;">
+              <div id="lb-ae-schema-warn" style="display:none;background:#FCE8E6;color:#991B1B;border:1px solid #F6C7C2;border-radius:4px;padding:9px 11px;font-size:12px;margin-bottom:10px;">
+                자동 타각 종료 테이블(labor_auto_end_configs, labor_auto_end_logs)이 아직 생성되지 않았습니다. Supabase SQL Editor에서 patch_labor_auto_end.sql을 먼저 실행해 주세요.
+              </div>
+
+              <div class="lb-ae-card">
+                <div class="lb-ae-sec-title">1. 자동 실행 및 모드</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                  <label style="display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:var(--ms-navy);cursor:pointer;">
+                    <input type="checkbox" id="lb-ae-enabled"> 자동 타각 종료 스케줄 활성화 (ON)
+                  </label>
+                  <div style="display:flex;align-items:center;gap:12px;font-size:12px;font-weight:700;">
+                    <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#92400E;">
+                      <input type="radio" name="lb-ae-mode" value="DRY"> 모의 실행 (Dry-Run · 대상만 확인)
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#065F46;">
+                      <input type="radio" name="lb-ae-mode" value="LIVE"> 실제 RDT 종료 (Live)
+                    </label>
+                  </div>
+                </div>
+                <div style="font-size:11.5px;color:var(--text-sub);line-height:1.5;">
+                  지정 시각에 서버 브릿지가 <strong>출근부 → 타각 현황</strong>을 자동 갱신한 뒤 미종료자(Fn705)를 RDT로 일괄 종료하고, 종료 직후 현황을 재갱신합니다.<br>
+                  ※ 이미 종료된 작업자(시작 화면 <code>Fn705-St2</code>)는 자동으로 ESC 스킵되어 오시작을 방지합니다.
+                </div>
+              </div>
+
+              <div class="lb-ae-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;">
+                  <div class="lb-ae-sec-title" style="margin-bottom:0;">2. RDT 접속 계정 (ADMIN 전용)</div>
+                  <button type="button" id="lb-ae-test-btn" class="btn btn-outline btn-sm" onclick="window._lb.testAutoEndRdt()">RDT 연결 테스트</button>
+                </div>
+                <div class="lb-ae-grid2" style="margin-bottom:8px;">
+                  <div>
+                    <label style="display:block;font-size:11px;font-weight:700;color:var(--text-sub);margin-bottom:3px;">RDT Host</label>
+                    <input type="text" id="lb-ae-host" class="form-control" style="height:31px;" placeholder="10.157.43.142">
+                  </div>
+                  <div>
+                    <label style="display:block;font-size:11px;font-weight:700;color:var(--text-sub);margin-bottom:3px;">RDT Port</label>
+                    <input type="number" id="lb-ae-port" class="form-control" style="height:31px;" placeholder="8029">
+                  </div>
+                </div>
+                <div class="lb-ae-grid2">
+                  <div>
+                    <label style="display:block;font-size:11px;font-weight:700;color:var(--text-sub);margin-bottom:3px;">RDT 아이디</label>
+                    <input type="text" id="lb-ae-uid" class="form-control" style="height:31px;" placeholder="RDT 로그인 ID" autocomplete="off">
+                  </div>
+                  <div>
+                    <label style="display:block;font-size:11px;font-weight:700;color:var(--text-sub);margin-bottom:3px;">RDT 비밀번호</label>
+                    <div style="display:flex;gap:4px;">
+                      <input type="password" id="lb-ae-pw" class="form-control" style="height:31px;flex:1;" placeholder="RDT 비밀번호" autocomplete="new-password">
+                      <button type="button" class="btn btn-outline btn-sm" style="height:31px;" onclick="window._lb.toggleAutoEndPwVis()">표시</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lb-ae-card">
+                <div class="lb-ae-sec-title">3. 자동 실행 시각 (KST · 매일)</div>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+                  <input type="time" id="lb-ae-new-time" class="form-control" style="width:128px;height:30px;" value="18:00">
+                  <input type="text" id="lb-ae-new-label" class="form-control" style="flex:1;min-width:140px;height:30px;" placeholder="구분명 (예: 정규 퇴근, OT 마감)">
+                  <button type="button" class="btn btn-outline btn-sm" style="height:30px;" onclick="window._lb.addAutoEndSchedule()">+ 시각 추가</button>
+                </div>
+                <div class="lb-excl-list" style="max-height:135px;margin-bottom:0;">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style="width:52px;text-align:center;">사용</th>
+                        <th style="width:92px;">시각</th>
+                        <th>구분명</th>
+                        <th style="width:66px;text-align:center;">삭제</th>
+                      </tr>
+                    </thead>
+                    <tbody id="lb-ae-sched-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="lb-ae-card">
+                <div class="lb-ae-sec-title">4. 대상 필터 및 제외 설정</div>
+                <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;font-size:12px;font-weight:600;">
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input type="checkbox" id="lb-ae-excl-night"> 야간조(Night / 야간) 자동 제외 <span style="font-weight:400;color:var(--text-muted);">(권장)</span>
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input type="checkbox" id="lb-ae-inc-unreg"> 출근부 미등록(추가 사용 ID) 미종료 건도 자동 종료 포함
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input type="checkbox" id="lb-ae-resp-excl"> 타각제외 ID 목록에 등록된 ID는 자동 종료에서 제외
+                  </label>
+                </div>
+                <div>
+                  <label style="display:block;font-size:11px;font-weight:700;color:var(--text-sub);margin-bottom:3px;">자동 종료 고정 제외 ID (쉼표 또는 줄바꿈 구분)</label>
+                  <input type="text" id="lb-ae-extra-excl" class="form-control" style="height:31px;" placeholder="예: ADMIN01, NIGHT01">
+                </div>
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" id="lb-ae-dry-btn" class="btn btn-outline" onclick="window._lb.runAutoEndManual(true)">지금 모의 실행 (대상 확인)</button>
+                  <button type="button" id="lb-ae-live-btn" class="btn btn-danger-outline" onclick="window._lb.runAutoEndManual(false)">지금 즉시 종료 실행</button>
+                </div>
+                <button type="button" class="btn btn-primary" onclick="window._lb.saveAutoEndConfig()">자동 종료 설정 저장</button>
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                <strong style="font-size:12px;color:var(--ms-navy);">최근 실행 이력 (행 클릭 시 작업자별 상세 펼침)</strong>
+                <button type="button" class="btn btn-outline btn-sm" onclick="window._lb.loadAutoEndLogs()">이력 새로고침</button>
+              </div>
+              <div class="lb-excl-list" style="max-height:220px;margin-bottom:0;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width:128px;">실행 시각</th>
+                      <th style="width:98px;">구분</th>
+                      <th style="width:66px;">모드</th>
+                      <th style="width:64px;">상태</th>
+                      <th>결과 요약</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lb-ae-logs-tbody">
+                    <tr><td colspan="5" class="empty-row" style="padding:14px !important;">이력이 없습니다.</td></tr>
+                  </tbody>
+                </table>
               </div>
             </div>
 
@@ -941,6 +1112,9 @@
     bindGlobalEvents();
     applyAutoTimer();
     checkBridgeHeartbeat();
+    if (getUserRole() === 'ADMIN') {
+      loadAutoEndConfig(true);
+    }
     await loadFromSupabase(false);
   };
 
@@ -2259,6 +2433,18 @@
       <button class="lb-ctx-item" onclick="window._lb.ctxCopyRows(true)">헤더 포함 복사 (Ctrl+Shift+C)</button>
       <button class="lb-ctx-item" onclick="window._lb.ctxSelectAll()">전체 선택 (Ctrl+A)</button>
     `;
+    if (getUserRole() === 'ADMIN') {
+      const selOpenIds = getSelectedOpenStampIds();
+      if (selOpenIds.length > 0) {
+        const lbl = selOpenIds.length === 1
+          ? `[${selOpenIds[0]}] RDT 즉시 종료 (Fn705)`
+          : `선택 미종료 ${selOpenIds.length}명 RDT 즉시 종료 (Fn705)`;
+        html += `
+          <div class="lb-ctx-sep"></div>
+          <button class="lb-ctx-item" style="color:#B91C1C;font-weight:700;" onclick="window._lb.endSelectedOpenWorkers()">${esc(lbl)}</button>
+        `;
+      }
+    }
     if (canExclude) {
       html += `
         <div class="lb-ctx-sep"></div>
@@ -2712,12 +2898,15 @@
   }
 
   // ================= 설정 모달 (제외 ID / 자동 갱신 / SQL 쿼리 / 시프티 권한) =================
-  async function openSettings() {
+  async function openSettings(requestedTab) {
     const isAdmin = getUserRole() === 'ADMIN';
     const permTabBtn = document.getElementById('lb-tab-btn-sftperm');
     if (permTabBtn) permTabBtn.style.display = isAdmin ? '' : 'none';
+    const aeTabBtn = document.getElementById('lb-tab-btn-autoend');
+    if (aeTabBtn) aeTabBtn.style.display = isAdmin ? '' : 'none';
 
-    const initTab = (!isAdmin && L.activeSettingsTab === 'sftperm') ? 'excl' : (L.activeSettingsTab || 'excl');
+    const desired = requestedTab || L.activeSettingsTab || 'excl';
+    const initTab = (!isAdmin && (desired === 'sftperm' || desired === 'autoend')) ? 'excl' : desired;
     switchSettingsTab(initTab);
     renderExcludedTable();
 
@@ -2761,19 +2950,23 @@
     renderRosterSheetsPanel();
 
     if (isAdmin) {
-      await loadShifteePermUsers();
+      await Promise.all([
+        loadShifteePermUsers(),
+        loadAutoEndConfig(false),
+        loadAutoEndLogs()
+      ]);
     }
 
     window.openModal('modal-labor-settings');
   }
 
   function switchSettingsTab(tab) {
-    if (tab === 'sftperm' && getUserRole() !== 'ADMIN') tab = 'excl';
+    if ((tab === 'sftperm' || tab === 'autoend') && getUserRole() !== 'ADMIN') tab = 'excl';
     L.activeSettingsTab = tab;
     document.querySelectorAll('#modal-labor-settings .lb-tab').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
-    ['excl', 'auto', 'sheets', 'sql', 'sftperm'].forEach((t) => {
+    ['excl', 'auto', 'sheets', 'sql', 'autoend', 'sftperm'].forEach((t) => {
       const el = document.getElementById('lb-stab-' + t);
       if (el) el.style.display = t === tab ? 'block' : 'none';
     });
@@ -3236,6 +3429,508 @@
     await saveSqlConfig();
   }
 
+  // ================= 자동 타각 종료 (ADMIN 전용) =================
+  function normalizeAutoEndSchedulesUI(raw) {
+    let arr = raw;
+    if (typeof arr === 'string') {
+      try { arr = JSON.parse(arr); } catch (e) { arr = null; }
+    }
+    if (!Array.isArray(arr)) return DEFAULT_AUTO_END_SCHEDULES.map((x) => Object.assign({}, x));
+    const out = [];
+    const seen = new Set();
+    for (const item of arr) {
+      if (!item || typeof item !== 'object') continue;
+      const t = String(item.time || '').trim();
+      if (!/^\d{2}:\d{2}$/.test(t) || seen.has(t)) continue;
+      seen.add(t);
+      out.push({ time: t, label: String(item.label || '').trim(), enabled: item.enabled !== false });
+    }
+    out.sort((a, b) => a.time.localeCompare(b.time));
+    return out;
+  }
+
+  function updateAutoEndHeaderBadge() {
+    const el = document.getElementById('lb-autoend-badge');
+    if (!el) return;
+    if (getUserRole() !== 'ADMIN' || L.autoEndSchemaMissing) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'inline-block';
+    const c = L.autoEndCfg || DEFAULT_AUTO_END_CFG;
+    const times = normalizeAutoEndSchedulesUI(c.schedules)
+      .filter((s) => s.enabled)
+      .map((s) => s.time);
+    if (c.enabled && times.length > 0) {
+      if (c.dry_run) {
+        el.className = 'lb-ae-pill dry';
+        el.textContent = `자동종료: 모의 (${times.join(', ')})`;
+      } else {
+        el.className = 'lb-ae-pill live';
+        el.textContent = `자동종료: ON (${times.join(', ')})`;
+      }
+    } else {
+      el.className = 'lb-ae-pill';
+      el.textContent = '자동종료: OFF';
+    }
+  }
+
+  async function loadAutoEndConfig(silent) {
+    if (getUserRole() !== 'ADMIN') return;
+    L.autoEndSchemaMissing = false;
+    try {
+      const rows = await window.sceFetch(
+        `labor_auto_end_configs?storerkey=eq.${encodeURIComponent(L.storerkey)}&limit=1`
+      );
+      if (rows && rows.length) {
+        const r = rows[0];
+        L.autoEndCfg = {
+          enabled: !!r.enabled,
+          dry_run: r.dry_run !== false,
+          rdt_host: String(r.rdt_host || '10.157.43.142'),
+          rdt_port: parseInt(r.rdt_port, 10) || 8029,
+          rdt_user_id: String(r.rdt_user_id || ''),
+          rdt_password: String(r.rdt_password || ''),
+          schedules: normalizeAutoEndSchedulesUI(r.schedules),
+          exclude_night: r.exclude_night !== false,
+          include_unregistered: r.include_unregistered !== false,
+          respect_excluded_ids: !!r.respect_excluded_ids,
+          extra_exclude_ids: Array.isArray(r.extra_exclude_ids) ? r.extra_exclude_ids : []
+        };
+      } else {
+        L.autoEndCfg = Object.assign({}, DEFAULT_AUTO_END_CFG, {
+          schedules: DEFAULT_AUTO_END_SCHEDULES.map((x) => Object.assign({}, x))
+        });
+      }
+    } catch (err) {
+      L.autoEndSchemaMissing = true;
+      if (!silent) {
+        console.warn('labor_auto_end_configs load error:', err.message);
+      }
+    }
+    updateAutoEndHeaderBadge();
+    renderAutoEndSettingsForm();
+  }
+
+  function renderAutoEndSettingsForm() {
+    if (getUserRole() !== 'ADMIN') return;
+    const warnEl = document.getElementById('lb-ae-schema-warn');
+    if (warnEl) warnEl.style.display = L.autoEndSchemaMissing ? 'block' : 'none';
+
+    const c = L.autoEndCfg || DEFAULT_AUTO_END_CFG;
+    const enEl = document.getElementById('lb-ae-enabled');
+    if (enEl) enEl.checked = !!c.enabled;
+
+    document.querySelectorAll('input[name="lb-ae-mode"]').forEach((r) => {
+      r.checked = (r.value === (c.dry_run ? 'DRY' : 'LIVE'));
+    });
+
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+    setVal('lb-ae-host', c.rdt_host || '10.157.43.142');
+    setVal('lb-ae-port', c.rdt_port || 8029);
+    setVal('lb-ae-uid', c.rdt_user_id || '');
+    setVal('lb-ae-pw', c.rdt_password || '');
+    setVal('lb-ae-extra-excl', (Array.isArray(c.extra_exclude_ids) ? c.extra_exclude_ids : []).join(', '));
+
+    const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = !!val; };
+    setChk('lb-ae-excl-night', c.exclude_night !== false);
+    setChk('lb-ae-inc-unreg', c.include_unregistered !== false);
+    setChk('lb-ae-resp-excl', !!c.respect_excluded_ids);
+
+    renderAutoEndSchedulesTable();
+  }
+
+  function renderAutoEndSchedulesTable() {
+    const tbody = document.getElementById('lb-ae-sched-tbody');
+    if (!tbody) return;
+    const list = normalizeAutoEndSchedulesUI(L.autoEndCfg ? L.autoEndCfg.schedules : null);
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="empty-row" style="padding:12px !important;">등록된 실행 시각이 없습니다.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map((s, idx) => `
+      <tr style="${s.enabled ? '' : 'opacity:0.55;'}">
+        <td style="text-align:center;">
+          <input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="window._lb.toggleAutoEndSchedule(${idx}, this.checked)">
+        </td>
+        <td style="font-weight:800;font-family:Consolas,monospace;color:var(--ms-navy);">${esc(s.time)}</td>
+        <td>${esc(s.label || '-')}</td>
+        <td style="text-align:center;">
+          <button type="button" class="btn btn-danger-outline btn-sm" onclick="window._lb.deleteAutoEndSchedule(${idx})">삭제</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  function addAutoEndSchedule() {
+    if (getUserRole() !== 'ADMIN') return;
+    const tEl = document.getElementById('lb-ae-new-time');
+    const lEl = document.getElementById('lb-ae-new-label');
+    const time = (tEl ? tEl.value : '').trim();
+    const label = (lEl ? lEl.value : '').trim();
+    if (!/^\d{2}:\d{2}$/.test(time)) {
+      window.showToast('실행 시각(HH:MM)을 선택해 주세요.', 'err');
+      return;
+    }
+    const list = normalizeAutoEndSchedulesUI(L.autoEndCfg.schedules);
+    const idx = list.findIndex((x) => x.time === time);
+    if (idx >= 0) {
+      list[idx].label = label || list[idx].label;
+      list[idx].enabled = true;
+    } else {
+      list.push({ time, label: label || `${time} 자동종료`, enabled: true });
+    }
+    list.sort((a, b) => a.time.localeCompare(b.time));
+    L.autoEndCfg.schedules = list;
+    if (lEl) lEl.value = '';
+    renderAutoEndSchedulesTable();
+  }
+
+  function toggleAutoEndSchedule(idx, checked) {
+    if (getUserRole() !== 'ADMIN') return;
+    const list = normalizeAutoEndSchedulesUI(L.autoEndCfg.schedules);
+    if (!list[idx]) return;
+    list[idx].enabled = !!checked;
+    L.autoEndCfg.schedules = list;
+    renderAutoEndSchedulesTable();
+  }
+
+  function deleteAutoEndSchedule(idx) {
+    if (getUserRole() !== 'ADMIN') return;
+    const list = normalizeAutoEndSchedulesUI(L.autoEndCfg.schedules);
+    if (!list[idx]) return;
+    list.splice(idx, 1);
+    L.autoEndCfg.schedules = list;
+    renderAutoEndSchedulesTable();
+  }
+
+  function toggleAutoEndPwVis() {
+    const el = document.getElementById('lb-ae-pw');
+    if (!el) return;
+    el.type = el.type === 'password' ? 'text' : 'password';
+  }
+
+  function readAutoEndFormObj() {
+    const modeRadio = document.querySelector('input[name="lb-ae-mode"]:checked');
+    const dryRun = !modeRadio || modeRadio.value !== 'LIVE';
+    const extraRaw = (document.getElementById('lb-ae-extra-excl')?.value || '').trim();
+    const extraIds = Array.from(new Set(
+      extraRaw.split(/[\s,\r\n]+/).map((x) => x.trim().toUpperCase()).filter(Boolean)
+    ));
+    return {
+      storerkey: L.storerkey,
+      enabled: !!document.getElementById('lb-ae-enabled')?.checked,
+      dry_run: dryRun,
+      rdt_host: (document.getElementById('lb-ae-host')?.value || '10.157.43.142').trim(),
+      rdt_port: parseInt(document.getElementById('lb-ae-port')?.value || '8029', 10) || 8029,
+      rdt_user_id: (document.getElementById('lb-ae-uid')?.value || '').trim(),
+      rdt_password: (document.getElementById('lb-ae-pw')?.value || '').trim(),
+      schedules: normalizeAutoEndSchedulesUI(L.autoEndCfg.schedules),
+      exclude_night: !!document.getElementById('lb-ae-excl-night')?.checked,
+      include_unregistered: !!document.getElementById('lb-ae-inc-unreg')?.checked,
+      respect_excluded_ids: !!document.getElementById('lb-ae-resp-excl')?.checked,
+      extra_exclude_ids: extraIds,
+      updated_by: getUserLoginId(),
+      updated_at: new Date().toISOString()
+    };
+  }
+
+  async function saveAutoEndConfig() {
+    if (getUserRole() !== 'ADMIN') return;
+    if (L.autoEndSchemaMissing) {
+      window.showToast('먼저 Supabase에서 patch_labor_auto_end.sql을 실행해 주세요.', 'err');
+      return;
+    }
+    const obj = readAutoEndFormObj();
+    if (obj.enabled && !obj.dry_run && (!obj.rdt_user_id || !obj.rdt_password)) {
+      window.showToast('실제 RDT 종료(Live)를 켜려면 RDT 아이디와 비밀번호를 입력해 주세요.', 'err');
+      return;
+    }
+    try {
+      await window.sceFetch('labor_auto_end_configs?on_conflict=storerkey', {
+        method: 'POST',
+        headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(obj)
+      });
+      L.autoEndCfg = obj;
+      updateAutoEndHeaderBadge();
+
+      // 서버 브릿지에 스케줄 즉시 리로드 알림 (비동기 · 오류 무시)
+      window.sceFetch('bridge_jobs', {
+        method: 'POST',
+        headers: { 'Prefer': 'return=minimal' },
+        body: JSON.stringify({
+          storerkey: L.storerkey,
+          job_type: 'LABOR_AUTO_END_RELOAD',
+          payload: { storerkey: L.storerkey, actor_login_id: getUserLoginId() },
+          status: 'PENDING',
+          requested_by: getUserLoginId()
+        })
+      }).catch(() => {});
+
+      window.showToast(`자동 타각 종료 설정 저장 완료 (${obj.enabled ? (obj.dry_run ? 'ON · 모의실행' : 'ON · 실제종료') : 'OFF'})`);
+    } catch (err) {
+      window.showToast('설정 저장 실패: ' + err.message, 'err');
+    }
+  }
+
+  async function testAutoEndRdt() {
+    if (getUserRole() !== 'ADMIN' || L.autoEndRunning) return;
+    const obj = readAutoEndFormObj();
+    if (!obj.rdt_user_id || !obj.rdt_password) {
+      window.showToast('테스트할 RDT 아이디와 비밀번호를 입력해 주세요.', 'err');
+      return;
+    }
+    await checkBridgeHeartbeat();
+    if (!L.bridgeOnline) {
+      window.showToast('서버 PC 브릿지가 비동기화 상태입니다.', 'err');
+      return;
+    }
+    L.autoEndRunning = true;
+    const btn = document.getElementById('lb-ae-test-btn');
+    if (btn) { btn.disabled = true; btn.textContent = '접속 테스트 중...'; }
+    try {
+      const res = await enqueueAndWaitBridgeJob(
+        'LABOR_AUTO_END',
+        {
+          action: 'TEST_RDT',
+          storerkey: L.storerkey,
+          rdt_host: obj.rdt_host,
+          rdt_port: obj.rdt_port,
+          rdt_user_id: obj.rdt_user_id,
+          rdt_password: obj.rdt_password,
+          actor_login_id: getUserLoginId()
+        },
+        'RDT 연결 테스트'
+      );
+      window.showToast(`RDT Job capture(${res && res.screen ? res.screen : 'Fn705'}) 접속 및 로그아웃 정상 확인!`);
+    } catch (err) {
+      window.showToast('RDT 연결 테스트 실패: ' + err.message, 'err');
+    } finally {
+      L.autoEndRunning = false;
+      setProgress('');
+      if (btn) { btn.disabled = false; btn.textContent = 'RDT 연결 테스트'; }
+    }
+  }
+
+  async function runAutoEndManual(isDryRun) {
+    if (getUserRole() !== 'ADMIN' || L.autoEndRunning) return;
+    if (L.autoEndSchemaMissing) {
+      window.showToast('먼저 Supabase에서 patch_labor_auto_end.sql을 실행해 주세요.', 'err');
+      return;
+    }
+    if (!isDryRun) {
+      const ok = confirm(
+        `[${L.workDate}] 현재 미종료 대상자를 RDT(Fn705)로 즉시 종료 실행하시겠습니까?\n` +
+        `• 실행 직전 출근부·타각 현황을 최신화한 뒤 필터링된 대상자만 종료합니다.\n` +
+        `• 이미 종료된 작업자는 자동으로 건너뜁니다.`
+      );
+      if (!ok) return;
+    }
+    await checkBridgeHeartbeat();
+    if (!L.bridgeOnline) {
+      if (!confirm('현재 비동기화 상태입니다. 그래도 요청을 등록하시겠습니까?')) return;
+    }
+
+    L.autoEndRunning = true;
+    const dBtn = document.getElementById('lb-ae-dry-btn');
+    const lBtn = document.getElementById('lb-ae-live-btn');
+    if (dBtn) dBtn.disabled = true;
+    if (lBtn) lBtn.disabled = true;
+
+    try {
+      const res = await enqueueAndWaitBridgeJob(
+        'LABOR_AUTO_END',
+        {
+          action: 'RUN',
+          storerkey: L.storerkey,
+          work_date: L.workDate,
+          dry_run: !!isDryRun,
+          actor_login_id: getUserLoginId()
+        },
+        isDryRun ? '자동 종료 모의실행' : '자동 타각 종료'
+      );
+      await loadAutoEndLogs();
+      if (!isDryRun) await loadFromSupabase(false);
+      if (res) {
+        if (isDryRun) {
+          window.showToast(`모의실행 완료: 종료 대상 ${res.total_candidates || 0}명 · 제외 ${res.skipped_count || 0}명 (하단 이력 클릭하여 확인)`);
+        } else {
+          window.showToast(`종료 실행 완료: 종료 ${res.ended_count || 0}명 · 이미종료 ${res.already_ended_count || 0}명 · 제외 ${res.skipped_count || 0}명 · 오류 ${res.error_count || 0}명`);
+        }
+        if (L.autoEndLogs.length > 0) {
+          L.autoEndOpenLogId = L.autoEndLogs[0].id;
+          renderAutoEndLogsTable();
+        }
+      }
+    } catch (err) {
+      await loadAutoEndLogs().catch(() => {});
+      window.showToast((isDryRun ? '모의실행 실패: ' : '종료 실행 실패: ') + err.message, 'err');
+    } finally {
+      L.autoEndRunning = false;
+      setProgress('');
+      if (dBtn) dBtn.disabled = false;
+      if (lBtn) lBtn.disabled = false;
+    }
+  }
+
+  function getSelectedOpenStampIds() {
+    const out = [];
+    const seen = new Set();
+    const indices = Array.from(L.selectedSet).sort((a, b) => a - b);
+    for (const rIdx of indices) {
+      const row = L.visibleRows[rIdx];
+      if (!row) continue;
+      const wid = String(row[4] || '').trim().toUpperCase();
+      if (!wid || wid === '(ID미배정)' || seen.has(wid)) continue;
+      const st = L.stampMap.get(wid);
+      if (st && st.has_start) {
+        seen.add(wid);
+        out.push(wid);
+      }
+    }
+    return out;
+  }
+
+  async function endSelectedOpenWorkers() {
+    closeCtxMenu();
+    if (getUserRole() !== 'ADMIN' || L.busy || L.autoEndRunning) return;
+    const ids = getSelectedOpenStampIds();
+    if (!ids.length) {
+      window.showToast('선택된 행 중 미종료(타각중) 인원이 없습니다.', 'err');
+      return;
+    }
+    const preview = ids.length <= 6 ? ids.join(', ') : `${ids.slice(0, 6).join(', ')} 외 ${ids.length - 6}명`;
+    if (!confirm(`선택한 미종료 작업자 ${ids.length}명을 RDT(Fn705)로 즉시 종료하시겠습니까?\n\n대상: ${preview}`)) return;
+
+    await checkBridgeHeartbeat();
+    if (!L.bridgeOnline) {
+      window.showToast('서버 PC 브릿지가 비동기화 상태입니다.', 'err');
+      return;
+    }
+
+    setButtonsDisabled(true);
+    L.autoEndRunning = true;
+    setProgress(`선택 인원 ${ids.length}명 RDT 종료 요청 중...`);
+    try {
+      const res = await enqueueAndWaitBridgeJob(
+        'LABOR_AUTO_END',
+        {
+          action: 'RUN',
+          storerkey: L.storerkey,
+          work_date: L.workDate,
+          dry_run: false,
+          explicit_worker_ids: ids,
+          actor_login_id: getUserLoginId()
+        },
+        `선택 인원(${ids.length}명) RDT 종료`
+      );
+      await loadFromSupabase(false);
+      window.showToast(`RDT 종료 완료: 종료 ${res ? res.ended_count : 0}명 · 이미종료 ${res ? res.already_ended_count : 0}명 · 오류 ${res ? res.error_count : 0}명`);
+    } catch (err) {
+      window.showToast('RDT 즉시 종료 실패: ' + err.message, 'err');
+    } finally {
+      L.autoEndRunning = false;
+      setProgress('');
+      setButtonsDisabled(false);
+    }
+  }
+
+  async function loadAutoEndLogs() {
+    if (getUserRole() !== 'ADMIN') return;
+    try {
+      const rows = await window.sceFetch(
+        `labor_auto_end_logs?storerkey=eq.${encodeURIComponent(L.storerkey)}&order=created_at.desc&limit=20`
+      );
+      L.autoEndLogs = Array.isArray(rows) ? rows : [];
+    } catch (e) {
+      L.autoEndLogs = [];
+    }
+    renderAutoEndLogsTable();
+  }
+
+  function toggleAutoEndLogDetail(logId) {
+    L.autoEndOpenLogId = (L.autoEndOpenLogId === logId) ? null : logId;
+    renderAutoEndLogsTable();
+  }
+
+  function renderAutoEndLogsTable() {
+    const tbody = document.getElementById('lb-ae-logs-tbody');
+    if (!tbody) return;
+    if (!L.autoEndLogs.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-row" style="padding:14px !important;">실행 이력이 없습니다.</td></tr>';
+      return;
+    }
+
+    const fmtTs = (iso) => {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return String(iso);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    };
+
+    const resBadge = (r) => {
+      if (r === 'ENDED') return '<span class="lb-st lb-st-end">종료완료</span>';
+      if (r === 'ALREADY_ENDED') return '<span class="lb-st lb-st-pda">이미종료</span>';
+      if (r === 'DRY_RUN') return '<span class="lb-st lb-st-gap">종료예정</span>';
+      if (r === 'SKIPPED') return '<span class="lb-st lb-st-excl">제외</span>';
+      return '<span class="lb-st lb-st-miss">오류</span>';
+    };
+
+    const html = [];
+    for (const log of L.autoEndLogs) {
+      const isOpen = L.autoEndOpenLogId === log.id;
+      const runLbl = log.run_type === 'SCHEDULE'
+        ? `자동 ${log.schedule_time || ''}`
+        : (log.run_type === 'MANUAL_SELECTED' ? '선택종료' : '수동실행');
+      const modeBadge = log.dry_run
+        ? '<span class="badge" style="background:#FEF3C7;color:#92400E;">모의</span>'
+        : '<span class="badge badge-active">실제</span>';
+      const stBadge = log.status === 'ERROR'
+        ? '<span class="badge badge-inactive">오류</span>'
+        : (log.status === 'EMPTY' ? '<span class="badge badge-worker">대상없음</span>' : '<span class="badge badge-manager">완료</span>');
+
+      const summaryTxt = log.status === 'ERROR'
+        ? `<span style="color:var(--danger);">${esc(log.error_message || '오류')}</span>`
+        : (log.dry_run
+            ? `대상 <strong>${log.total_candidates}명</strong> · 제외 ${log.skipped_count}명`
+            : `종료 <strong style="color:#15803D;">${log.ended_count}</strong> / 대상 ${log.total_candidates} · 이미종료 ${log.already_ended_count} · 제외 ${log.skipped_count}${log.error_count > 0 ? ` · <strong style="color:var(--danger);">오류 ${log.error_count}</strong>` : ''}`);
+
+      html.push(`<tr style="cursor:pointer;" onclick="window._lb.toggleAutoEndLogDetail(${log.id})">
+        <td style="font-variant-numeric:tabular-nums;color:var(--text-sub);">${isOpen ? '▾' : '▸'} ${esc(fmtTs(log.created_at))}</td>
+        <td style="font-weight:700;">${esc(runLbl)}${log.schedule_label ? ` <span style="font-weight:400;color:var(--text-muted);">(${esc(log.schedule_label)})</span>` : ''}</td>
+        <td>${modeBadge}</td>
+        <td>${stBadge}</td>
+        <td>${summaryTxt}</td>
+      </tr>`);
+
+      if (isOpen) {
+        const details = Array.isArray(log.details) ? log.details : [];
+        let detHtml = '';
+        if (!details.length) {
+          detHtml = '<div style="font-size:11.5px;color:var(--text-muted);padding:4px 0;">상세 대상자가 없습니다.</div>';
+        } else {
+          detHtml = `<table style="width:100%;font-size:11.5px;border-collapse:collapse;">
+            <thead><tr style="background:#EEF2F6;">
+              <th style="padding:4px 6px;">ID</th><th style="padding:4px 6px;">이름</th><th style="padding:4px 6px;">직군/배정</th><th style="padding:4px 6px;">공정</th><th style="padding:4px 6px;">결과</th><th style="padding:4px 6px;">비고</th>
+            </tr></thead>
+            <tbody>${details.map((d) => `<tr>
+              <td style="padding:4px 6px;font-weight:700;">${esc(d.worker_id || '')}</td>
+              <td style="padding:4px 6px;">${esc(d.worker_name || '')}</td>
+              <td style="padding:4px 6px;color:var(--text-sub);">${esc((d.worker_type || '') + (d.team ? '/' + d.team : ''))}</td>
+              <td style="padding:4px 6px;font-family:Consolas,monospace;">${esc(d.job_type || d.start_task || '-')}</td>
+              <td style="padding:4px 6px;">${resBadge(d.result)}</td>
+              <td style="padding:4px 6px;color:var(--text-sub);">${esc(d.message || '')}</td>
+            </tr>`).join('')}</tbody>
+          </table>`;
+        }
+        html.push(`<tr><td colspan="5" class="lb-ae-log-detail">${detHtml}</td></tr>`);
+      }
+    }
+    tbody.innerHTML = html.join('');
+  }
+
   // ================= 공개 이벤트 핸들러 =================
   window._lb = {
     onDateChange: async (val) => {
@@ -3300,6 +3995,16 @@
     deleteExcludedId,
     saveAutoSettings,
     saveSqlConfig,
-    resetDefaultSql
+    resetDefaultSql,
+    addAutoEndSchedule,
+    toggleAutoEndSchedule,
+    deleteAutoEndSchedule,
+    toggleAutoEndPwVis,
+    saveAutoEndConfig,
+    testAutoEndRdt,
+    runAutoEndManual,
+    endSelectedOpenWorkers,
+    loadAutoEndLogs,
+    toggleAutoEndLogDetail
   };
 })();
