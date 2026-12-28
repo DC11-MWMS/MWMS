@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.4.0 - ADMIN 전용 자동 타각 종료 RDT Fn705 설정 · 스케줄 · 수동 실행 · 이력)
+// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.5.0 - 시간대 타임라인 탭: 연속 간트 바 / 시간별 셀 표 토글 · 705+PDA 동시 표시)
 // - v1.3.3: 설정 > 출근부 시트 탭 추가 (엑셀 탭 동적 추가·삭제·사용 토글 + FL 출근 인정 키워드 편집)
 // - v1.3.0: 시프티 2단계 권한 제어(시프티 활성화 / 시프티 전체 데이터 조회 및 다운로드) +
 //           단일 CSV 다운로드 + 시프티 Raw 전체 조회·CSV 다운로드 모달 + 설정 내 ADMIN 권한 관리 탭
@@ -112,7 +112,19 @@
     autoEndLogs: [],
     autoEndSchemaMissing: false,
     autoEndOpenLogId: null,
-    autoEndRunning: false
+    autoEndRunning: false,
+    viewTab: 'table',       // 'table' | 'timeline'
+    tlMode: 'gantt',        // 'gantt' | 'grid'
+    tlRange: 'day',         // 'day' (08~21) | 'ext' (06~23) | 'all' (00~24)
+    tlSource: 'all',        // 'all' | '705' | 'wms'
+    tlQuery: '',
+    tlTypeFilter: '',
+    tlTeamFilter: '',
+    tlActiveOnly: false,
+    tlTaskFilter: '',
+    tlHourFilter: -1,
+    tlVisibleItems: [],
+    tlRowShifteeMap: new Map()
   };
 
   // ================= 유틸 =================
@@ -321,13 +333,13 @@
 
   // ================= 스타일 주입 =================
   function ensureStyles() {
-    if (document.getElementById('labor-styles-v130')) return;
-    ['labor-styles', 'labor-styles-v113', 'labor-styles-v120'].forEach((id) => {
+    if (document.getElementById('labor-styles-v150')) return;
+    ['labor-styles', 'labor-styles-v113', 'labor-styles-v120', 'labor-styles-v130'].forEach((id) => {
       const old = document.getElementById(id);
       if (old) old.remove();
     });
     const st = document.createElement('style');
-    st.id = 'labor-styles-v130';
+    st.id = 'labor-styles-v150';
     st.textContent = `
       body.lb-resizing-col, body.lb-resizing-col * {
         cursor: col-resize !important;
@@ -599,6 +611,217 @@
       .lb-ae-log-detail {
         background: #F8FAFC; padding: 8px 10px; border-top: 1px solid var(--border-light);
       }
+
+      /* 메인 뷰 전환 탭 (현황 표 / 시간대 타임라인) */
+      .lb-view-tabs {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        margin-bottom: 8px; border-bottom: 2px solid var(--border); padding-bottom: 0;
+      }
+      .lb-vtab-group { display: flex; align-items: center; gap: 4px; }
+      .lb-vtab {
+        padding: 8px 16px; border: 1px solid transparent; border-bottom: none;
+        border-radius: 5px 5px 0 0; background: transparent;
+        font-size: 13px; font-weight: 700; color: var(--text-sub); cursor: pointer;
+        margin-bottom: -2px; transition: background 0.12s, color 0.12s;
+      }
+      .lb-vtab:hover { background: #EEF4F9; color: var(--ms-navy); }
+      .lb-vtab.active {
+        background: #fff; color: var(--ms-navy);
+        border-color: var(--border); border-top: 2px solid var(--ms-topbar);
+        border-bottom: 2px solid #fff;
+      }
+      .lb-vtab-cnt {
+        display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 99px;
+        font-size: 11px; font-weight: 700; background: #E2E8F0; color: #334155;
+      }
+      .lb-vtab.active .lb-vtab-cnt { background: #E0F2FE; color: #0369A1; }
+
+      /* 타임라인 툴바 & 세그먼트 토글 */
+      .lb-tl-wrap {
+        background: #fff; border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+      }
+      .lb-tl-bar {
+        padding: 9px 12px; border-bottom: 1px solid var(--border); background: #F8FAFC;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      }
+      .lb-tl-bar-left, .lb-tl-bar-right {
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      }
+      .lb-seg {
+        display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background: #fff;
+      }
+      .lb-seg button {
+        padding: 4px 10px; border: none; border-right: 1px solid var(--border);
+        background: transparent; font-size: 11.5px; font-weight: 700; color: var(--text-sub);
+        cursor: pointer; white-space: nowrap;
+      }
+      .lb-seg button:last-child { border-right: none; }
+      .lb-seg button:hover { background: #F1F5F9; color: var(--ms-navy); }
+      .lb-seg button.active { background: var(--ms-navy); color: #fff; }
+      .lb-tl-input {
+        height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: 4px;
+        font-size: 12px; background: #fff; color: var(--text-main);
+      }
+      .lb-tl-legend {
+        padding: 6px 12px; border-bottom: 1px solid var(--border-light); background: #fff;
+        display: flex; align-items: center; gap: 5px; overflow-x: auto; white-space: nowrap;
+        font-size: 11px;
+      }
+      .lb-tl-chip {
+        display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+        border-radius: 99px; border: 1px solid #CBD5E1; background: #fff;
+        font-size: 11px; font-weight: 700; color: #334155; cursor: pointer; flex-shrink: 0;
+      }
+      .lb-tl-chip:hover { filter: brightness(0.95); }
+      .lb-tl-chip.active { box-shadow: 0 0 0 2px #0F172A; }
+      .lb-tl-chip-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
+      .lb-tl-warn {
+        display: none; padding: 7px 12px; background: #FEF3C7; color: #92400E;
+        border-bottom: 1px solid #FDE68A; font-size: 12px; font-weight: 600;
+      }
+      .lb-tl-warn.show { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+      /* 타임라인 스크롤 컨테이너 */
+      .lb-tl-scroll {
+        max-height: calc(100vh - 335px); min-height: 360px; overflow: auto; position: relative;
+      }
+
+      /* 간트 모드 테이블/그리드 */
+      .lb-gantt-tbl {
+        border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12px;
+      }
+      .lb-gantt-tbl th, .lb-gantt-tbl td {
+        border-right: 1px solid var(--border-light); border-bottom: 1px solid var(--border-light);
+        padding: 0; box-sizing: border-box;
+      }
+      .lb-gantt-tbl thead th {
+        position: sticky; top: 0; z-index: 8; background: #F4F7FA; color: var(--text-sub);
+        font-weight: 700; height: 30px; border-bottom: 1px solid var(--border);
+      }
+      .lb-gantt-tbl thead tr.lb-tl-cnt-row th {
+        top: 30px; z-index: 7; height: 24px; background: #FAFBFD;
+        font-size: 11px; font-weight: 700; color: #334155; border-bottom: 1px solid var(--border);
+      }
+      .lb-tl-sticky {
+        position: sticky; background: #fff; z-index: 4;
+      }
+      .lb-gantt-tbl thead th.lb-tl-sticky {
+        z-index: 12 !important; background: #F4F7FA;
+      }
+      .lb-gantt-tbl thead tr.lb-tl-cnt-row th.lb-tl-sticky {
+        z-index: 11 !important; background: #FAFBFD;
+      }
+      .lb-tl-sticky-end { border-right: 2px solid #CBD5E1 !important; }
+      .lb-tl-info-cell {
+        padding: 4px 6px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .lb-gantt-tbl tbody tr:hover td.lb-tl-sticky { background: #F0F9FF; }
+      .lb-gantt-tbl tbody tr:hover td.lb-tl-track-td { background: #F8FCFF; }
+
+      .lb-tl-hr-th {
+        text-align: center; cursor: pointer; font-variant-numeric: tabular-nums;
+      }
+      .lb-tl-hr-th:hover { background: #E7F1F8 !important; color: var(--ms-navy); }
+      .lb-tl-hr-th.active { background: #DBEAFE !important; color: #1D4ED8 !important; }
+      .lb-tl-cnt-cell {
+        position: relative; text-align: center; cursor: pointer; font-variant-numeric: tabular-nums;
+      }
+      .lb-tl-cnt-bar {
+        position: absolute; left: 2px; right: 2px; bottom: 1px; height: 4px;
+        border-radius: 2px; background: #E2E8F0; overflow: hidden;
+      }
+      .lb-tl-cnt-fill { height: 100%; background: #0284C7; }
+
+      /* 간트 트랙 내부 */
+      .lb-tl-track {
+        position: relative; height: 44px; overflow: hidden;
+      }
+      .lb-tl-track.compact { height: 34px; }
+      .lb-tl-grid-line {
+        position: absolute; top: 0; bottom: 0; width: 1px; background: #EEF2F6; pointer-events: none;
+      }
+      .lb-tl-half-line {
+        position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed #F1F5F9; pointer-events: none;
+      }
+      .lb-tl-break-band {
+        position: absolute; top: 0; bottom: 0; pointer-events: none;
+        background: repeating-linear-gradient(
+          -45deg, rgba(148,163,184,0.11), rgba(148,163,184,0.11) 4px,
+          rgba(226,232,240,0.06) 4px, rgba(226,232,240,0.06) 8px
+        );
+      }
+      .lb-tl-now-line {
+        position: absolute; top: 0; bottom: 0; width: 2px; background: #EF4444;
+        z-index: 6; pointer-events: none;
+      }
+      .lb-tl-sft-strip {
+        position: absolute; bottom: 1px; height: 3px; border-radius: 2px;
+        background: rgba(15, 118, 110, 0.55); z-index: 2; pointer-events: none;
+      }
+      .lb-tl-bar-705 {
+        position: absolute; top: 4px; height: 19px; border-radius: 3px;
+        color: #fff; font-size: 10.5px; font-weight: 700; line-height: 19px;
+        padding: 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        box-shadow: 0 1px 2px rgba(15,23,42,0.16); cursor: pointer; z-index: 3;
+        font-family: Consolas, 'Malgun Gothic', sans-serif;
+      }
+      .lb-tl-bar-705.is-open {
+        border-radius: 3px 0 0 3px;
+        border-right: 3px solid #FDE047;
+        background-image: repeating-linear-gradient(
+          -45deg, rgba(255,255,255,0.16), rgba(255,255,255,0.16) 6px,
+          transparent 6px, transparent 12px
+        );
+      }
+      .lb-tl-bar-705.is-prev-day { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+      .lb-tl-bar-705.dim, .lb-tl-bar-wms.dim { opacity: 0.2; }
+      .lb-tl-bar-705.hl, .lb-tl-bar-wms.hl { box-shadow: 0 0 0 2px #0F172A; z-index: 5; }
+      .lb-tl-bar-wms {
+        position: absolute; top: 26px; height: 14px; border-radius: 2px;
+        font-size: 9.5px; font-weight: 700; line-height: 12px;
+        padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        border: 1px dashed; cursor: pointer; z-index: 3;
+        font-family: Consolas, 'Malgun Gothic', sans-serif;
+      }
+      .lb-tl-bar-wms.solo { top: 9px; height: 18px; line-height: 16px; font-size: 10px; }
+      .lb-tl-bar-fallback {
+        position: absolute; top: 10px; height: 16px; border-radius: 3px;
+        background: #CBD5E1; color: #334155; font-size: 10px; font-weight: 700; line-height: 16px;
+        padding: 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; z-index: 2;
+      }
+
+      /* 시간대 셀 표 (GRID) 모드 */
+      .lb-grid-cell {
+        padding: 3px 4px !important; vertical-align: top; cursor: pointer;
+        background: #fff;
+      }
+      .lb-grid-cell:hover { background: #F0F9FF !important; }
+      .lb-grid-cell.is-break { background: #F8FAFC; }
+      .lb-grid-cell.is-hr-hl { background: #EFF6FF; }
+      .lb-grid-pills { display: flex; flex-direction: column; gap: 2px; }
+      .lb-gpill {
+        display: block; padding: 1px 4px; border-radius: 2px; font-size: 10px; font-weight: 700;
+        line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        font-family: Consolas, 'Malgun Gothic', sans-serif;
+      }
+      .lb-gpill.is-705 { color: #fff; }
+      .lb-gpill.is-open { border-right: 3px solid #FDE047; }
+      .lb-gpill.is-wms { border: 1px dashed; }
+      .lb-gpill.dim { opacity: 0.2; }
+      .lb-gpill.hl { box-shadow: 0 0 0 1.5px #0F172A; }
+
+      /* 플로팅 툴팁 */
+      .lb-tl-tip {
+        display: none; position: fixed; z-index: 900; max-width: 310px;
+        background: #0F172A; color: #F8FAFC; border-radius: 5px; padding: 8px 10px;
+        font-size: 11.5px; line-height: 1.5; pointer-events: none;
+        box-shadow: 0 10px 24px rgba(15,23,42,0.35);
+      }
+      .lb-tl-tip.show { display: block; }
+      .lb-tl-tip-hd { font-weight: 800; color: #38BDF8; margin-bottom: 3px; font-size: 12px; }
+      .lb-tl-tip-row { display: flex; justify-content: space-between; gap: 10px; }
+      .lb-tl-tip-k { color: #94A3B8; }
+      .lb-tl-tip-v { font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
     `;
     document.head.appendChild(st);
   }
@@ -703,7 +926,24 @@
         </div>
       </div>
 
-      <div class="lb-table-wrap">
+      <!-- 메인 뷰 탭: 현황 표 / 시간대 타임라인 -->
+      <div class="lb-view-tabs">
+        <div class="lb-vtab-group">
+          <button id="lb-vtab-table" class="lb-vtab ${L.viewTab === 'table' ? 'active' : ''}" onclick="window._lb.switchViewTab('table')">
+            현황 표 <span id="lb-vtab-table-cnt" class="lb-vtab-cnt">0</span>
+          </button>
+          <button id="lb-vtab-timeline" class="lb-vtab ${L.viewTab === 'timeline' ? 'active' : ''}" onclick="window._lb.switchViewTab('timeline')">
+            시간대 타임라인 (간트 · 시간표) <span id="lb-vtab-tl-cnt" class="lb-vtab-cnt">0</span>
+          </button>
+        </div>
+        <div id="lb-vtab-hint" style="font-size:11.5px;color:var(--text-muted);padding-bottom:4px;">
+          ${L.viewTab === 'timeline'
+            ? '실선: 705 타각(노란 끝선=미종료) · 점선: PDA 스캔 · 회색 음영: 휴게/점심 · 행 우클릭: ADMIN 즉시 종료'
+            : '현황 표의 필터는 시간대 타임라인에도 함께 적용됩니다.'}
+        </div>
+      </div>
+
+      <div id="lb-view-table" class="lb-table-wrap" style="${L.viewTab === 'table' ? '' : 'display:none;'}">
         <div class="lb-table-scroll" id="lb-table-scroll">
           <table class="lb-table" id="lb-table">
             <colgroup id="lb-colgroup"></colgroup>
@@ -714,6 +954,51 @@
           </table>
         </div>
       </div>
+
+      <!-- 시간대 타임라인 뷰 (간트 바 / 시간별 셀 표 토글) -->
+      <div id="lb-view-timeline" class="lb-tl-wrap" style="${L.viewTab === 'timeline' ? '' : 'display:none;'}">
+        <div class="lb-tl-bar">
+          <div class="lb-tl-bar-left">
+            <div class="lb-seg" title="타임라인 표시 형식 전환">
+              <button id="lb-tl-m-gantt" class="${L.tlMode === 'gantt' ? 'active' : ''}" onclick="window._lb.setTimelineOpt('mode','gantt')">연속 간트 바</button>
+              <button id="lb-tl-m-grid" class="${L.tlMode === 'grid' ? 'active' : ''}" onclick="window._lb.setTimelineOpt('mode','grid')">시간대 셀 표</button>
+            </div>
+            <div class="lb-seg" title="표시 시간대 범위">
+              <button id="lb-tl-r-day" class="${L.tlRange === 'day' ? 'active' : ''}" onclick="window._lb.setTimelineOpt('range','day')">주간 08~21</button>
+              <button id="lb-tl-r-ext" class="${L.tlRange === 'ext' ? 'active' : ''}" onclick="window._lb.setTimelineOpt('range','ext')">확장 06~23</button>
+              <button id="lb-tl-r-all" class="${L.tlRange === 'all' ? 'active' : ''}" onclick="window._lb.setTimelineOpt('range','all')">전체 00~24</button>
+            </div>
+            <div class="lb-seg" title="표시 이력 구분">
+              <button id="lb-tl-s-all" class="${L.tlSource === 'all' ? 'active' : ''}" onclick="window._lb.setTimelineOpt('source','all')">전체(705+PDA)</button>
+              <button id="lb-tl-s-705" class="${L.tlSource === '705' ? 'active' : ''}" onclick="window._lb.setTimelineOpt('source','705')">705 타각만</button>
+              <button id="lb-tl-s-wms" class="${L.tlSource === 'wms' ? 'active' : ''}" onclick="window._lb.setTimelineOpt('source','wms')">PDA만</button>
+            </div>
+          </div>
+          <div class="lb-tl-bar-right">
+            <input type="text" id="lb-tl-q" class="lb-tl-input" style="width:155px;" placeholder="ID / 이름 / 배정 / 공정..." value="${esc(L.tlQuery)}" oninput="window._lb.setTimelineOpt('query', this.value)">
+            <select id="lb-tl-type" class="lb-tl-input" onchange="window._lb.setTimelineOpt('type', this.value)">
+              <option value="">직군 전체</option>
+              <option value="FL">FL</option>
+              <option value="Temp">Temp</option>
+              <option value="미등록">미등록</option>
+            </select>
+            <select id="lb-tl-team" class="lb-tl-input" onchange="window._lb.setTimelineOpt('team', this.value)">
+              <option value="">배정 전체</option>
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:var(--text-main);cursor:pointer;">
+              <input type="checkbox" id="lb-tl-active-only" ${L.tlActiveOnly ? 'checked' : ''} onchange="window._lb.setTimelineOpt('activeOnly', this.checked)"> 활동자만
+            </label>
+            <button id="lb-tl-reset-btn" class="btn btn-outline btn-sm" style="display:none;" onclick="window._lb.resetTimelineFilters()">타임라인 필터 해제</button>
+            <button class="btn btn-outline btn-sm" onclick="window._lb.downloadTimelineCsv()" title="현재 표시 중인 시간대별 공정표를 CSV로 다운로드">타임라인 CSV</button>
+          </div>
+        </div>
+        <div id="lb-tl-warn" class="lb-tl-warn"></div>
+        <div id="lb-tl-legend" class="lb-tl-legend"></div>
+        <div id="lb-tl-scroll" class="lb-tl-scroll" onscroll="window._lb.hideTlTip()"></div>
+      </div>
+
+      <!-- 타임라인 호버 툴팁 -->
+      <div id="lb-tl-tip" class="lb-tl-tip"></div>
 
       <!-- 헤더 필터 팝업 -->
       <div id="lb-filter-pop" class="lb-filter-pop">
@@ -1221,6 +1506,7 @@
     if (e.key === 'Escape') {
       closeFilterPop();
       closeCtxMenu();
+      hideTlTip();
       return;
     }
     if (e.ctrlKey && !e.altKey && (e.key === 'a' || e.key === 'A')) {
@@ -1633,6 +1919,7 @@
     const sftIdx = canView ? buildShifteeIndexes() : { byUid: new Map(), byName: new Map() };
     const matchedEmpIds = new Set();
     const matchedRowIds = new Set();
+    const rowShifteeMap = new Map();
 
     const buckets = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] };
 
@@ -1718,6 +2005,7 @@
         const sftMatch = matchShifteeForRow(
           item.worker_type, id, item.worker_name, sftIdx, matchedEmpIds, matchedRowIds
         );
+        if (sftMatch && id && id !== '(ID미배정)') rowShifteeMap.set(id, sftMatch);
         buckets[bucket].push(baseRow.concat(shifteeColsFromMatch(sftMatch)));
       } else {
         buckets[bucket].push(baseRow);
@@ -1745,6 +2033,7 @@
           const sftMatch = matchShifteeForRow(
             '미등록', dbID, isExcluded ? memoName : '', sftIdx, matchedEmpIds, matchedRowIds
           );
+          if (sftMatch && dbID) rowShifteeMap.set(dbID, sftMatch);
           buckets[isExcluded ? 7 : 4].push(baseRow.concat(shifteeColsFromMatch(sftMatch)));
         } else {
           buckets[isExcluded ? 7 : 4].push(baseRow);
@@ -1754,6 +2043,7 @@
 
     L.shifteeMatchedRowIds = matchedRowIds;
     L.shifteeMatchedEmpIds = matchedEmpIds;
+    L.tlRowShifteeMap = rowShifteeMap;
 
     // [C] 출근부 미등록(시프티 출근): 시프티 전체 데이터 권한자만 표시
     if (canRaw) {
@@ -2033,6 +2323,16 @@
         ${sftInfoHtml}
         <span style="color:var(--text-muted);">헤더 경계 드래그: 열 너비 조절 · 더블클릭: 셀 복사</span>
       `;
+    }
+
+    const tCntEl = document.getElementById('lb-vtab-table-cnt');
+    if (tCntEl) tCntEl.textContent = String(rows.length);
+    updateTimelineTeamSelect();
+    if (L.viewTab === 'timeline') {
+      renderTimeline();
+    } else {
+      const tlCntEl = document.getElementById('lb-vtab-tl-cnt');
+      if (tlCntEl) tlCntEl.textContent = String(rows.length);
     }
   }
 
@@ -3931,6 +4231,807 @@
     tbody.innerHTML = html.join('');
   }
 
+  // ================= 시간대 타임라인 (간트 바 / 시간별 셀 표) =================
+  const TL_BREAKS = [
+    { startMin: 10 * 60 + 40, endMin: 10 * 60 + 55, label: '오전 휴게' },
+    { startMin: 12 * 60,      endMin: 13 * 60 + 10, label: '점심시간' },
+    { startMin: 15 * 60 + 20, endMin: 15 * 60 + 40, label: '오후 휴게' }
+  ];
+
+  const TL_PALETTE_IBD = ['#2563EB', '#0284C7', '#1D4ED8', '#0369A1', '#0891B2', '#3B82F6'];
+  const TL_PALETTE_OBD = ['#059669', '#16A34A', '#0D9488', '#15803D', '#047857', '#10B981'];
+  const TL_PALETTE_RTN = ['#7C3AED', '#9333EA', '#6D28D9', '#A21CAF', '#8B5CF6', '#C026D3'];
+  const TL_PALETTE_OTH = ['#D97706', '#EA580C', '#B45309', '#475569', '#CA8A04', '#C2410C'];
+
+  function hashStrSimple(s) {
+    let h = 0;
+    const str = String(s || '');
+    for (let i = 0; i < str.length; i++) {
+      h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+    }
+    return Math.abs(h);
+  }
+
+  function getTaskColor(taskCode) {
+    const t = String(taskCode || '').trim().toUpperCase();
+    const h = hashStrSimple(t);
+    let bg = TL_PALETTE_OTH[h % TL_PALETTE_OTH.length];
+    if (t.startsWith('IBD')) bg = TL_PALETTE_IBD[h % TL_PALETTE_IBD.length];
+    else if (t.startsWith('OBD')) bg = TL_PALETTE_OBD[h % TL_PALETTE_OBD.length];
+    else if (t.startsWith('RTN') || t.startsWith('RET')) bg = TL_PALETTE_RTN[h % TL_PALETTE_RTN.length];
+    return bg;
+  }
+
+  function hexToSoftRgba(hex, alpha) {
+    const m = String(hex || '').match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+    if (!m) return `rgba(71,85,105,${alpha})`;
+    return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${alpha})`;
+  }
+
+  function parseDtToDayMin(dtStr, workDate) {
+    const m = String(dtStr || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    const dPart = `${m[1]}-${m[2]}-${m[3]}`;
+    const minOfDay = (+m[4]) * 60 + (+m[5]) + ((+(m[6] || 0)) / 60);
+    if (dPart === workDate) return minOfDay;
+    if (dPart < workDate) return 0; // 전일 시작 야간조 -> 00:00 클램핑
+    return 1440;
+  }
+
+  function parseHmsToDayMin(hmsStr) {
+    const m = String(hmsStr || '').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    return (+m[1]) * 60 + (+m[2]) + ((+(m[3] || 0)) / 60);
+  }
+
+  function formatDurationKo(startStr, endStr) {
+    const parseMs = (s) => {
+      const m = String(s || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+      if (!m) return NaN;
+      return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)).getTime();
+    };
+    const a = parseMs(startStr);
+    const b = parseMs(endStr);
+    if (!isFinite(a) || !isFinite(b) || b < a) return '-';
+    const totalMin = Math.round((b - a) / 60000);
+    if (totalMin < 1) return '1분 미만';
+    const hh = Math.floor(totalMin / 60);
+    const mm = totalMin % 60;
+    return hh > 0 ? `${hh}시간 ${mm}분` : `${mm}분`;
+  }
+
+  function getTimelineRangeHours() {
+    if (L.tlRange === 'all') return { startH: 0, endH: 24, pxPerHour: 66 };
+    if (L.tlRange === 'ext') return { startH: 6, endH: 23, pxPerHour: 76 };
+    return { startH: 8, endH: 21, pxPerHour: 88 };
+  }
+
+  function getWorkerTimelineRaw(workerId) {
+    const st = L.stampMap.get(workerId);
+    if (!st) return [];
+    let tl = st.timeline;
+    if (typeof tl === 'string') {
+      try { tl = JSON.parse(tl); } catch (e) { tl = []; }
+    }
+    if (!Array.isArray(tl)) return [];
+    return tl.filter((seg) => seg && seg.t && seg.s);
+  }
+
+  function filterTimelineBySource(rawList) {
+    if (L.tlSource === '705') return rawList.filter((x) => x.k === 'START' || x.k === 'END');
+    if (L.tlSource === 'wms') return rawList.filter((x) => x.k === 'WMS');
+    return rawList;
+  }
+
+  // 간트 바 렌더링용: 같은 공정코드의 연속 시간대 WMS 스캔(간격 15분 이하)을 자연스럽게 1개 막대로 병합
+  function buildGanttSegments(segs, workDate) {
+    const wat = [];
+    const wms = [];
+    for (const seg of segs) {
+      const sMin = parseDtToDayMin(seg.s, workDate);
+      const eMinRaw = parseDtToDayMin(seg.e || seg.s, workDate);
+      if (sMin === null || eMinRaw === null) continue;
+      const eMin = Math.max(sMin, eMinRaw);
+      const item = {
+        k: seg.k || 'WMS',
+        t: String(seg.t || '').trim(),
+        s: seg.s,
+        e: seg.e || seg.s,
+        sMin,
+        eMin,
+        fromPrevDay: String(seg.s || '').slice(0, 10) < workDate
+      };
+      if (item.k === 'WMS') wms.push(item);
+      else wat.push(item);
+    }
+
+    wms.sort((a, b) => (a.t !== b.t ? a.t.localeCompare(b.t) : a.sMin - b.sMin));
+    const mergedWms = [];
+    for (const cur of wms) {
+      const prev = mergedWms[mergedWms.length - 1];
+      if (prev && prev.t === cur.t && cur.sMin <= prev.eMin + 15) {
+        if (cur.eMin > prev.eMin) {
+          prev.eMin = cur.eMin;
+          prev.e = cur.e;
+        }
+      } else {
+        mergedWms.push(Object.assign({}, cur));
+      }
+    }
+
+    wat.sort((a, b) => a.sMin - b.sMin);
+    mergedWms.sort((a, b) => a.sMin - b.sMin);
+    return { wat, wms: mergedWms };
+  }
+
+  // 특정 시간(h:00 ~ h+1:00)에 겹치는 세그먼트 추출
+  function getSegsInHour(segs, hour, workDate) {
+    const hStart = hour * 60;
+    const hEnd = (hour + 1) * 60;
+    const out = [];
+    const seen = new Set();
+    for (const seg of segs) {
+      let overlaps = false;
+      if (seg.k === 'WMS' && typeof seg.h === 'number') {
+        overlaps = seg.h === hour;
+      } else {
+        const sMin = parseDtToDayMin(seg.s, workDate);
+        const eMin = parseDtToDayMin(seg.e || seg.s, workDate);
+        if (sMin !== null && eMin !== null) {
+          const effEnd = eMin > sMin ? eMin : (sMin + 0.01);
+          overlaps = effEnd > hStart && sMin < hEnd;
+        }
+      }
+      if (!overlaps) continue;
+      const key = `${seg.k}|${seg.t}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(seg);
+    }
+    const ord = { START: 0, END: 1, WMS: 2 };
+    out.sort((a, b) => ((ord[a.k] ?? 9) - (ord[b.k] ?? 9)) || String(a.t).localeCompare(String(b.t)));
+    return out;
+  }
+
+  function switchViewTab(tab) {
+    L.viewTab = (tab === 'timeline') ? 'timeline' : 'table';
+    hideTlTip();
+    closeFilterPop();
+    closeCtxMenu();
+
+    const tBtn = document.getElementById('lb-vtab-table');
+    const lBtn = document.getElementById('lb-vtab-timeline');
+    const tDiv = document.getElementById('lb-view-table');
+    const lDiv = document.getElementById('lb-view-timeline');
+    const hint = document.getElementById('lb-vtab-hint');
+    if (tBtn) tBtn.classList.toggle('active', L.viewTab === 'table');
+    if (lBtn) lBtn.classList.toggle('active', L.viewTab === 'timeline');
+    if (tDiv) tDiv.style.display = L.viewTab === 'table' ? '' : 'none';
+    if (lDiv) lDiv.style.display = L.viewTab === 'timeline' ? '' : 'none';
+    if (hint) {
+      hint.textContent = L.viewTab === 'timeline'
+        ? '실선: 705 타각(노란 끝선=미종료) · 점선: PDA 스캔 · 회색 음영: 휴게/점심 · 행 우클릭: ADMIN 즉시 종료'
+        : '현황 표의 필터는 시간대 타임라인에도 함께 적용됩니다.';
+    }
+    if (L.viewTab === 'timeline') {
+      renderTimeline();
+    }
+  }
+
+  function updateTimelineTeamSelect() {
+    const sel = document.getElementById('lb-tl-team');
+    if (!sel) return;
+    const teams = Array.from(new Set(
+      L.visibleRows.map((r) => String(r[3] || '').trim()).filter((x) => x && x !== '-')
+    )).sort((a, b) => a.localeCompare(b, 'ko'));
+    const cur = L.tlTeamFilter;
+    sel.innerHTML = '<option value="">배정 전체</option>' +
+      teams.map((t) => `<option value="${esc(t)}"${t === cur ? ' selected' : ''}>${esc(t)}</option>`).join('');
+    if (cur && !teams.includes(cur)) {
+      L.tlTeamFilter = '';
+      sel.value = '';
+    }
+  }
+
+  function setTimelineOpt(key, val) {
+    if (key === 'mode') L.tlMode = val === 'grid' ? 'grid' : 'gantt';
+    else if (key === 'range') L.tlRange = (val === 'all' || val === 'ext') ? val : 'day';
+    else if (key === 'source') L.tlSource = (val === '705' || val === 'wms') ? val : 'all';
+    else if (key === 'query') L.tlQuery = String(val || '');
+    else if (key === 'type') L.tlTypeFilter = String(val || '');
+    else if (key === 'team') L.tlTeamFilter = String(val || '');
+    else if (key === 'activeOnly') L.tlActiveOnly = !!val;
+    else if (key === 'task') L.tlTaskFilter = (L.tlTaskFilter === val) ? '' : String(val || '');
+    else if (key === 'hour') L.tlHourFilter = (L.tlHourFilter === val) ? -1 : Number(val);
+
+    // 토글 버튼 active 동기화
+    const syncSeg = (pairs) => pairs.forEach(([id, on]) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('active', on);
+    });
+    syncSeg([
+      ['lb-tl-m-gantt', L.tlMode === 'gantt'],
+      ['lb-tl-m-grid', L.tlMode === 'grid'],
+      ['lb-tl-r-day', L.tlRange === 'day'],
+      ['lb-tl-r-ext', L.tlRange === 'ext'],
+      ['lb-tl-r-all', L.tlRange === 'all'],
+      ['lb-tl-s-all', L.tlSource === 'all'],
+      ['lb-tl-s-705', L.tlSource === '705'],
+      ['lb-tl-s-wms', L.tlSource === 'wms']
+    ]);
+    renderTimeline();
+  }
+
+  function resetTimelineFilters() {
+    L.tlQuery = '';
+    L.tlTypeFilter = '';
+    L.tlTeamFilter = '';
+    L.tlActiveOnly = false;
+    L.tlTaskFilter = '';
+    L.tlHourFilter = -1;
+    const qEl = document.getElementById('lb-tl-q');
+    const tyEl = document.getElementById('lb-tl-type');
+    const tmEl = document.getElementById('lb-tl-team');
+    const acEl = document.getElementById('lb-tl-active-only');
+    if (qEl) qEl.value = '';
+    if (tyEl) tyEl.value = '';
+    if (tmEl) tmEl.value = '';
+    if (acEl) acEl.checked = false;
+    renderTimeline();
+  }
+
+  function renderTimeline() {
+    const scrollEl = document.getElementById('lb-tl-scroll');
+    const legendEl = document.getElementById('lb-tl-legend');
+    const warnEl = document.getElementById('lb-tl-warn');
+    const cntEl = document.getElementById('lb-vtab-tl-cnt');
+    const resetBtn = document.getElementById('lb-tl-reset-btn');
+    if (!scrollEl) return;
+
+    hideTlTip();
+    const workDate = L.workDate;
+    const { startH, endH, pxPerHour } = getTimelineRangeHours();
+    const hourCount = endH - startH;
+    const totalTrackPx = hourCount * pxPerHour;
+    const minBound = startH * 60;
+    const maxBound = endH * 60;
+
+    // 1. 기본 항목 구성 (현황 표 필터 결과 L.visibleRows 기반)
+    const baseItems = L.visibleRows.map((row) => {
+      const workerId = String(row[4] || '').toUpperCase();
+      const st = L.stampMap.get(workerId) || null;
+      const rawSegs = getWorkerTimelineRaw(workerId);
+      const segs = filterTimelineBySource(rawSegs);
+      const sft = hasShifteeView() ? (L.tlRowShifteeMap.get(workerId) || null) : null;
+      return {
+        row,
+        status: String(row[1] || ''),
+        workerType: String(row[2] || ''),
+        team: String(row[3] || ''),
+        workerId,
+        workerName: String(row[5] || ''),
+        st,
+        rawSegs,
+        segs,
+        sft
+      };
+    });
+
+    // timeline 미적재(구버전 데이터) 감지
+    let hasAnyStamp = false;
+    let hasAnyTimeline = false;
+    for (const it of baseItems) {
+      if (it.st && it.st.min_time) hasAnyStamp = true;
+      if (it.rawSegs.length > 0) { hasAnyTimeline = true; break; }
+    }
+    if (warnEl) {
+      if (hasAnyStamp && !hasAnyTimeline) {
+        warnEl.innerHTML = `
+          <span>이 날짜는 시간대 상세 이력 적용 전에 수집된 데이터입니다. <strong>[현황 갱신]</strong>을 1회 실행하면 시간대별 공정 타임라인이 표시됩니다.</span>
+          <button class="btn btn-primary btn-sm" onclick="window._lb.syncStampsRemote()">지금 현황 갱신</button>
+        `;
+        warnEl.classList.add('show');
+      } else {
+        warnEl.classList.remove('show');
+        warnEl.innerHTML = '';
+      }
+    }
+
+    // 2. 공정코드 범례 집계 (검색/직군/배정 필터 전 기준)
+    const taskWorkers = new Map(); // taskCode -> Set(workerId)
+    for (const it of baseItems) {
+      for (const seg of it.segs) {
+        if (!taskWorkers.has(seg.t)) taskWorkers.set(seg.t, new Set());
+        taskWorkers.get(seg.t).add(it.workerId);
+      }
+    }
+    const legendEntries = Array.from(taskWorkers.entries())
+      .map(([t, set]) => ({ t, cnt: set.size }))
+      .sort((a, b) => (b.cnt - a.cnt) || a.t.localeCompare(b.t));
+
+    if (legendEl) {
+      if (!legendEntries.length) {
+        legendEl.innerHTML = '<span style="color:var(--text-muted);">표시할 공정코드 이력이 없습니다.</span>';
+      } else {
+        const chips = legendEntries.map((x) => {
+          const col = getTaskColor(x.t);
+          const isAct = L.tlTaskFilter === x.t;
+          return `<button type="button" class="lb-tl-chip${isAct ? ' active' : ''}" onclick="window._lb.setTimelineOpt('task','${esc(x.t)}')" title="클릭하여 [${esc(x.t)}] 작업자만 필터링">
+            <span class="lb-tl-chip-dot" style="background:${col};"></span>
+            <span>${esc(x.t)}</span>
+            <span style="color:var(--text-muted);font-weight:600;">${x.cnt}</span>
+          </button>`;
+        });
+        legendEl.innerHTML = `<span style="color:var(--text-sub);font-weight:700;flex-shrink:0;">공정 범례:</span>` + chips.join('');
+      }
+    }
+
+    // 3. 타임라인 전용 필터 적용
+    const q = L.tlQuery.trim().toLowerCase();
+    const filtered = baseItems.filter((it) => {
+      if (L.tlTypeFilter && it.workerType !== L.tlTypeFilter) return false;
+      if (L.tlTeamFilter && it.team !== L.tlTeamFilter) return false;
+      if (L.tlActiveOnly && it.segs.length === 0) return false;
+      if (L.tlTaskFilter && !it.segs.some((s) => s.t === L.tlTaskFilter)) return false;
+      if (L.tlHourFilter >= 0 && getSegsInHour(it.segs, L.tlHourFilter, workDate).length === 0) return false;
+      if (q) {
+        const taskStr = it.segs.map((s) => s.t).join(' ');
+        const hay = `${it.workerId} ${it.workerName} ${it.team} ${it.workerType} ${it.status} ${taskStr}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    L.tlVisibleItems = filtered;
+    if (cntEl) cntEl.textContent = String(filtered.length);
+
+    const hasTlFilter = !!(q || L.tlTypeFilter || L.tlTeamFilter || L.tlActiveOnly || L.tlTaskFilter || L.tlHourFilter >= 0);
+    if (resetBtn) resetBtn.style.display = hasTlFilter ? '' : 'none';
+
+    // 4. 시간대별 활동 인원 집계
+    const hourCounts = [];
+    let maxHourCnt = 1;
+    for (let h = startH; h < endH; h++) {
+      let c = 0;
+      for (const it of filtered) {
+        if (getSegsInHour(it.segs, h, workDate).length > 0) c++;
+      }
+      hourCounts.push({ h, c });
+      if (c > maxHourCnt) maxHourCnt = c;
+    }
+
+    // 좌측 고정 컬럼 너비
+    const W_NO = 38, W_TEAM = 84, W_ID = 92, W_NAME = 74, W_ST = 84;
+    const L_TEAM = W_NO;
+    const L_ID = L_TEAM + W_TEAM;
+    const L_NAME = L_ID + W_ID;
+    const L_ST = L_NAME + W_NAME;
+    const LEFT_TOTAL = L_ST + W_ST;
+
+    const stickyColsHtml = `
+      <col style="width:${W_NO}px;">
+      <col style="width:${W_TEAM}px;">
+      <col style="width:${W_ID}px;">
+      <col style="width:${W_NAME}px;">
+      <col style="width:${W_ST}px;">
+    `;
+    const stickyHdr1Html = `
+      <th class="lb-tl-sticky" style="left:0;text-align:center;">No.</th>
+      <th class="lb-tl-sticky" style="left:${L_TEAM}px;padding:0 6px;">직군/배정</th>
+      <th class="lb-tl-sticky" style="left:${L_ID}px;padding:0 6px;">매칭ID</th>
+      <th class="lb-tl-sticky" style="left:${L_NAME}px;padding:0 6px;">이름</th>
+      <th class="lb-tl-sticky lb-tl-sticky-end" style="left:${L_ST}px;padding:0 6px;">상태</th>
+    `;
+    const filterTag = L.tlHourFilter >= 0
+      ? `${String(L.tlHourFilter).padStart(2, '0')}시 필터`
+      : (L.tlTaskFilter ? `공정: ${L.tlTaskFilter}` : `활동 인원 (${filtered.length}명)`);
+    const stickyHdr2Html = `
+      <th colspan="5" class="lb-tl-sticky lb-tl-sticky-end" style="left:0;text-align:left;padding:0 8px;color:var(--ms-navy);">
+        ${esc(filterTag)}
+      </th>
+    `;
+
+    const hourHdr1Html = hourCounts.map(({ h }) => {
+      const hh = String(h).padStart(2, '0');
+      const isAct = L.tlHourFilter === h;
+      return `<th class="lb-tl-hr-th${isAct ? ' active' : ''}" onclick="window._lb.setTimelineOpt('hour', ${h})" title="클릭하여 ${hh}시 활동 인원만 필터링">${hh}:00</th>`;
+    }).join('');
+
+    const hourHdr2Html = hourCounts.map(({ h, c }) => {
+      const pct = Math.round((c / maxHourCnt) * 100);
+      const isAct = L.tlHourFilter === h;
+      return `<th class="lb-tl-cnt-cell${isAct ? ' active' : ''}" onclick="window._lb.setTimelineOpt('hour', ${h})" title="${String(h).padStart(2, '0')}시 활동: ${c}명">
+        <span>${c > 0 ? c + '명' : '-'}</span>
+        <div class="lb-tl-cnt-bar"><div class="lb-tl-cnt-fill" style="width:${pct}%;"></div></div>
+      </th>`;
+    }).join('');
+
+    // 현재 시각선 위치 (오늘 조회 시)
+    let nowLineHtml = '';
+    if (workDate === todayYMD()) {
+      const now = new Date();
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+      if (nowMin >= minBound && nowMin <= maxBound) {
+        const leftPx = ((nowMin - minBound) / 60) * pxPerHour;
+        nowLineHtml = `<div class="lb-tl-now-line" style="left:${leftPx.toFixed(1)}px;" title="현재 시각 ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}"></div>`;
+      }
+    }
+
+    if (!filtered.length) {
+      const colHtml = stickyColsHtml + hourCounts.map(() => `<col style="width:${pxPerHour}px;">`).join('');
+      scrollEl.innerHTML = `
+        <table class="lb-gantt-tbl" style="width:${LEFT_TOTAL + totalTrackPx}px;">
+          <colgroup>${colHtml}</colgroup>
+          <thead>
+            <tr>${stickyHdr1Html}${hourHdr1Html}</tr>
+            <tr class="lb-tl-cnt-row">${stickyHdr2Html}${hourHdr2Html}</tr>
+          </thead>
+          <tbody>
+            <tr><td colspan="${5 + hourCount}" class="empty-row" style="padding:36px !important;">표시할 작업자 데이터가 없습니다.</td></tr>
+          </tbody>
+        </table>
+      `;
+      return;
+    }
+
+    if (L.tlMode === 'gantt') {
+      // 배경 눈금 + 휴게 음영 사전 생성 (행마다 재사용)
+      const bgLinesArr = [];
+      for (let i = 0; i < hourCount; i++) {
+        const x = i * pxPerHour;
+        if (i > 0) bgLinesArr.push(`<div class="lb-tl-grid-line" style="left:${x}px;"></div>`);
+        bgLinesArr.push(`<div class="lb-tl-half-line" style="left:${x + pxPerHour / 2}px;"></div>`);
+      }
+      for (const br of TL_BREAKS) {
+        const s = Math.max(minBound, br.startMin);
+        const e = Math.min(maxBound, br.endMin);
+        if (e > s) {
+          const lPx = ((s - minBound) / 60) * pxPerHour;
+          const wPx = ((e - s) / 60) * pxPerHour;
+          bgLinesArr.push(`<div class="lb-tl-break-band" style="left:${lPx.toFixed(1)}px;width:${wPx.toFixed(1)}px;" title="${br.label}"></div>`);
+        }
+      }
+      const trackBgHtml = bgLinesArr.join('') + nowLineHtml;
+
+      const bodyRows = filtered.map((it, idx) => {
+        const { wat, wms } = buildGanttSegments(it.segs, workDate);
+        const hasBothLanes = wat.length > 0 && wms.length > 0;
+        const barsHtml = [];
+
+        // 시프티 출퇴근/근무일정 하단 기준선 (권한자 전용)
+        if (it.sft) {
+          const ci = parseHmsToDayMin(it.sft.actual_clock_in || it.sft.start_time);
+          const co = parseHmsToDayMin(it.sft.actual_clock_out || it.sft.end_time);
+          if (ci !== null && co !== null && co > ci) {
+            const cs = Math.max(minBound, ci);
+            const ce = Math.min(maxBound, co);
+            if (ce > cs) {
+              const lPx = ((cs - minBound) / 60) * pxPerHour;
+              const wPx = Math.max(4, ((ce - cs) / 60) * pxPerHour);
+              barsHtml.push(`<div class="lb-tl-sft-strip" style="left:${lPx.toFixed(1)}px;width:${wPx.toFixed(1)}px;"></div>`);
+            }
+          }
+        }
+
+        // 705 타각 바 (상단 레인)
+        for (const seg of wat) {
+          const cs = Math.max(minBound, seg.sMin);
+          const ce = Math.min(maxBound, seg.eMin);
+          if (ce < minBound || cs > maxBound) continue;
+          const lPx = ((cs - minBound) / 60) * pxPerHour;
+          const wPx = Math.max(14, ((ce - cs) / 60) * pxPerHour);
+          const col = getTaskColor(seg.t);
+          const isHl = L.tlTaskFilter && L.tlTaskFilter === seg.t;
+          const isDim = L.tlTaskFilter && L.tlTaskFilter !== seg.t;
+          const cls = [
+            'lb-tl-bar-705',
+            seg.k === 'START' ? 'is-open' : '',
+            seg.fromPrevDay ? 'is-prev-day' : '',
+            isHl ? 'hl' : '',
+            isDim ? 'dim' : ''
+          ].filter(Boolean).join(' ');
+          const topStyle = hasBothLanes ? '' : 'top:8px;height:20px;line-height:20px;';
+          const prefix = seg.fromPrevDay ? '◀ ' : (seg.k === 'START' ? '● ' : '');
+          barsHtml.push(`<div class="${cls}" style="left:${lPx.toFixed(1)}px;width:${wPx.toFixed(1)}px;background-color:${col};${topStyle}"
+            onmouseenter="window._lb.showTlTip(event,${idx},'${esc(seg.k)}','${esc(seg.t)}','${esc(seg.s)}','${esc(seg.e)}')"
+            onmousemove="window._lb.moveTlTip(event)"
+            onmouseleave="window._lb.hideTlTip()">${prefix}${esc(seg.t)}</div>`);
+        }
+
+        // PDA/WMS 스캔 바 (하단 레인)
+        for (const seg of wms) {
+          const cs = Math.max(minBound, seg.sMin);
+          const ce = Math.min(maxBound, seg.eMin);
+          if (ce < minBound || cs > maxBound) continue;
+          const lPx = ((cs - minBound) / 60) * pxPerHour;
+          const wPx = Math.max(12, ((ce - cs) / 60) * pxPerHour);
+          const col = getTaskColor(seg.t);
+          const bgSoft = hexToSoftRgba(col, 0.16);
+          const isHl = L.tlTaskFilter && L.tlTaskFilter === seg.t;
+          const isDim = L.tlTaskFilter && L.tlTaskFilter !== seg.t;
+          const cls = [
+            'lb-tl-bar-wms',
+            hasBothLanes ? '' : 'solo',
+            isHl ? 'hl' : '',
+            isDim ? 'dim' : ''
+          ].filter(Boolean).join(' ');
+          barsHtml.push(`<div class="${cls}" style="left:${lPx.toFixed(1)}px;width:${wPx.toFixed(1)}px;background-color:${bgSoft};border-color:${col};color:${col};"
+            onmouseenter="window._lb.showTlTip(event,${idx},'WMS','${esc(seg.t)}','${esc(seg.s)}','${esc(seg.e)}')"
+            onmousemove="window._lb.moveTlTip(event)"
+            onmouseleave="window._lb.hideTlTip()">P:${esc(seg.t)}</div>`);
+        }
+
+        // 구버전 데이터(timeline 미적재) 요약 바 폴백
+        if (!hasAnyTimeline && it.st && it.st.min_time) {
+          const sMin = parseDtToDayMin(it.st.min_time, workDate);
+          const eMin = parseDtToDayMin(it.st.max_time || it.st.min_time, workDate);
+          if (sMin !== null && eMin !== null) {
+            const cs = Math.max(minBound, sMin);
+            const ce = Math.min(maxBound, Math.max(sMin, eMin));
+            if (ce >= minBound && cs <= maxBound) {
+              const lPx = ((cs - minBound) / 60) * pxPerHour;
+              const wPx = Math.max(18, ((ce - cs) / 60) * pxPerHour);
+              barsHtml.push(`<div class="lb-tl-bar-fallback" style="left:${lPx.toFixed(1)}px;width:${wPx.toFixed(1)}px;" title="재갱신 필요: ${esc(it.st.min_time)} ~ ${esc(it.st.max_time)}">${esc(it.row[8] || '활동이력')}</div>`);
+            }
+          }
+        }
+
+        const teamTxt = it.team && it.team !== '-' ? `${it.workerType}/${it.team}` : it.workerType;
+        return `<tr oncontextmenu="window._lb.onTlRowCtx(event, ${idx})">
+          <td class="lb-tl-sticky lb-tl-info-cell" style="left:0;text-align:center;color:var(--text-muted);">${idx + 1}</td>
+          <td class="lb-tl-sticky lb-tl-info-cell" style="left:${L_TEAM}px;color:var(--text-sub);" title="${esc(teamTxt)}">${esc(teamTxt)}</td>
+          <td class="lb-tl-sticky lb-tl-info-cell" style="left:${L_ID}px;font-weight:700;" title="${esc(it.workerId)}">${esc(it.workerId)}</td>
+          <td class="lb-tl-sticky lb-tl-info-cell" style="left:${L_NAME}px;" title="${esc(it.workerName)}">${esc(it.workerName)}</td>
+          <td class="lb-tl-sticky lb-tl-sticky-end lb-tl-info-cell" style="left:${L_ST}px;" title="${esc(it.status)}"><span class="lb-st ${statusBadgeClass(it.status)}">${esc(it.status)}</span></td>
+          <td colspan="${hourCount}" class="lb-tl-track-td">
+            <div class="lb-tl-track${hasBothLanes ? '' : ' compact'}" style="width:${totalTrackPx}px;">
+              ${trackBgHtml}
+              ${barsHtml.join('')}
+            </div>
+          </td>
+        </tr>`;
+      });
+
+      const colHtml = stickyColsHtml + hourCounts.map(() => `<col style="width:${pxPerHour}px;">`).join('');
+      scrollEl.innerHTML = `
+        <table class="lb-gantt-tbl" style="width:${LEFT_TOTAL + totalTrackPx}px;">
+          <colgroup>${colHtml}</colgroup>
+          <thead>
+            <tr>${stickyHdr1Html}${hourHdr1Html}</tr>
+            <tr class="lb-tl-cnt-row">${stickyHdr2Html}${hourHdr2Html}</tr>
+          </thead>
+          <tbody>${bodyRows.join('')}</tbody>
+        </table>
+      `;
+    } else {
+      // ===== 시간대 셀 표 (GRID) 모드 =====
+      const gridPx = Math.max(pxPerHour, 94);
+      const gridTotalPx = hourCount * gridPx;
+      const colHtml = stickyColsHtml + hourCounts.map(() => `<col style="width:${gridPx}px;">`).join('');
+
+      const bodyRows = filtered.map((it, idx) => {
+        const teamTxt = it.team && it.team !== '-' ? `${it.workerType}/${it.team}` : it.workerType;
+        const cellsHtml = hourCounts.map(({ h }) => {
+          const hSegs = getSegsInHour(it.segs, h, workDate);
+          const isBreakHr = h === 12;
+          const isHlHr = L.tlHourFilter === h;
+          const tdCls = ['lb-grid-cell', isBreakHr ? 'is-break' : '', isHlHr ? 'is-hr-hl' : ''].filter(Boolean).join(' ');
+          if (!hSegs.length) {
+            return `<td class="${tdCls}"></td>`;
+          }
+          const copyVal = hSegs.map((s) => `${s.k === 'WMS' ? '[PDA]' : ''}${s.t}`).join(', ');
+          const pills = hSegs.map((seg) => {
+            const col = getTaskColor(seg.t);
+            const isHl = L.tlTaskFilter && L.tlTaskFilter === seg.t;
+            const isDim = L.tlTaskFilter && L.tlTaskFilter !== seg.t;
+            if (seg.k === 'WMS') {
+              const bgSoft = hexToSoftRgba(col, 0.14);
+              const pCls = ['lb-gpill is-wms', isHl ? 'hl' : '', isDim ? 'dim' : ''].filter(Boolean).join(' ');
+              return `<span class="${pCls}" style="background:${bgSoft};border-color:${col};color:${col};"
+                onmouseenter="window._lb.showTlTip(event,${idx},'WMS','${esc(seg.t)}','${esc(seg.s)}','${esc(seg.e)}')"
+                onmousemove="window._lb.moveTlTip(event)"
+                onmouseleave="window._lb.hideTlTip()">P:${esc(seg.t)}</span>`;
+            }
+            const pCls = ['lb-gpill is-705', seg.k === 'START' ? 'is-open' : '', isHl ? 'hl' : '', isDim ? 'dim' : ''].filter(Boolean).join(' ');
+            const dot = seg.k === 'START' ? '● ' : '';
+            return `<span class="${pCls}" style="background:${col};"
+              onmouseenter="window._lb.showTlTip(event,${idx},'${esc(seg.k)}','${esc(seg.t)}','${esc(seg.s)}','${esc(seg.e)}')"
+              onmousemove="window._lb.moveTlTip(event)"
+              onmouseleave="window._lb.hideTlTip()">${dot}${esc(seg.t)}</span>`;
+          }).join('');
+          return `<td class="${tdCls}" onclick="window._lb.copyTlCell('${esc(it.workerId)}', ${h}, '${esc(copyVal)}')">
+            <div class="lb-grid-pills">${pills}</div>
+          </td>`;
+        }).join('');
+
+        return `<tr oncontextmenu="window._lb.onTlRowCtx(event, ${idx})">
+          <td class="lb-tl-sticky lb-tl-info-cell" style="left:0;text-align:center;color:var(--text-muted);">${idx + 1}</td>
+          <td class="lb-tl-sticky lb-tl-info-cell" style="left:${L_TEAM}px;color:var(--text-sub);" title="${esc(teamTxt)}">${esc(teamTxt)}</td>
+          <td class="lb-tl-sticky lb-tl-info-cell" style="left:${L_ID}px;font-weight:700;" title="${esc(it.workerId)}">${esc(it.workerId)}</td>
+          <td class="lb-tl-sticky lb-tl-info-cell" style="left:${L_NAME}px;" title="${esc(it.workerName)}">${esc(it.workerName)}</td>
+          <td class="lb-tl-sticky lb-tl-sticky-end lb-tl-info-cell" style="left:${L_ST}px;" title="${esc(it.status)}"><span class="lb-st ${statusBadgeClass(it.status)}">${esc(it.status)}</span></td>
+          ${cellsHtml}
+        </tr>`;
+      });
+
+      scrollEl.innerHTML = `
+        <table class="lb-gantt-tbl" style="width:${LEFT_TOTAL + gridTotalPx}px;">
+          <colgroup>${colHtml}</colgroup>
+          <thead>
+            <tr>${stickyHdr1Html}${hourHdr1Html}</tr>
+            <tr class="lb-tl-cnt-row">${stickyHdr2Html}${hourHdr2Html}</tr>
+          </thead>
+          <tbody>${bodyRows.join('')}</tbody>
+        </table>
+      `;
+    }
+  }
+
+  function showTlTip(e, idx, kind, taskCode, startStr, endStr) {
+    const tip = document.getElementById('lb-tl-tip');
+    const it = L.tlVisibleItems[idx];
+    if (!tip || !it) return;
+    const kindLbl = kind === 'START'
+      ? '705 타각중 (미종료)'
+      : (kind === 'END' ? '705 타각 종료' : 'PDA / WMS 스캔');
+    const fmt = (s) => {
+      if (!s) return '-';
+      const d = String(s).slice(0, 10);
+      const t = String(s).slice(11, 19);
+      return d && d !== L.workDate ? `${d.slice(5)} ${t}` : (t || s);
+    };
+    const dur = formatDurationKo(startStr, endStr);
+    const sftLine = it.sft
+      ? `<div class="lb-tl-tip-row"><span class="lb-tl-tip-k">시프티</span><span class="lb-tl-tip-v">${esc(formatShifteeClockRange(it.sft) || ((it.sft.start_time || '') + '~' + (it.sft.end_time || '')))}</span></div>`
+      : '';
+    const adminHint = (kind === 'START' && getUserRole() === 'ADMIN')
+      ? `<div style="margin-top:4px;color:#FDE047;font-size:10.5px;">※ 행 우클릭 → RDT 즉시 종료 가능</div>`
+      : '';
+
+    tip.innerHTML = `
+      <div class="lb-tl-tip-hd">${esc(it.workerName || it.workerId)} (${esc(it.workerId)})</div>
+      <div class="lb-tl-tip-row"><span class="lb-tl-tip-k">구분</span><span class="lb-tl-tip-v">${esc(kindLbl)}</span></div>
+      <div class="lb-tl-tip-row"><span class="lb-tl-tip-k">공정코드</span><span class="lb-tl-tip-v">${esc(taskCode)}</span></div>
+      <div class="lb-tl-tip-row"><span class="lb-tl-tip-k">시간</span><span class="lb-tl-tip-v">${esc(fmt(startStr))} ~ ${esc(fmt(endStr))}</span></div>
+      <div class="lb-tl-tip-row"><span class="lb-tl-tip-k">소요</span><span class="lb-tl-tip-v">${esc(dur)}</span></div>
+      ${sftLine}
+      ${adminHint}
+    `;
+    tip.classList.add('show');
+    moveTlTip(e);
+  }
+
+  function moveTlTip(e) {
+    const tip = document.getElementById('lb-tl-tip');
+    if (!tip || !tip.classList.contains('show')) return;
+    const w = tip.offsetWidth || 260;
+    const h = tip.offsetHeight || 120;
+    let left = e.clientX + 14;
+    let top = e.clientY + 14;
+    if (left + w > window.innerWidth - 10) left = Math.max(10, e.clientX - w - 14);
+    if (top + h > window.innerHeight - 10) top = Math.max(10, e.clientY - h - 14);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }
+
+  function hideTlTip() {
+    const tip = document.getElementById('lb-tl-tip');
+    if (tip) tip.classList.remove('show');
+  }
+
+  function copyTlCell(workerId, hour, val) {
+    if (!val) return;
+    copyText(val, `[${workerId} ${String(hour).padStart(2, '0')}시] 복사: ${val}`);
+  }
+
+  function onTlRowCtx(e, idx) {
+    e.preventDefault();
+    hideTlTip();
+    const it = L.tlVisibleItems[idx];
+    const ctx = document.getElementById('lb-ctx');
+    if (!it || !ctx) return;
+
+    const isOpen = !!(it.st && it.st.has_start);
+    const canEnd = getUserRole() === 'ADMIN' && isOpen && it.workerId && it.workerId !== '(ID미배정)';
+
+    let html = `
+      <button class="lb-ctx-item" onclick="window._lb.copyTlWorkerId(${idx})">매칭ID 복사 [${esc(it.workerId)}]</button>
+      <button class="lb-ctx-item" onclick="window._lb.copyTlWorkerSummary(${idx})">작업자 타임라인 요약 복사</button>
+    `;
+    if (canEnd) {
+      html += `
+        <div class="lb-ctx-sep"></div>
+        <button class="lb-ctx-item" style="color:#B91C1C;font-weight:700;" onclick="window._lb.endSingleOpenWorker('${esc(it.workerId)}')">[${esc(it.workerId)}] RDT 즉시 종료 (Fn705)</button>
+      `;
+    }
+    ctx.innerHTML = html;
+    ctx.classList.add('open');
+    const w = ctx.offsetWidth || 240;
+    const h = ctx.offsetHeight || 130;
+    ctx.style.left = ((e.clientX + w > window.innerWidth - 10) ? Math.max(10, window.innerWidth - w - 10) : e.clientX) + 'px';
+    ctx.style.top = ((e.clientY + h > window.innerHeight - 10) ? Math.max(10, window.innerHeight - h - 10) : e.clientY) + 'px';
+  }
+
+  function copyTlWorkerId(idx) {
+    closeCtxMenu();
+    const it = L.tlVisibleItems[idx];
+    if (!it) return;
+    copyText(it.workerId, `ID 복사 완료: ${it.workerId}`);
+  }
+
+  function copyTlWorkerSummary(idx) {
+    closeCtxMenu();
+    const it = L.tlVisibleItems[idx];
+    if (!it) return;
+    const parts = it.segs.map((s) => {
+      const k = s.k === 'START' ? '[705진행]' : (s.k === 'END' ? '[705]' : '[PDA]');
+      return `${k}${s.t}(${String(s.s || '').slice(11, 16)}~${String(s.e || '').slice(11, 16)})`;
+    });
+    const txt = `${it.workerId}\t${it.workerName}\t${it.team}\t${parts.join(' / ') || '이력없음'}`;
+    copyText(txt, `[${it.workerId}] 타임라인 요약 복사 완료`);
+  }
+
+  async function endSingleOpenWorker(workerId) {
+    closeCtxMenu();
+    if (getUserRole() !== 'ADMIN' || L.busy || L.autoEndRunning) return;
+    const wid = String(workerId || '').trim().toUpperCase();
+    if (!wid) return;
+    if (!confirm(`[${wid}] 작업자의 미종료 타각을 RDT(Fn705)로 즉시 종료하시겠습니까?`)) return;
+
+    await checkBridgeHeartbeat();
+    if (!L.bridgeOnline) {
+      window.showToast('서버 PC 브릿지가 비동기화 상태입니다.', 'err');
+      return;
+    }
+
+    setButtonsDisabled(true);
+    L.autoEndRunning = true;
+    setProgress(`[${wid}] RDT 종료 요청 중...`);
+    try {
+      const res = await enqueueAndWaitBridgeJob(
+        'LABOR_AUTO_END',
+        {
+          action: 'RUN',
+          storerkey: L.storerkey,
+          work_date: L.workDate,
+          dry_run: false,
+          explicit_worker_ids: [wid],
+          actor_login_id: getUserLoginId()
+        },
+        `[${wid}] RDT 종료`
+      );
+      await loadFromSupabase(false);
+      window.showToast(`RDT 종료 완료: 종료 ${res ? res.ended_count : 0}건 · 이미종료 ${res ? res.already_ended_count : 0}건 · 오류 ${res ? res.error_count : 0}건`);
+    } catch (err) {
+      window.showToast('RDT 즉시 종료 실패: ' + err.message, 'err');
+    } finally {
+      L.autoEndRunning = false;
+      setProgress('');
+      setButtonsDisabled(false);
+    }
+  }
+
+  function downloadTimelineCsv() {
+    if (!L.tlVisibleItems.length) {
+      window.showToast('다운로드할 타임라인 데이터가 없습니다.', 'err');
+      return;
+    }
+    const { startH, endH } = getTimelineRangeHours();
+    const hours = [];
+    for (let h = startH; h < endH; h++) hours.push(h);
+
+    const headers = ['DATE', 'No.', '상태', '직군', '배정', '매칭ID', '이름', ...hours.map((h) => `${String(h).padStart(2, '0')}시`)];
+    const body = L.tlVisibleItems.map((it, i) => {
+      const hCols = hours.map((h) => {
+        const list = getSegsInHour(it.segs, h, L.workDate);
+        return list.map((s) => (s.k === 'WMS' ? `[PDA]${s.t}` : (s.k === 'START' ? `[진행]${s.t}` : s.t))).join(' / ');
+      });
+      return [L.workDate, String(i + 1), it.status, it.workerType, it.team, it.workerId, it.workerName, ...hCols];
+    });
+    triggerCsvDownload(`MWMS_Labor_Timeline_${L.workDate}_${L.storerkey}.csv`, headers, body);
+    window.showToast(`타임라인 CSV 다운로드 완료 (${body.length}명)`);
+  }
+
   // ================= 공개 이벤트 핸들러 =================
   window._lb = {
     onDateChange: async (val) => {
@@ -4005,6 +5106,18 @@
     runAutoEndManual,
     endSelectedOpenWorkers,
     loadAutoEndLogs,
-    toggleAutoEndLogDetail
+    toggleAutoEndLogDetail,
+    switchViewTab,
+    setTimelineOpt,
+    resetTimelineFilters,
+    downloadTimelineCsv,
+    showTlTip,
+    moveTlTip,
+    hideTlTip,
+    copyTlCell,
+    onTlRowCtx,
+    copyTlWorkerId,
+    copyTlWorkerSummary,
+    endSingleOpenWorker
   };
 })();
