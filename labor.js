@@ -1,5 +1,5 @@
 // =========================================================
-// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.5.0 - 시간대 타임라인 탭: 연속 간트 바 / 시간별 셀 표 토글 · 705+PDA 동시 표시)
+// DC11 MWMS - 작업 및 타각 현황 모듈 (labor.js v1.5.1 - 시간대 타임라인 PDA 개별 세션(교차 공정 겹침 해소) · 연속 간트 바 / 시간대 셀 표)
 // - v1.3.3: 설정 > 출근부 시트 탭 추가 (엑셀 탭 동적 추가·삭제·사용 토글 + FL 출근 인정 키워드 편집)
 // - v1.3.0: 시프티 2단계 권한 제어(시프티 활성화 / 시프티 전체 데이터 조회 및 다운로드) +
 //           단일 CSV 다운로드 + 시프티 Raw 전체 조회·CSV 다운로드 모달 + 설정 내 ADMIN 권한 관리 탭
@@ -4323,7 +4323,7 @@
     return rawList;
   }
 
-  // 간트 바 렌더링용: 같은 공정코드의 연속 시간대 WMS 스캔(간격 15분 이하)을 자연스럽게 1개 막대로 병합
+  // 간트 바 렌더링용: 705 타각(wat)과 PDA 개별 세션(wms)을 실제 시간순 그대로 분리 유지
   function buildGanttSegments(segs, workDate) {
     const wat = [];
     const wms = [];
@@ -4345,51 +4345,57 @@
       else wat.push(item);
     }
 
-    wms.sort((a, b) => (a.t !== b.t ? a.t.localeCompare(b.t) : a.sMin - b.sMin));
-    const mergedWms = [];
+    // 시간순 정렬 후, 다른 공정이 끼어들지 않고 실제 시간이 겹치거나 맞닿은 동일 공정만 중복 정리
+    wms.sort((a, b) => (a.sMin - b.sMin) || (a.eMin - b.eMin) || a.t.localeCompare(b.t));
+    const cleanWms = [];
     for (const cur of wms) {
-      const prev = mergedWms[mergedWms.length - 1];
-      if (prev && prev.t === cur.t && cur.sMin <= prev.eMin + 15) {
+      const prev = cleanWms[cleanWms.length - 1];
+      if (prev && prev.t === cur.t && cur.sMin <= prev.eMin) {
         if (cur.eMin > prev.eMin) {
           prev.eMin = cur.eMin;
           prev.e = cur.e;
         }
       } else {
-        mergedWms.push(Object.assign({}, cur));
+        cleanWms.push(cur);
       }
     }
 
-    wat.sort((a, b) => a.sMin - b.sMin);
-    mergedWms.sort((a, b) => a.sMin - b.sMin);
-    return { wat, wms: mergedWms };
+    wat.sort((a, b) => (a.sMin - b.sMin) || (a.eMin - b.eMin));
+    return { wat, wms: cleanWms };
   }
 
-  // 특정 시간(h:00 ~ h+1:00)에 겹치는 세그먼트 추출
+  // 특정 시간(h:00 ~ h+1:00)에 겹치는 세그먼트 추출 (실제 시작~종료 시각 기준 + 작업 순서 유지)
   function getSegsInHour(segs, hour, workDate) {
     const hStart = hour * 60;
     const hEnd = (hour + 1) * 60;
-    const out = [];
-    const seen = new Set();
+    const matched = [];
     for (const seg of segs) {
       let overlaps = false;
-      if (seg.k === 'WMS' && typeof seg.h === 'number') {
+      const sMin = parseDtToDayMin(seg.s, workDate);
+      const eMin = parseDtToDayMin(seg.e || seg.s, workDate);
+      if (sMin !== null && eMin !== null) {
+        const effEnd = eMin > sMin ? eMin : (sMin + 0.01);
+        overlaps = effEnd > hStart && sMin < hEnd;
+      } else if (seg.k === 'WMS' && typeof seg.h === 'number') {
         overlaps = seg.h === hour;
-      } else {
-        const sMin = parseDtToDayMin(seg.s, workDate);
-        const eMin = parseDtToDayMin(seg.e || seg.s, workDate);
-        if (sMin !== null && eMin !== null) {
-          const effEnd = eMin > sMin ? eMin : (sMin + 0.01);
-          overlaps = effEnd > hStart && sMin < hEnd;
-        }
       }
       if (!overlaps) continue;
-      const key = `${seg.k}|${seg.t}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(seg);
+      matched.push(seg);
     }
     const ord = { START: 0, END: 1, WMS: 2 };
-    out.sort((a, b) => ((ord[a.k] ?? 9) - (ord[b.k] ?? 9)) || String(a.t).localeCompare(String(b.t)));
+    matched.sort((a, b) => {
+      const ka = ord[a.k] ?? 9;
+      const kb = ord[b.k] ?? 9;
+      if (ka !== kb) return ka - kb;
+      return String(a.s || '').localeCompare(String(b.s || '')) || String(a.t).localeCompare(String(b.t));
+    });
+    // 연속으로 같은 구분·같은 공정만 1개로 정리 (SIN -> MUL -> SIN 순서는 그대로 유지)
+    const out = [];
+    for (const seg of matched) {
+      const prev = out[out.length - 1];
+      if (prev && prev.k === seg.k && prev.t === seg.t) continue;
+      out.push(seg);
+    }
     return out;
   }
 
@@ -4738,13 +4744,26 @@
             onmouseleave="window._lb.hideTlTip()">${prefix}${esc(seg.t)}</div>`);
         }
 
-        // PDA/WMS 스캔 바 (하단 레인)
+        // PDA/WMS 스캔 바 (하단 레인 · 짧은 스캔 막대가 다음 막대를 덮지 않도록 폭 보정)
+        const visWms = [];
         for (const seg of wms) {
           const cs = Math.max(minBound, seg.sMin);
           const ce = Math.min(maxBound, seg.eMin);
           if (ce < minBound || cs > maxBound) continue;
-          const lPx = ((cs - minBound) / 60) * pxPerHour;
-          const wPx = Math.max(12, ((ce - cs) / 60) * pxPerHour);
+          visWms.push({
+            seg,
+            lPx: ((cs - minBound) / 60) * pxPerHour,
+            rawW: ((ce - cs) / 60) * pxPerHour
+          });
+        }
+        for (let wi = 0; wi < visWms.length; wi++) {
+          const { seg, lPx, rawW } = visWms[wi];
+          let wPx = Math.max(8, rawW);
+          const nextItem = visWms[wi + 1];
+          if (nextItem && nextItem.lPx > lPx) {
+            const avail = nextItem.lPx - lPx - 1;
+            if (avail < wPx) wPx = Math.max(4, avail);
+          }
           const col = getTaskColor(seg.t);
           const bgSoft = hexToSoftRgba(col, 0.16);
           const isHl = L.tlTaskFilter && L.tlTaskFilter === seg.t;
@@ -4755,10 +4774,12 @@
             isHl ? 'hl' : '',
             isDim ? 'dim' : ''
           ].filter(Boolean).join(' ');
-          barsHtml.push(`<div class="${cls}" style="left:${lPx.toFixed(1)}px;width:${wPx.toFixed(1)}px;background-color:${bgSoft};border-color:${col};color:${col};"
+          const labelTxt = wPx >= 26 ? `P:${esc(seg.t)}` : (wPx >= 12 ? esc(seg.t) : '');
+          const padStyle = wPx < 12 ? 'padding:0;' : '';
+          barsHtml.push(`<div class="${cls}" style="left:${lPx.toFixed(1)}px;width:${wPx.toFixed(1)}px;background-color:${bgSoft};border-color:${col};color:${col};${padStyle}"
             onmouseenter="window._lb.showTlTip(event,${idx},'WMS','${esc(seg.t)}','${esc(seg.s)}','${esc(seg.e)}')"
             onmousemove="window._lb.moveTlTip(event)"
-            onmouseleave="window._lb.hideTlTip()">P:${esc(seg.t)}</div>`);
+            onmouseleave="window._lb.hideTlTip()">${labelTxt}</div>`);
         }
 
         // 구버전 데이터(timeline 미적재) 요약 바 폴백
