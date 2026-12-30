@@ -2181,7 +2181,7 @@
         if (g === 'STUCK') { pauseOnStuck('NO MORE TASK'); return; }
 
         log(`[11단계] No More Task 감지 — 잔여 ${leftovers.length}건 완료 처리 · ESC 복귀`, 'log-ok');
-        setStepText('[11단계] No More Task -> ESC (WAVEKEY 복귀)');
+        setStepText('[11단계] No More Task -> ESC (복귀)');
         sendRaw('\x1b');
         scheduleNextTick(tune.menuEnterWait + 120);
         return;
@@ -2197,9 +2197,9 @@
         }
         if (g === 'STUCK') { pauseOnStuck('PICKING COMPLETED'); return; }
 
-        if (remCount === 0) completingTarget = true;
-        setStepText('[10단계] PICKING COMPLETED -> ESC (WAVEKEY 복귀)');
-        log('[10단계] PICKING COMPLETED -> ESC (WAVEKEY 복귀)', 'log-ok');
+        completingTarget = true;
+        setStepText('[10단계] PICKING COMPLETED -> ESC (복귀)');
+        log('[10단계] PICKING COMPLETED -> ESC (복귀)', 'log-ok');
         sendRaw('\x1b');
         scheduleNextTick(tune.menuEnterWait + 120);
         return;
@@ -2448,6 +2448,25 @@
         return;
       }
 
+      // 완료 복귀 중(completingTarget)에 3~7단계 메뉴 화면이 걸리면 재진입하지 않고 ESC로 빠져나감
+      if (completingTarget && (
+        upper.includes('SCAN CARTON ID') || upper.includes('DROP ID:') ||
+        upper.includes('START PICKING') || upper.includes('BLANK = SYSTEM ASSIGN') ||
+        upper.includes('SYSTEM ASSIGN') || upper.includes('SELECT PUTAWAY ZONE') ||
+        upper.includes('LAST ORDERKEY')
+      )) {
+        const g = checkMenuStepGuard('ESC_COMPLETE_BACK');
+        if (g === 'WAIT') { scheduleNextTick(150); return; }
+        if (g === 'STUCK') {
+          await finishCurrentTarget();
+          return;
+        }
+        setStepText('완료 복귀 중 -> ESC');
+        sendRaw('\x1b');
+        scheduleNextTick(tune.menuEnterWait + 120);
+        return;
+      }
+
       // 7. SCAN CARTON ID / DROP ID:
       if (upper.includes('SCAN CARTON ID') || upper.includes('DROP ID:')) {
         const g = checkMenuStepGuard('ST7_TOTE');
@@ -2517,6 +2536,12 @@
 
       // 2. LOADKEY:
       if (isLoadkeyScreen(upper)) {
+        // 완료 복귀 직후 LOADKEY 화면에 도착했으면 재입력하지 않고 즉시 현재 매장/Loadkey 마무리
+        if (completingTarget || remCount === 0) {
+          await finishCurrentTarget();
+          return;
+        }
+
         const g = checkMenuStepGuard('ST2_LOADKEY');
         if (g === 'WAIT') {
           setStepText(`LOADKEY 응답 대기 중 (${curLoadkey})...`, 'wait');
