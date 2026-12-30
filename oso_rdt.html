@@ -808,6 +808,9 @@
       storeEl.textContent = curConcept ? `${curStore} / ${curConcept}` : curStore;
       loadEl.textContent = curLoadkey || '-';
       toteEl.textContent = curToteId ? `${curToteId} (${toteCurrentIndex}/${toteTotalCount})` : '-';
+      toteEl.title = (curToteId && toteTotalCount > 1)
+        ? `현재 토트 배정: ${toteDoneInCurrent} / ${toteLimitPerBox}라인`
+        : '';
     }
 
     // ================= Loadkey 단위 매장별 전산 피킹 현황 (QTY 기준) =================
@@ -1649,18 +1652,27 @@
         title: '토트 수량 입력',
         desc: `대상: <strong>${escHtml(lbl)}</strong> · LK:<code>${escHtml(curLoadkey || '-')}</code><br>잔여 <strong>${sumQty.toLocaleString()}개</strong> (${curRows.length}라인)` +
           (shortCnt > 0 ? `<br><span style="color:#B45309;font-weight:700;">쇼트픽(S) ${shortCnt}건 포함</span>` : '') +
-          '<br>단일 토트 진행 시 Enter를 누르세요.',
+          '<br>라인 수 기준 균등 배분 · 단일 토트 진행 시 Enter를 누르세요.',
         mode: 'input',
         inputType: 'number',
         defaultValue: '1'
       });
       if (rawCnt === null) return;
-      toteTotalCount = Math.max(1, parseInt(rawCnt, 10) || 1);
+      let reqToteCount = Math.max(1, parseInt(rawCnt, 10) || 1);
+      if (reqToteCount > curRows.length) {
+        alert(`잔여 라인 수(${curRows.length}라인)가 입력한 토트 수(${reqToteCount}개)보다 적습니다.\n라인 단위로 배분되므로 최대 ${curRows.length}개 토트로 진행합니다.`);
+        reqToteCount = curRows.length;
+      }
+      toteTotalCount = reqToteCount;
+
+      const totePlanTxt = toteTotalCount > 1
+        ? `<br><span style="color:#0076A8;font-weight:700;">배분 계획: ${formatTotePlanSummary(curRows.length, toteTotalCount)}</span>`
+        : '';
 
       const rawTote = await showStepModal({
         badge: 'STEP 4 / 4',
         title: `토트 ID 스캔 (1 / ${toteTotalCount})`,
-        desc: `대상: <strong>${escHtml(lbl)}</strong> · LK:<code>${escHtml(curLoadkey || '-')}</code><br>토트 ID를 스캔하면 전산 피킹을 시작합니다.`,
+        desc: `대상: <strong>${escHtml(lbl)}</strong> · LK:<code>${escHtml(curLoadkey || '-')}</code>${totePlanTxt}<br>토트 ID를 스캔하면 전산 피킹을 시작합니다.`,
         mode: 'input',
         upper: true,
         placeholder: '영문/숫자/_/- (예: RGT00001)'
@@ -1675,7 +1687,7 @@
 
       curToteId = toteId;
       toteCurrentIndex = 1;
-      toteLimitPerBox = toteTotalCount > 1 ? Math.ceil(curRows.length / toteTotalCount) : 999999;
+      toteLimitPerBox = calcNextToteQuota(1, curRows.length, toteTotalCount);
       toteDoneInCurrent = 0;
       totalTargetCount = curRows.length;
       doneCount = 0;
@@ -1789,6 +1801,7 @@
       doneCount++;
       doneQty += (Number(doneRow.qty) || 0);
       toteDoneInCurrent++;
+      updateTargetBox();
       updateProgressUI();
 
       paused = false;
@@ -1805,6 +1818,21 @@
       setStepText('쇼트픽 조치 완료 — 전산 피킹 재개');
       log(`쇼트픽(S) 수동 조치 완료 — 재개: ${doneRow.loc} / ${doneRow.sku}`, 'log-ok');
       scheduleNextTick(200);
+    }
+
+    function calcNextToteQuota(nextToteIdx, remLines, totalTotes) {
+      if (totalTotes <= 1) return 999999;
+      const remTotes = Math.max(1, totalTotes - nextToteIdx + 1);
+      if (remTotes <= 1) return Math.max(1, remLines);
+      return Math.max(1, Math.ceil(remLines / remTotes));
+    }
+
+    function formatTotePlanSummary(totalLines, totalTotes) {
+      if (totalTotes <= 1) return `단일 토트 (${totalLines}라인)`;
+      const base = Math.floor(totalLines / totalTotes);
+      const rem = totalLines % totalTotes;
+      if (rem === 0) return `${totalTotes}개 토트 (${base}라인×${totalTotes}개)`;
+      return `${totalTotes}개 토트 (${base + 1}라인×${rem}개 + ${base}라인×${totalTotes - rem}개)`;
     }
 
     function startAutoPilot() {
@@ -1830,7 +1858,8 @@
       renderStoreStatusTable(true);
 
       const snap = readActiveScreenLines().map((l) => l.trim()).filter(Boolean).slice(0, 3).join(' | ');
-      log(`처리 시작: ${curStore}${curConcept ? ' / ' + curConcept : ''} | LK=${curLoadkey} | Tote=${curToteId} (${totalTargetQty}개 / ${curRows.length}라인)`, 'log-ok');
+      const planLog = toteTotalCount > 1 ? ` | ${formatTotePlanSummary(curRows.length, toteTotalCount)}` : '';
+      log(`처리 시작: ${curStore}${curConcept ? ' / ' + curConcept : ''} | LK=${curLoadkey} | Tote=${curToteId} (${totalTargetQty}개 / ${curRows.length}라인)${planLog}`, 'log-ok');
       log(`화면 인식: ${snap || '(공백)'}`, 'log-info');
       setStepText('전산 피킹 처리 중...');
       scheduleNextTick(80);
@@ -1990,13 +2019,19 @@
       if (upper.includes('LOC:') && upper.includes('QTY:')) {
         lastMenuAction = { step: '', at: 0, retries: 0 };
 
-        if (toteCurrentIndex < toteTotalCount && toteDoneInCurrent >= toteLimitPerBox) {
+        const remRowsBeforeSwitch = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
+        if (toteCurrentIndex < toteTotalCount && remRowsBeforeSwitch.length > 0 && toteDoneInCurrent >= toteLimitPerBox) {
+          const nextToteIdx = toteCurrentIndex + 1;
+          const nextQuota = calcNextToteQuota(nextToteIdx, remRowsBeforeSwitch.length, toteTotalCount);
+          const remToteAfter = toteTotalCount - toteCurrentIndex;
           paused = true;
           pauseReason = 'TOTE';
           const nextRaw = await showStepModal({
-            badge: `토트 전환 (${toteCurrentIndex + 1} / ${toteTotalCount})`,
+            badge: `토트 전환 (${nextToteIdx} / ${toteTotalCount})`,
             title: '다음 토트 ID 스캔',
-            desc: `현재 토트(${escHtml(curToteId)}) ${toteDoneInCurrent}건 완료.<br>다음 토트 ID를 스캔하면 ESC 전송 후 이어서 진행합니다.`,
+            desc: `현재 토트(${escHtml(curToteId)}) ${toteDoneInCurrent}라인 완료.<br>` +
+              `다음 토트 배정: <strong>${nextQuota}라인</strong> (잔여 ${remRowsBeforeSwitch.length}라인 / 남은 토트 ${remToteAfter}개)<br>` +
+              `다음 토트 ID를 스캔하면 ESC 전송 후 이어서 진행합니다.`,
             mode: 'input',
             upper: true,
             placeholder: '다음 토트 ID 스캔',
@@ -2012,10 +2047,11 @@
             return;
           }
           curToteId = nextId;
-          toteCurrentIndex++;
+          toteCurrentIndex = nextToteIdx;
+          toteLimitPerBox = nextQuota;
           toteDoneInCurrent = 0;
           updateTargetBox();
-          log(`토트 전환 (${toteCurrentIndex}/${toteTotalCount}): ${curToteId}`, 'log-info');
+          log(`토트 전환 (${toteCurrentIndex}/${toteTotalCount}): ${curToteId} (배정 ${toteLimitPerBox}라인 / 잔여 ${remRowsBeforeSwitch.length}라인)`, 'log-info');
           sendRaw('\x1b');
           await sleep(250);
           paused = false; pauseReason = ''; lastScreenSig = ''; sameScreenRetry = 0;
@@ -2099,7 +2135,7 @@
         await sendCharsWithEnter(sendQty, tune.qtyKeyGap, tune.qtyAfterWait);
 
         await markRowPcDone(matched);
-        doneCount++; doneQty += (Number(matched.qty) || 0); toteDoneInCurrent++; updateProgressUI();
+        doneCount++; doneQty += (Number(matched.qty) || 0); toteDoneInCurrent++; updateTargetBox(); updateProgressUI();
         scheduleNextTick(tune.loopWait);
         return;
       }
