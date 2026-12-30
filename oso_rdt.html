@@ -1735,6 +1735,31 @@
         !upper.includes('NO MORE TASK');
     }
 
+    function getTerminalCursor() {
+      if (!term || !term.buffer || !term.buffer.active) return { x: 0, y: 0 };
+      const b = term.buffer.active;
+      return { x: b.cursorX, y: b.cursorY };
+    }
+
+    function isCursorAtQtyField(lines, cursorY) {
+      const curLine = String(lines[cursorY] || '').toUpperCase();
+      const prevLine = cursorY > 0 ? String(lines[cursorY - 1] || '').toUpperCase() : '';
+      if (curLine.includes('QTY')) return true;
+      if (prevLine.includes('QTY:') && !curLine.includes('SKU') && !curLine.includes('LOC:')) return true;
+      return false;
+    }
+
+    function parseRdtQtyInfo(screenText) {
+      // 예: QTY: 0/2 -> picked=0, target=2, remain=2
+      const ratio = screenText.match(/QTY\s*:\s*(\d+)\s*\/\s*(\d+)/i);
+      if (ratio) {
+        const picked = parseInt(ratio[1], 10) || 0;
+        const target = parseInt(ratio[2], 10) || 0;
+        return { picked, target, remain: Math.max(0, target - picked) };
+      }
+      return null;
+    }
+
     function parseRdtSku(screenText) {
       const inlineMatch = screenText.match(/SKU(?:\/UPC)?:\s*([A-Za-z0-9\-_]{5,})/i);
       if (inlineMatch) return inlineMatch[1].trim().toUpperCase();
@@ -1745,7 +1770,190 @@
           return cand;
         }
       }
+      // 라벨 없이 단독 줄에 표시되는 12~20자리 숫자 SKU (예: 1339910001264005)
+      const rawLines = String(screenText || '').split('\n');
+      for (let i = 0; i < rawLines.length; i++) {
+        const t = rawLines[i].trim().toUpperCase();
+        if (/^\d{12,20}$/.test(t) && t !== String(WAVEKEY || '').toUpperCase() && t !== String(curLoadkey || '').toUpperCase()) {
+          return t;
+        }
+      }
       return '';
+    }
+
+    function matchRowsForRdtScreen(remRows, rdtLoc, rdtSku, upperScreen, qtyInfo) {
+      const locRows = remRows.filter((r) => String(r.loc || '').trim().toUpperCase() === rdtLoc);
+      if (!locRows.length) return { matched: null, batch: [], mismatchReason: '' };
+
+      // 1) 화면 텍스트 안에 실제 SKU 문자열이 직접 포함된 행을 최우선 매칭
+      let matched = locRows.find((r) => {
+        const s = String(r.sku || '').trim().toUpperCase();
+        return s.length >= 5 && upperScreen.includes(s);
+      });
+
+      // 2) parseRdtSku로 추출된 SKU와 정확 일치
+      if (!matched && rdtSku) {
+        matched = locRows.find((r) => String(r.sku || '').trim().toUpperCase() === rdtSku);
+      }
+
+      // 3) 화면에 SKU가 명확히 보이는데 현재 LOC 잔여에 없으면 절대 다른 SKU로 억지 매칭하지 않음
+      if (!matched && rdtSku) {
+        return { matched: null, batch: [], mismatchReason: `화면 SKU(${rdtSku}) 미매칭` };
+      }
+
+      // 4) 화면에 SKU 표기가 전혀 없는 경우에만 LOC 첫 행 사용
+      if (!matched) {
+        matched = locRows[0];
+      }
+
+      const matchedSku = String(matched.sku || '').trim().toUpperCase();
+      const sameLocSkuRows = locRows.filter((r) => String(r.sku || '').trim().toUpperCase() === matchedSku);
+
+      // RDT가 동일 LOC+SKU 여러 pickdetail을 합산 요구하는 경우 (예: QTY: 0/2 vs DB 1개+1개)
+      if (qtyInfo && qtyInfo.remain > (Number(matched.qty) || 0) && sameLocSkuRows.length > 1) {
+        let sum = 0;
+        const bundle = [];
+        for (let i = 0; i < sameLocSkuRows.length; i++) {
+          const row = sameLocSkuRows[i];
+          const q = Number(row.qty) || 0;
+          if (sum + q <= qtyInfo.remain) {
+            bundle.push(row);
+            sum += q;
+            if (sum === qtyInfo.remain) break;
+          }
+        }
+        if (sum === qtyInfo.remain && bundle.length > 1) {
+          return { matched, batch: bundle, mismatchReason: '' };
+        }
+      }
+
+      return { matched, batch: [matched], mismatchReason: '' };
+    }
+
+    async function waitForRdtAfterSku(skuEnterAt, beforeCursorY, rdtLoc, sendSkuUpper) {
+      const deadline = Date.now() + Math.max(4500, tune.skuToQtyWait * 10);
+      let firstNonMsgReplyAt = 0;
+
+      while (Date.now() < deadline) {
+        await sleep(50);
+        if (!running || paused) return { state: 'ABORT' };
+
+        const curLines = readActiveScreenLines();
+        const curText = curLines.join('\n');
+        const curUpper = curText.toUpperCase();
+
+        // 응답 패킷 자체가 아직 도착하지 않았으면 계속 대기
+        if (lastRdtOutputAt < skuEnterAt) continue;
+
+        // Message Sent... 응답 대기 중이면 풀릴 때까지 대기
+        if (isMessageSentPending(curUpper)) {
+          firstNonMsgReplyAt = 0;
+          continue;
+        }
+
+        // 예외 화면(CONFIRM SHORTPICK 등) 또는 완료/토트 화면으로 전환됨
+        if (curUpper.includes('CONFIRM SHORTPICK')) {
+          return { state: 'SHORTPICK_PROMPT', lines: curLines, upper: curUpper };
+        }
+        if (!curUpper.includes('LOC:') || !curUpper.includes('QTY:')) {
+          return { state: 'SCREEN_LEFT', lines: curLines, upper: curUpper };
+        }
+
+        // LOC나 SKU가 이미 다음 품목으로 바뀌었으면 QTY 전송 금지 (자동 완료됨)
+        const nextLocM = curText.match(/LOC:\s*([A-Za-z0-9\-_]+)/i);
+        const nextLoc = nextLocM ? nextLocM[1].trim().toUpperCase() : '';
+        if (nextLoc && nextLoc !== rdtLoc) {
+          return { state: 'ADVANCED', lines: curLines, upper: curUpper };
+        }
+        const nextSku = parseRdtSku(curText);
+        if (nextSku && sendSkuUpper && nextSku !== sendSkuUpper && !curUpper.includes(sendSkuUpper)) {
+          return { state: 'ADVANCED', lines: curLines, upper: curUpper };
+        }
+
+        const c = getTerminalCursor();
+        const curLineUpper = String(curLines[c.y] || '').toUpperCase();
+
+        // 커서가 QTY 칸으로 이동했는지 확인
+        if (isCursorAtQtyField(curLines, c.y)) {
+          await sleep(Math.min(120, Math.max(40, Math.round(tune.skuToQtyWait / 3))));
+          return { state: 'READY_QTY', cursorY: c.y, lines: curLines, upper: curUpper };
+        }
+
+        // QTY 라벨이 다른 표기라도 커서가 SKU 줄에서 다른 줄로 내려갔고 SKU/LOC 줄이 아니면 잠시 안정화 후 허용
+        if (c.y !== beforeCursorY && !curLineUpper.includes('SKU') && !curLineUpper.includes('LOC:')) {
+          await sleep(Math.min(140, Math.max(60, Math.round(tune.skuToQtyWait / 2))));
+          const c2 = getTerminalCursor();
+          const l2 = readActiveScreenLines();
+          const u2 = l2.join('\n').toUpperCase();
+          if (isMessageSentPending(u2)) continue;
+          if (!u2.includes('LOC:') || !u2.includes('QTY:')) {
+            return { state: 'SCREEN_LEFT', lines: l2, upper: u2 };
+          }
+          if (c2.y === c.y) {
+            return { state: 'READY_QTY', cursorY: c2.y, lines: l2, upper: u2 };
+          }
+        }
+
+        // RDT 응답이 왔는데도 커서가 여전히 SKU 줄(beforeCursorY)에 1.4초 이상 고정 -> SKU 거부/오류로 판단
+        if (!firstNonMsgReplyAt) {
+          firstNonMsgReplyAt = Date.now();
+        } else if (Date.now() - firstNonMsgReplyAt > Math.max(1400, tune.skuToQtyWait * 3)) {
+          return { state: 'STUCK_ON_SKU', cursorY: c.y, curLine: curLines[c.y] || '', lines: curLines, upper: curUpper };
+        }
+      }
+
+      const finC = getTerminalCursor();
+      const finL = readActiveScreenLines();
+      return { state: 'TIMEOUT', cursorY: finC.y, curLine: finL[finC.y] || '', lines: finL, upper: finL.join('\n').toUpperCase() };
+    }
+
+    async function waitForRdtAfterQty(qtyEnterAt, qtyCursorY, preQtyLoc, preQtySkuUpper) {
+      const deadline = Date.now() + Math.max(4000, tune.qtyAfterWait * 10);
+      let firstStableAt = 0;
+
+      while (Date.now() < deadline) {
+        await sleep(60);
+        if (!running || paused) return { state: 'ABORT' };
+
+        const curLines = readActiveScreenLines();
+        const curText = curLines.join('\n');
+        const curUpper = curText.toUpperCase();
+
+        if (lastRdtOutputAt < qtyEnterAt) continue;
+        if (isMessageSentPending(curUpper)) {
+          firstStableAt = 0;
+          continue;
+        }
+
+        if (curUpper.includes('CONFIRM SHORTPICK')) {
+          return { state: 'SHORTPICK_PROMPT', lines: curLines, upper: curUpper };
+        }
+
+        // 완료/닫기/다음 화면으로 전환됨
+        if (!curUpper.includes('LOC:') || !curUpper.includes('QTY:')) {
+          return { state: 'OK', lines: curLines, upper: curUpper };
+        }
+
+        const nextLocM = curText.match(/LOC:\s*([A-Za-z0-9\-_]+)/i);
+        const nextLoc = nextLocM ? nextLocM[1].trim().toUpperCase() : '';
+        const nextSku = parseRdtSku(curText);
+        const c = getTerminalCursor();
+
+        // LOC 변경, SKU 변경, 또는 커서가 QTY 줄에서 SKU 줄로 복귀 -> 정상 처리 완료
+        if ((nextLoc && nextLoc !== preQtyLoc) ||
+            (nextSku && preQtySkuUpper && nextSku !== preQtySkuUpper) ||
+            (c.y !== qtyCursorY && !isCursorAtQtyField(curLines, c.y))) {
+          return { state: 'OK', lines: curLines, upper: curUpper };
+        }
+
+        if (!firstStableAt) {
+          firstStableAt = Date.now();
+        } else if (Date.now() - firstStableAt > Math.max(1800, tune.qtyAfterWait * 4)) {
+          return { state: 'STUCK_ON_QTY', cursorY: c.y, curLine: curLines[c.y] || '', lines: curLines, upper: curUpper };
+        }
+      }
+
+      return { state: 'TIMEOUT' };
     }
 
     function checkMenuStepGuard(stepKey) {
@@ -2015,6 +2223,18 @@
         return;
       }
 
+      // 8-0. RDT CONFIRM SHORTPICK 확인 화면 감지 시 즉시 일시정지 (6초 대기 없이)
+      if (upper.includes('CONFIRM SHORTPICK')) {
+        playAlertBeep();
+        paused = true;
+        pauseReason = 'MANUAL';
+        document.getElementById('btn-pause').textContent = '재개';
+        setStepText('RDT CONFIRM SHORTPICK 감지 — 좌측 RDT에서 수동 처리 후 [재개] 클릭', 'wait');
+        log('RDT CONFIRM SHORTPICK 화면 감지 — 수동 처리 대기', 'log-err');
+        if (term) term.focus();
+        return;
+      }
+
       // 8. LOC: & QTY: (피킹 입력 화면)
       if (upper.includes('LOC:') && upper.includes('QTY:')) {
         lastMenuAction = { step: '', at: 0, retries: 0 };
@@ -2062,15 +2282,12 @@
         const locMatch = screenText.match(/LOC:\s*([A-Za-z0-9\-_]+)/i);
         const rdtLoc = locMatch ? locMatch[1].trim().toUpperCase() : '';
         const rdtSku = parseRdtSku(screenText);
+        const qtyInfo = parseRdtQtyInfo(screenText);
 
         const remRows = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
-        let matched = remRows.find((r) =>
-          String(r.loc || '').trim().toUpperCase() === rdtLoc &&
-          (!rdtSku || String(r.sku || '').trim().toUpperCase() === rdtSku)
-        );
-        if (!matched && rdtLoc) {
-          matched = remRows.find((r) => String(r.loc || '').trim().toUpperCase() === rdtLoc);
-        }
+        const matchRes = matchRowsForRdtScreen(remRows, rdtLoc, rdtSku, upper, qtyInfo);
+        const matched = matchRes.matched;
+        const matchedBatch = matchRes.batch;
 
         // 방금 전송한 항목의 화면이 아직 전환 전이면 경고 로그 없이 대기
         if (!matched) {
@@ -2087,7 +2304,7 @@
           if (uKey !== unmatchedLogKey || Date.now() - unmatchedLogAt > 3000) {
             unmatchedLogKey = uKey;
             unmatchedLogAt = Date.now();
-            log(`매칭 데이터 없음 (LOC:${rdtLoc}, SKU:${rdtSku || '-'}) — 대기`, 'log-warn');
+            log(`매칭 데이터 없음 (LOC:${rdtLoc}, SKU:${rdtSku || '-'}${matchRes.mismatchReason ? ' · ' + matchRes.mismatchReason : ''}) — 대기`, 'log-warn');
           }
           scheduleNextTick(tune.loopWait + 150);
           return;
@@ -2107,36 +2324,127 @@
           lastScreenSig = sig; sameScreenRetry = 0;
         }
 
-        if (String(matched.pick_status || '').toUpperCase() === 'S') {
+        const shortRow = matchedBatch.find((r) => String(r.pick_status || '').toUpperCase() === 'S');
+        if (shortRow) {
           paused = true;
           pauseReason = 'SHORT';
-          pendingShortRow = matched;
+          pendingShortRow = shortRow;
           document.getElementById('btn-pause').textContent = '재개';
-          showShortPickBanner(matched);
-          setStepText(`쇼트픽(S) 감지 (${matched.loc}) — 좌측 RDT 수동 처리 후 [재개] 클릭`, 'wait');
-          log(`쇼트픽(S) 감지 — RDT 수동 처리 대기: ${matched.loc} / ${matched.sku} (지시:${matched.qty}, 피킹:${matched.picked_qty}, 결품:${matched.short_qty})`, 'log-warn');
+          showShortPickBanner(shortRow);
+          setStepText(`쇼트픽(S) 감지 (${shortRow.loc}) — 좌측 RDT 수동 처리 후 [재개] 클릭`, 'wait');
+          log(`쇼트픽(S) 감지 — RDT 수동 처리 대기: ${shortRow.loc} / ${shortRow.sku} (지시:${shortRow.qty}, 피킹:${shortRow.picked_qty}, 결품:${shortRow.short_qty})`, 'log-warn');
           if (term) term.focus();
           return;
         }
 
         const sendSku = String(matched.sku || '').trim();
-        const sendQty = String(Number(matched.qty) || 1);
-        lastPickSent = { loc: rdtLoc, sku: sendSku.toUpperCase(), at: Date.now() };
-        setStepText(`[8단계] ${matched.loc} | ${sendSku} | ${sendQty}개`);
-        log(`[8단계] ${matched.loc} / ${sendSku} / QTY:${sendQty}`, 'log-ok');
+        const sendSkuUpper = sendSku.toUpperCase();
+        const batchQtySum = matchedBatch.reduce((acc, r) => acc + (Number(r.qty) || 0), 0);
+        const sendQty = String(batchQtySum || Number(matched.qty) || 1);
+        const beforeCursor = getTerminalCursor();
+        const alreadyOnQty = isCursorAtQtyField(lines, beforeCursor.y);
 
-        await sendCharsWithEnter(sendSku, tune.skuKeyGap, tune.skuToQtyWait);
-        // SKU 전송 후 RDT가 지연 중이면 QTY 전송 전 잠시 대기
-        for (let w = 0; w < 20; w++) {
-          const midUpper = readActiveScreenLines().join('\n').toUpperCase();
-          if (!isMessageSentPending(midUpper)) break;
-          await sleep(100);
+        lastPickSent = { loc: rdtLoc, sku: sendSkuUpper, at: Date.now() };
+        setStepText(`[8단계] ${matched.loc} | ${sendSku} | ${sendQty}개${alreadyOnQty ? ' (QTY 입력)' : ''}`);
+        log(`[8단계] ${matched.loc} / ${sendSku} / QTY:${sendQty}${matchedBatch.length > 1 ? ` (${matchedBatch.length}행 합산)` : ''}${alreadyOnQty ? ' [QTY 커서 감지]' : ''}`, 'log-ok');
+
+        let qtyCursorY = beforeCursor.y;
+
+        // 1) 커서가 아직 QTY 칸이 아니면 SKU만 먼저 전송하고 커서가 QTY 칸으로 이동했는지 검증
+        if (!alreadyOnQty) {
+          sendRaw(sendSku);
+          await sleep(Math.max(20, tune.skuKeyGap || 20));
+          const skuEnterAt = Date.now();
+          sendRaw('\r');
+
+          const afterSku = await waitForRdtAfterSku(skuEnterAt, beforeCursor.y, rdtLoc, sendSkuUpper);
+          if (afterSku.state === 'ABORT') return;
+
+          if (afterSku.state === 'SHORTPICK_PROMPT') {
+            playAlertBeep();
+            paused = true;
+            pauseReason = 'MANUAL';
+            document.getElementById('btn-pause').textContent = '재개';
+            setStepText(`SKU 입력 후 CONFIRM SHORTPICK 감지 (${matched.loc}) — RDT 확인 후 [재개] 클릭`, 'wait');
+            log(`SKU 입력 직후 CONFIRM SHORTPICK 감지 (QTY 미전송 · DB 미완료 유지): ${matched.loc} / ${sendSku}`, 'log-err');
+            if (term) term.focus();
+            return;
+          }
+
+          if (afterSku.state === 'ADVANCED' || afterSku.state === 'SCREEN_LEFT') {
+            // SKU 입력만으로 이미 다음 화면/품목으로 전환된 경우 QTY를 다음 화면에 오입력하지 않음
+            log(`SKU 입력 후 화면 전환 감지 — QTY 생략 (오입력 방지): ${matched.loc} / ${sendSku}`, 'log-warn');
+            if (afterSku.state === 'ADVANCED') {
+              for (const row of matchedBatch) {
+                await markRowPcDone(row);
+                doneCount++;
+                doneQty += (Number(row.qty) || 0);
+                toteDoneInCurrent++;
+              }
+              updateTargetBox();
+              updateProgressUI();
+            }
+            scheduleNextTick(tune.loopWait);
+            return;
+          }
+
+          if (afterSku.state !== 'READY_QTY') {
+            playAlertBeep();
+            paused = true;
+            pauseReason = 'MANUAL';
+            document.getElementById('btn-pause').textContent = '재개';
+            const reasonTxt = afterSku.state === 'STUCK_ON_SKU'
+              ? `SKU 입력 후 QTY 칸 미이동 (행 ${afterSku.cursorY + 1}: "${String(afterSku.curLine || '').trim()}")`
+              : 'SKU 입력 후 RDT 응답 지연 (QTY 칸 미확인)';
+            setStepText(`${reasonTxt} — RDT 확인 후 [재개] 클릭`, 'wait');
+            log(`${reasonTxt} — QTY 전송 차단: ${matched.loc} / ${sendSku}`, 'log-err');
+            if (term) term.focus();
+            return;
+          }
+
+          qtyCursorY = afterSku.cursorY;
         }
-        await sendCharsWithEnter(sendQty, tune.qtyKeyGap, tune.qtyAfterWait);
 
-        await markRowPcDone(matched);
-        doneCount++; doneQty += (Number(matched.qty) || 0); toteDoneInCurrent++; updateTargetBox(); updateProgressUI();
-        scheduleNextTick(tune.loopWait);
+        // 2) 커서가 QTY 칸에 도착한 것이 확인된 뒤에만 QTY 전송
+        sendRaw(sendQty);
+        await sleep(Math.max(20, tune.qtyKeyGap || 20));
+        const qtyEnterAt = Date.now();
+        sendRaw('\r');
+
+        const afterQty = await waitForRdtAfterQty(qtyEnterAt, qtyCursorY, rdtLoc, sendSkuUpper);
+        if (afterQty.state === 'ABORT') return;
+
+        if (afterQty.state === 'SHORTPICK_PROMPT') {
+          playAlertBeep();
+          paused = true;
+          pauseReason = 'MANUAL';
+          document.getElementById('btn-pause').textContent = '재개';
+          setStepText(`QTY(${sendQty}) 입력 후 CONFIRM SHORTPICK 감지 — RDT 확인 후 [재개] 클릭`, 'wait');
+          log(`QTY(${sendQty}) 입력 후 CONFIRM SHORTPICK 감지 (DB 미완료 유지): ${matched.loc} / ${sendSku}`, 'log-err');
+          if (term) term.focus();
+          return;
+        }
+
+        if (afterQty.state !== 'OK') {
+          playAlertBeep();
+          paused = true;
+          pauseReason = 'MANUAL';
+          document.getElementById('btn-pause').textContent = '재개';
+          setStepText(`QTY(${sendQty}) 입력 후 화면 전환 지연 — RDT 확인 후 [재개] 클릭`, 'wait');
+          log(`QTY(${sendQty}) 입력 후 화면 미전환 (DB 미완료 유지): ${matched.loc} / ${sendSku}`, 'log-err');
+          if (term) term.focus();
+          return;
+        }
+
+        for (const row of matchedBatch) {
+          await markRowPcDone(row);
+          doneCount++;
+          doneQty += (Number(row.qty) || 0);
+          toteDoneInCurrent++;
+        }
+        updateTargetBox();
+        updateProgressUI();
+        scheduleNextTick(Math.max(80, Math.min(tune.loopWait, 200)));
         return;
       }
 
