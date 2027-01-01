@@ -700,6 +700,8 @@
     let missedHbCount = 0;
     let pendingHbRef = null;
     let completingTarget = false;
+    let completeRetryCount = 0;
+    let popupFlowBusy = false;
     let lastMenuAction = { step: '', at: 0, retries: 0 };
     let lastPickSent = { loc: '', sku: '', at: 0 };
     let unmatchedLogKey = '';
@@ -823,8 +825,10 @@
         const loadkey = String(r.loadkey || '').trim();
         const isFs = flagshipSet.has(store);
         const rawConcept = String(r.concept || '').trim();
-        // Loadkey 기준 그룹핑: 같은 Loadkey 내 컨셉 공란 1건이 (미지정)으로 쪼개지는 현상 방지
-        const key = loadkey ? `${store}||${loadkey}` : `${store}||${rawConcept || '(미지정)'}`;
+        // Loadkey 기준 그룹핑 (일반매장은 Flagship 컨셉 미표기, Loadkey가 2개 이상이면 Loadkey별 분리)
+        const key = loadkey
+          ? `${store}||${loadkey}`
+          : (isFs ? `${store}||${rawConcept || '(미지정)'}` : store);
 
         let g = map.get(key);
         if (!g) {
@@ -868,13 +872,14 @@
       }
 
       const list = Array.from(map.values()).map((g) => {
-        const conceptEntries = Object.entries(g.conceptCounts).sort((a, b) => b[1] - a[1]);
-        if (conceptEntries.length > 0) {
-          g.concept = conceptEntries[0][0];
+        if (g.isFs) {
+          const conceptEntries = Object.entries(g.conceptCounts).sort((a, b) => b[1] - a[1]);
+          g.concept = conceptEntries.length > 0 ? conceptEntries[0][0] : '(미지정)';
+          g.label = `${g.store} / ${g.concept}`;
         } else {
-          g.concept = g.isFs ? '(미지정)' : '';
+          g.concept = '';
+          g.label = g.store;
         }
-        g.label = (g.isFs || g.concept) && g.concept ? `${g.store} / ${g.concept}` : g.store;
         return g;
       });
 
@@ -1496,6 +1501,8 @@
         inp.onkeydown = null;
         sel.onkeydown = null;
 
+        let settled = false;
+
         const onGlobalKey = (e) => {
           if (opts.mode === 'alert' && (e.key === 'Enter' || e.key === 'Escape')) {
             e.preventDefault();
@@ -1504,7 +1511,13 @@
         };
 
         const closeWith = (val) => {
+          if (settled) return;
+          settled = true;
           document.removeEventListener('keydown', onGlobalKey);
+          inp.onkeydown = null;
+          sel.onkeydown = null;
+          okBtn.onclick = null;
+          cancelBtn.onclick = null;
           bg.classList.remove('show');
           resolve(val);
         };
@@ -1561,67 +1574,94 @@
     }
 
     async function openStorePopup() {
-      if (running) return;
+      if (running || popupFlowBusy) return;
       if (!wsConnected) {
         alert('RDT가 연결되어 있지 않습니다. 연결 상태를 확인하세요.');
         return;
       }
 
-      const totalRemAll = allWaveRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
-      if (allWaveRows.length > 0 && totalRemAll === 0) {
-        await showWaveAllDoneModal();
-        return;
+      popupFlowBusy = true;
+      const startBtn = document.getElementById('btn-start');
+      if (startBtn) startBtn.disabled = true;
+
+      try {
+        const totalRemAll = allWaveRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
+        if (allWaveRows.length > 0 && totalRemAll === 0) {
+          await showWaveAllDoneModal();
+          return;
+        }
+
+        let chosenGroup = null;
+        while (!chosenGroup) {
+          const rawStore = await showStepModal({
+            badge: 'STEP 1 / 4',
+            title: '매장 바코드 스캔',
+            desc: `Wavekey: <strong>${escHtml(WAVEKEY)}</strong><br>전산 피킹 대상 매장 라벨을 스캔하세요.`,
+            mode: 'input',
+            upper: true,
+            placeholder: '예: KR0008'
+          });
+          if (!rawStore) return;
+
+          const code = rawStore.toUpperCase();
+          const allGroups = buildStoreGroups().filter((g) => g.store === code);
+          if (!allGroups.length) {
+            alert(`Wavekey [${WAVEKEY}]에 매장 [${code}] 데이터가 존재하지 않습니다.`);
+            continue;
+          }
+          const remGroups = allGroups.filter((g) => g.doneRows < g.totalRows);
+          if (!remGroups.length) {
+            alert(`매장 [${code}]는 이미 전산 피킹이 완료되었습니다.`);
+            continue;
+          }
+
+          if (remGroups.length === 1) {
+            chosenGroup = remGroups[0];
+          } else {
+            const isFsStore = flagshipSet.has(code);
+            const pickedKey = await showStepModal({
+              badge: 'STEP 2 / 4',
+              title: isFsStore ? `[${code}] 컨셉 / Loadkey 선택` : `[${code}] Loadkey 선택`,
+              desc: isFsStore ? '처리할 Flagship 컨셉(Loadkey)을 선택하세요.' : '처리할 Loadkey를 선택하세요.',
+              mode: 'select',
+              options: remGroups.map((g) => {
+                const remQ = Math.max(0, g.totalQty - g.doneQty);
+                const remL = Math.max(0, g.totalRows - g.doneRows);
+                const namePart = (g.isFs && g.concept) ? `${g.concept} · ` : '';
+                return { value: g.key, label: `${namePart}LK:${g.loadkey || '-'} (잔여 ${remQ.toLocaleString()}개 / ${remL}라인)` };
+              })
+            });
+            if (!pickedKey) return;
+            chosenGroup = remGroups.find((g) => g.key === pickedKey) || remGroups[0];
+          }
+        }
+
+        curGroupKey = chosenGroup.key;
+        curStore = chosenGroup.store;
+        curConcept = chosenGroup.isFs ? chosenGroup.concept : '';
+        curLoadkey = chosenGroup.loadkey;
+
+        await runTotePopupsInner();
+      } finally {
+        popupFlowBusy = false;
+        if (!running && startBtn) startBtn.disabled = false;
       }
-
-      const rawStore = await showStepModal({
-        badge: 'STEP 1 / 4',
-        title: '매장 바코드 스캔',
-        desc: `Wavekey: <strong>${escHtml(WAVEKEY)}</strong><br>전산 피킹 대상 매장 라벨을 스캔하세요.`,
-        mode: 'input',
-        upper: true,
-        placeholder: '예: KR0008'
-      });
-      if (!rawStore) return;
-
-      const code = rawStore.toUpperCase();
-      const allGroups = buildStoreGroups().filter((g) => g.store === code);
-      if (!allGroups.length) {
-        alert(`Wavekey [${WAVEKEY}]에 매장 [${code}] 데이터가 존재하지 않습니다.`);
-        return openStorePopup();
-      }
-      const remGroups = allGroups.filter((g) => g.doneRows < g.totalRows);
-      if (!remGroups.length) {
-        alert(`매장 [${code}]는 이미 전산 피킹이 완료되었습니다.`);
-        return openStorePopup();
-      }
-
-      let chosenGroup = remGroups[0];
-      if (remGroups.length > 1) {
-        const pickedKey = await showStepModal({
-          badge: 'STEP 2 / 4',
-          title: `[${code}] 컨셉 / Loadkey 선택`,
-          desc: '처리할 Loadkey(컨셉)를 선택하세요.',
-          mode: 'select',
-          options: remGroups.map((g) => {
-            const remQ = Math.max(0, g.totalQty - g.doneQty);
-            const remL = Math.max(0, g.totalRows - g.doneRows);
-            const namePart = g.concept ? `${g.concept} · ` : '';
-            return { value: g.key, label: `${namePart}LK:${g.loadkey || '-'} (잔여 ${remQ.toLocaleString()}개 / ${remL}라인)` };
-          })
-        });
-        if (!pickedKey) return;
-        chosenGroup = remGroups.find((g) => g.key === pickedKey) || remGroups[0];
-      }
-
-      curGroupKey = chosenGroup.key;
-      curStore = chosenGroup.store;
-      curConcept = chosenGroup.concept;
-      curLoadkey = chosenGroup.loadkey;
-
-      await openTotePopupsAndRun();
     }
 
     async function openTotePopupsAndRun() {
+      if (running || popupFlowBusy) return;
+      popupFlowBusy = true;
+      const startBtn = document.getElementById('btn-start');
+      if (startBtn) startBtn.disabled = true;
+      try {
+        await runTotePopupsInner();
+      } finally {
+        popupFlowBusy = false;
+        if (!running && startBtn) startBtn.disabled = false;
+      }
+    }
+
+    async function runTotePopupsInner() {
       curRows = allWaveRows.filter((r) => {
         if (String(r.mark_for_key || '').trim().toUpperCase() !== curStore) return false;
         if (String(r.pc_pick_status || '').toUpperCase() === 'Y') return false;
@@ -1669,20 +1709,25 @@
         ? `<br><span style="color:#0076A8;font-weight:700;">배분 계획: ${formatTotePlanSummary(curRows.length, toteTotalCount)}</span>`
         : '';
 
-      const rawTote = await showStepModal({
-        badge: 'STEP 4 / 4',
-        title: `토트 ID 스캔 (1 / ${toteTotalCount})`,
-        desc: `대상: <strong>${escHtml(lbl)}</strong> · LK:<code>${escHtml(curLoadkey || '-')}</code>${totePlanTxt}<br>토트 ID를 스캔하면 전산 피킹을 시작합니다.`,
-        mode: 'input',
-        upper: true,
-        placeholder: '영문/숫자/_/- (예: RGT00001)'
-      });
-      if (!rawTote) return;
+      // STEP 4 / 4: 토트 ID 형식 오류 시 토트 수량 입력(STEP 3)으로 돌아가지 않고 토트 ID만 재스캔
+      let toteId = '';
+      while (!toteId) {
+        const rawTote = await showStepModal({
+          badge: 'STEP 4 / 4',
+          title: `토트 ID 스캔 (1 / ${toteTotalCount})`,
+          desc: `대상: <strong>${escHtml(lbl)}</strong> · LK:<code>${escHtml(curLoadkey || '-')}</code>${totePlanTxt}<br>토트 ID를 스캔하면 전산 피킹을 시작합니다.`,
+          mode: 'input',
+          upper: true,
+          placeholder: '영문/숫자/_/- (예: RGT00001)'
+        });
+        if (!rawTote) return;
 
-      const toteId = rawTote.toUpperCase();
-      if (!TOTE_REGEX.test(toteId)) {
-        alert('토트 ID는 영문 대문자·숫자·_·- 조합(2~30자)만 입력 가능합니다.\n(영문 입력 상태 확인 필요)');
-        return openTotePopupsAndRun();
+        const cand = rawTote.toUpperCase();
+        if (!TOTE_REGEX.test(cand)) {
+          alert('토트 ID는 영문 대문자·숫자·_·- 조합(2~30자)만 입력 가능합니다.\n(영문 입력 상태 확인 필요)');
+          continue;
+        }
+        toteId = cand;
       }
 
       curToteId = toteId;
@@ -2005,6 +2050,7 @@
       const pauseBtn = document.getElementById('btn-pause');
       if (pauseBtn) pauseBtn.textContent = '일시정지';
 
+      completeRetryCount = 0;
       await markRowPcDone(doneRow);
       doneCount++;
       doneQty += (Number(doneRow.qty) || 0);
@@ -2055,6 +2101,7 @@
       msgSentStartedAt = 0;
       unknownScreenSince = 0;
       completingTarget = false;
+      completeRetryCount = 0;
       lastMenuAction = { step: '', at: 0, retries: 0 };
       lastPickSent = { loc: '', sku: '', at: 0 };
       unmatchedLogKey = '';
@@ -2103,6 +2150,7 @@
       hideShortPickBanner();
       waitingMsgSent = false;
       completingTarget = false;
+      completeRetryCount = 0;
       lastMenuAction = { step: '', at: 0, retries: 0 };
       if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
       document.getElementById('btn-pause').textContent = '일시정지';
@@ -2187,19 +2235,34 @@
         return;
       }
 
-      // 10. PICKING COMPLETE(D) — Fn1628 완료 화면에서 ESC로 WAVEKEY 입력 화면 복귀
+      // 10. PICKING COMPLETE(D) — Fn1628 완료 화면에서 ESC로 복귀
       if (isPickingCompleteScreen(upper)) {
         const g = checkMenuStepGuard('PICKING_COMPLETE');
         if (g === 'WAIT') {
-          setStepText('WAVEKEY 화면 복귀 대기 중...', 'wait');
+          setStepText('완료 화면 복귀 대기 중...', 'wait');
           scheduleNextTick(150);
           return;
         }
         if (g === 'STUCK') { pauseOnStuck('PICKING COMPLETED'); return; }
 
-        completingTarget = true;
-        setStepText('[10단계] PICKING COMPLETED -> ESC (복귀)');
-        log('[10단계] PICKING COMPLETED -> ESC (복귀)', 'log-ok');
+        if (remCount === 0) {
+          completingTarget = true;
+          setStepText('[10단계] PICKING COMPLETED -> ESC (완료 복귀)');
+          log('[10단계] PICKING COMPLETED -> ESC (완료 복귀)', 'log-ok');
+        } else if (completeRetryCount < 1) {
+          // 잔여 행이 남아 있으면 Loadkey 1회만 재확인 (타 Putaway Zone 잔여 태스크 확인 / 없으면 No More Task로 일괄 마감)
+          completeRetryCount++;
+          setStepText(`[10단계] PICKING COMPLETED (잔여 ${remCount}건 재확인 1회) -> ESC`);
+          log(`[10단계] PICKING COMPLETED — 잔여 ${remCount}건 존재, Loadkey 1회 재확인 진행`, 'log-warn');
+        } else {
+          // 재확인 후에도 작업 없이 다시 완료 화면 -> RDT상 실제 완료로 간주하고 잔여 행 일괄 마감
+          const leftovers = curRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y');
+          for (const r of leftovers) { await markRowPcDone(r); doneCount++; doneQty += (Number(r.qty) || 0); }
+          updateProgressUI();
+          completingTarget = true;
+          setStepText(`[10단계] PICKING COMPLETED — 잔여 ${leftovers.length}건 마감 · ESC`);
+          log(`[10단계] PICKING COMPLETED 재확인 완료 — 잔여 ${leftovers.length}건 완료 처리 · ESC 복귀`, 'log-ok');
+        }
         sendRaw('\x1b');
         scheduleNextTick(tune.menuEnterWait + 120);
         return;
@@ -2372,9 +2435,16 @@
           }
 
           if (afterSku.state === 'ADVANCED' || afterSku.state === 'SCREEN_LEFT') {
+            const afterUpper = afterSku.upper || '';
+            const leftToFinish = afterSku.state === 'SCREEN_LEFT' && (
+              afterUpper.includes('CLOSE CASE') ||
+              isPickingCompleteScreen(afterUpper) ||
+              afterUpper.includes('NO MORE TASK')
+            );
             // SKU 입력만으로 이미 다음 화면/품목으로 전환된 경우 QTY를 다음 화면에 오입력하지 않음
             log(`SKU 입력 후 화면 전환 감지 — QTY 생략 (오입력 방지): ${matched.loc} / ${sendSku}`, 'log-warn');
-            if (afterSku.state === 'ADVANCED') {
+            if (afterSku.state === 'ADVANCED' || leftToFinish) {
+              completeRetryCount = 0;
               for (const row of matchedBatch) {
                 await markRowPcDone(row);
                 doneCount++;
@@ -2436,6 +2506,7 @@
           return;
         }
 
+        completeRetryCount = 0;
         for (const row of matchedBatch) {
           await markRowPcDone(row);
           doneCount++;
@@ -2608,8 +2679,10 @@
     }
 
     async function finishCurrentTarget() {
+      const finishedGroupKey = curGroupKey;
       const finishedStore = curStore;
-      const finishedConcept = curConcept;
+      const finishedIsFs = flagshipSet.has(finishedStore);
+      const finishedConcept = finishedIsFs ? curConcept : '';
       const finishedLabel = finishedConcept ? `${finishedStore} / ${finishedConcept}` : finishedStore;
 
       stopAutoPilot(true);
@@ -2626,8 +2699,10 @@
       // Wavekey 전체 완료 여부 먼저 확인
       const totalRemAll = allWaveRows.filter((r) => String(r.pc_pick_status || '').toUpperCase() !== 'Y').length;
       if (totalRemAll === 0) {
+        curGroupKey = '';
         curStore = '';
         curConcept = '';
+        curLoadkey = '';
         curToteId = '';
         curRows = [];
         updateTargetBox();
@@ -2637,17 +2712,26 @@
         return;
       }
 
-      const remStoreGroups = buildStoreGroups().filter((g) => g.store === finishedStore && g.doneRows < g.totalRows);
+      // 방금 완료한 Loadkey(finishedGroupKey)는 제외하고, 동일 매장의 다른 미완료 Loadkey만 안내
+      const remStoreGroups = buildStoreGroups().filter((g) =>
+        g.store === finishedStore &&
+        g.key !== finishedGroupKey &&
+        g.doneRows < g.totalRows
+      );
       if (remStoreGroups.length > 0) {
         const pickedKey = await showStepModal({
-          badge: '다음 Loadkey',
-          title: `[${finishedLabel}] 완료 — 다음 컨셉/Loadkey 선택`,
-          desc: '같은 매장에 남은 Loadkey가 있습니다. 이어서 처리할 대상을 선택하세요.',
+          badge: finishedIsFs ? '다음 컨셉' : '다음 Loadkey',
+          title: finishedIsFs
+            ? `[${finishedLabel}] 완료 — 다음 컨셉/Loadkey 선택`
+            : `[${finishedLabel}] 완료 — 다음 Loadkey 선택`,
+          desc: finishedIsFs
+            ? '같은 Flagship 매장에 남은 컨셉(Loadkey)이 있습니다. 이어서 처리할 대상을 선택하세요.'
+            : '같은 매장에 남은 Loadkey가 있습니다. 이어서 처리할 대상을 선택하세요.',
           mode: 'select',
           options: remStoreGroups.map((g) => {
             const remQ = Math.max(0, g.totalQty - g.doneQty);
             const remL = Math.max(0, g.totalRows - g.doneRows);
-            const namePart = g.concept ? `${g.concept} · ` : '';
+            const namePart = (g.isFs && g.concept) ? `${g.concept} · ` : '';
             return { value: g.key, label: `${namePart}LK:${g.loadkey || '-'} (잔여 ${remQ.toLocaleString()}개 / ${remL}라인)` };
           })
         });
@@ -2656,7 +2740,7 @@
           if (nextG) {
             curGroupKey = nextG.key;
             curStore = nextG.store;
-            curConcept = nextG.concept;
+            curConcept = nextG.isFs ? nextG.concept : '';
             curLoadkey = nextG.loadkey;
             await openTotePopupsAndRun();
             return;
