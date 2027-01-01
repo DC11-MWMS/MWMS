@@ -1,12 +1,12 @@
 // =========================================================
-// DC11 MWMS - 공통 Supabase 연결 및 Auth JWT 설정 (config.js v1.2.0 - 2시간 무활동 자동 로그아웃)
+// DC11 MWMS - 공통 Supabase 연결 및 Auth JWT 설정 (config.js v1.3.0 - 단일 세션 중복 로그인 방지 + 2시간 무활동 자동 로그아웃)
 // - Supabase Auth 정식 JWT 발급 · 자동 갱신(Refresh) · 동시 요청 병합
 // - PC(index.html / oso_rdt.html)와 PDA(pda.html) 인증 세션 독립 분리
 // =========================================================
 window.SCE_CONFIG = {
   SUPABASE_URL: 'https://wbfcyjnibglmmotuwnso.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_CbzszCLV6eyn7IhDB2V1CQ_7dJhNpbR',
-  APP_VERSION: '1.2.0',
+  APP_VERSION: '1.3.0',
   CENTER_NAME: 'DC11-1'
 };
 
@@ -274,7 +274,8 @@ window.sceRefreshAuthToken = async function(force) {
         refresh_token: data.refresh_token || st.refresh_token,
         expires_at: Number(data.expires_at) || (nowSec + (Number(data.expires_in) || 3600)),
         login_id: st.login_id || '',
-        auth_user_id: (data.user && data.user.id) || st.auth_user_id || ''
+        auth_user_id: (data.user && data.user.id) || st.auth_user_id || '',
+        session_id: st.session_id || ''
       };
       window.sceSaveAuthState(nextState, st.remember);
       return nextState.access_token;
@@ -333,7 +334,7 @@ window.sceAuthSignOut = async function() {
   window.sceClearAuthState();
   if (!token || !window.isSceConfigured()) return;
   try {
-    const url = window.SCE_CONFIG.SUPABASE_URL.replace(/\/+$/, '') + '/auth/v1/logout';
+    const url = window.SCE_CONFIG.SUPABASE_URL.replace(/\/+$/, '') + '/auth/v1/logout?scope=local';
     await fetch(url, {
       method: 'POST',
       headers: {
@@ -395,6 +396,13 @@ window.sceFetch = async function(path, options) {
     const msg = (data && (data.message || data.error_description || data.hint)) || ('HTTP ' + res.status);
     throw new Error(msg);
   }
+
+  // 활성 세션 중 일반 API 호출 시 비차단 단일 세션 검증 (10초 쓰로틀)
+  if (!(options && options._skipSessionVerify) && !String(path || '').startsWith('rpc/mwms_')) {
+    if (typeof window._sceSchedulePassiveSessionVerify === 'function') {
+      window._sceSchedulePassiveSessionVerify();
+    }
+  }
   return data;
 };
 
@@ -432,6 +440,227 @@ window.sceRunBridgeAuthSync = async function(action, payload, requestedBy) {
 // 1) 만료 10분 전 백그라운드 자동 갱신 (5분 주기 점검)
 // 2) 절전/백그라운드 복귀 시 즉시 토큰 상태 점검
 // 3) 동일 브라우저 다른 탭(index.html <-> oso_rdt.html)의 토큰 갱신 실시간 동기화
+
+// ================= 단일 세션 (중복 로그인 방지 · PC 1대 / PDA 1대 · 방식 A) =================
+let _sceSessionGuardCfg = null;
+let _sceSessionCheckTimer = null;
+let _sceSessionGuardBound = false;
+let _sceVerifyPromise = null;
+let _sceLastVerifyAt = 0;
+let _sceKickHandling = false;
+
+window.sceGenerateSessionId = function() {
+  const scope = (window.SCE_AUTH_SCOPE === 'PDA') ? 'pda' : 'pc';
+  const ts = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+  return scope + '_' + ts + '_' + rand;
+};
+
+window.sceGetSessionId = function() {
+  const st = window.sceLoadAuthState();
+  return (st && st.session_id) ? String(st.session_id) : '';
+};
+
+window.sceSetSessionId = function(sid) {
+  const st = window.sceLoadAuthState();
+  if (!st) return '';
+  const clean = String(sid || '').trim();
+  const next = Object.assign({}, st, { session_id: clean });
+  window.sceSaveAuthState(next, st.remember);
+  return clean;
+};
+
+window.sceEnsureLocalSessionId = function() {
+  let sid = window.sceGetSessionId();
+  if (!sid && window.sceHasAuthToken()) {
+    sid = window.sceGenerateSessionId();
+    window.sceSetSessionId(sid);
+  }
+  return sid;
+};
+
+window.sceGetDeviceInfo = function() {
+  try {
+    const ua = String((navigator && navigator.userAgent) || '');
+    let os = 'Etc';
+    if (/Android/i.test(ua)) os = 'Android';
+    else if (/iPhone|iPad/i.test(ua)) os = 'iOS';
+    else if (/Windows/i.test(ua)) os = 'Windows';
+    else if (/Mac OS/i.test(ua)) os = 'macOS';
+    let br = 'Browser';
+    if (/Edg\//i.test(ua)) br = 'Edge';
+    else if (/Chrome\//i.test(ua)) br = 'Chrome';
+    else if (/Safari\//i.test(ua)) br = 'Safari';
+    return (window.SCE_AUTH_SCOPE === 'PDA' ? 'PDA ' : 'PC ') + os + '/' + br;
+  } catch (e) {
+    return window.SCE_AUTH_SCOPE === 'PDA' ? 'PDA' : 'PC';
+  }
+};
+
+window.sceFormatIdleAgo = function(idleMinutes) {
+  const m = Math.max(0, parseInt(idleMinutes, 10) || 0);
+  if (m <= 0) return '방금 전';
+  if (m < 60) return m + '분 전';
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem > 0 ? (h + '시간 ' + rem + '분 전') : (h + '시간 전');
+};
+
+function _isMissingSessionRpcError(err) {
+  const msg = String((err && err.message) || err || '').toLowerCase();
+  return msg.includes('mwms_claim_session') ||
+    msg.includes('mwms_verify_session') ||
+    msg.includes('mwms_release_session') ||
+    msg.includes('could not find the function') ||
+    msg.includes('pgrst202');
+}
+
+// 로그인 시 세션 점유 요청 (force=false: 기존 활성 세션 확인 / force=true: 확인 후 전환)
+window.sceClaimSingleSession = async function(force, reuseSid) {
+  if (!window.sceHasAuthToken()) return { ok: false, code: 'NO_TOKEN' };
+  const scope = (window.SCE_AUTH_SCOPE === 'PDA') ? 'PDA' : 'PC';
+  const sid = String(reuseSid || '').trim() || window.sceGenerateSessionId();
+  const dev = window.sceGetDeviceInfo();
+
+  try {
+    const res = await window.sceFetch('rpc/mwms_claim_session', {
+      method: 'POST',
+      _skipSessionVerify: true,
+      body: JSON.stringify({
+        p_scope: scope,
+        p_session_id: sid,
+        p_device_info: dev,
+        p_force: !!force
+      })
+    });
+    if (res && res.ok) {
+      window.sceSetSessionId(sid);
+      _sceLastVerifyAt = Date.now();
+      _sceKickHandling = false;
+      return Object.assign({ session_id: sid }, res);
+    }
+    return Object.assign({ ok: false, session_id: sid }, res || {});
+  } catch (err) {
+    if (_isMissingSessionRpcError(err)) {
+      window.sceSetSessionId(sid);
+      return { ok: true, skipped: true, session_id: sid };
+    }
+    throw err;
+  }
+};
+
+// 활성 세션 검증 (forceNow=false 시 10초 쓰로틀)
+window.sceVerifySingleSession = async function(forceNow) {
+  if (!window.sceHasAuthToken()) return { ok: false, valid: false, code: 'NO_TOKEN' };
+  if (_sceKickHandling) return { ok: false, valid: false, code: 'KICK_IN_PROGRESS' };
+
+  const now = Date.now();
+  if (!forceNow && (now - _sceLastVerifyAt) < 10000) {
+    return { ok: true, valid: true, throttled: true };
+  }
+  if (_sceVerifyPromise) return _sceVerifyPromise;
+
+  const sid = window.sceEnsureLocalSessionId();
+  if (!sid) return { ok: false, valid: false, code: 'NO_SESSION' };
+  const scope = (window.SCE_AUTH_SCOPE === 'PDA') ? 'PDA' : 'PC';
+  const dev = window.sceGetDeviceInfo();
+
+  _sceVerifyPromise = (async () => {
+    try {
+      const res = await window.sceFetch('rpc/mwms_verify_session', {
+        method: 'POST',
+        _skipSessionVerify: true,
+        body: JSON.stringify({
+          p_scope: scope,
+          p_session_id: sid,
+          p_device_info: dev
+        })
+      });
+      _sceLastVerifyAt = Date.now();
+      if (res && res.valid === false && (res.code === 'SESSION_REPLACED' || res.code === 'INACTIVE')) {
+        if (_sceSessionGuardCfg && typeof _sceSessionGuardCfg.onKicked === 'function' && !_sceKickHandling) {
+          const loggedIn = typeof _sceSessionGuardCfg.isLoggedIn === 'function'
+            ? _sceSessionGuardCfg.isLoggedIn()
+            : true;
+          if (loggedIn) {
+            _sceKickHandling = true;
+            try {
+              _sceSessionGuardCfg.onKicked(res);
+            } finally {
+              setTimeout(function() { _sceKickHandling = false; }, 2000);
+            }
+          }
+        }
+      }
+      return res || { ok: true, valid: true };
+    } catch (err) {
+      if (_isMissingSessionRpcError(err)) {
+        _sceLastVerifyAt = Date.now();
+        return { ok: true, valid: true, skipped: true };
+      }
+      // 일시적 네트워크 끊김에서는 오탐 로그아웃 방지
+      return { ok: false, valid: true, networkError: true };
+    } finally {
+      _sceVerifyPromise = null;
+    }
+  })();
+
+  return _sceVerifyPromise;
+};
+
+window._sceSchedulePassiveSessionVerify = function() {
+  const cfg = _sceSessionGuardCfg;
+  if (!cfg || _sceKickHandling) return;
+  if (typeof cfg.isLoggedIn === 'function' && !cfg.isLoggedIn()) return;
+  if ((Date.now() - _sceLastVerifyAt) < 10000) return;
+  window.sceVerifySingleSession(false).catch(function() {});
+};
+
+// 정상 로그아웃 시 본인 DB 세션만 해제
+window.sceReleaseSingleSession = async function() {
+  const sid = window.sceGetSessionId();
+  if (!sid || !window.sceHasAuthToken()) return;
+  const scope = (window.SCE_AUTH_SCOPE === 'PDA') ? 'PDA' : 'PC';
+  try {
+    await window.sceFetch('rpc/mwms_release_session', {
+      method: 'POST',
+      _skipSessionVerify: true,
+      body: JSON.stringify({ p_scope: scope, p_session_id: sid })
+    });
+  } catch (e) {}
+};
+
+window.sceInitSessionGuard = function(opts) {
+  _sceSessionGuardCfg = Object.assign({}, opts || {});
+
+  if (_sceSessionCheckTimer) {
+    clearInterval(_sceSessionCheckTimer);
+    _sceSessionCheckTimer = null;
+  }
+  _sceSessionCheckTimer = setInterval(function() {
+    const cfg = _sceSessionGuardCfg;
+    if (!cfg || _sceKickHandling) return;
+    if (typeof cfg.isLoggedIn === 'function' && !cfg.isLoggedIn()) return;
+    window.sceVerifySingleSession(true).catch(function() {});
+  }, 45 * 1000);
+
+  if (_sceSessionGuardBound || typeof document === 'undefined') return;
+  _sceSessionGuardBound = true;
+
+  const checkNow = function() {
+    const cfg = _sceSessionGuardCfg;
+    if (!cfg || _sceKickHandling) return;
+    if (typeof cfg.isLoggedIn === 'function' && !cfg.isLoggedIn()) return;
+    window.sceVerifySingleSession(true).catch(function() {});
+  };
+
+  document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'visible') checkNow();
+  });
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('focus', checkNow);
+  }
+};
 
 // ================= 2시간(120분) 무활동 자동 로그아웃 관리 (로컬 저장 · DB 호출 0건) =================
 let _sceLastActWriteMs = 0;

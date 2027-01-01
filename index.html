@@ -1075,6 +1075,16 @@
       });
     }
 
+    if (typeof window.sceInitSessionGuard === 'function') {
+      window.sceInitSessionGuard({
+        isLoggedIn: () => !!state.user,
+        onKicked: (info) => {
+          const dev = info && info.device_info ? ` (${info.device_info})` : '';
+          logout(`다른 PC${dev}에서 로그인되어 현재 PC가 자동 로그아웃되었습니다.`, { forced: true });
+        }
+      });
+    }
+
     const saved = window.loadSceSession();
     if (saved && saved.login_id) {
       const isSavedExempt = /^PTL[1-8]$/i.test(String(saved.login_id || '').trim());
@@ -1094,6 +1104,23 @@
       }
       try {
         await window.sceEnsureAuthToken();
+        if (typeof window.sceVerifySingleSession === 'function') {
+          const vRes = await window.sceVerifySingleSession(true);
+          if (vRes && vRes.valid === false && (vRes.code === 'SESSION_REPLACED' || vRes.code === 'INACTIVE')) {
+            window.clearSceSession();
+            if (window.sceClearActivity) window.sceClearActivity();
+            if (window.sceAuthSignOut) window.sceAuthSignOut();
+            showLoginView();
+            const dev = vRes.device_info ? ` (${vRes.device_info})` : '';
+            showLoginAlert(
+              vRes.code === 'INACTIVE'
+                ? '비활성화된 계정입니다. 관리자에게 문의하세요.'
+                : `다른 PC${dev}에서 로그인되어 현재 PC가 자동 로그아웃되었습니다.`,
+              'warn'
+            );
+            return;
+          }
+        }
         await hydrateSession(saved.login_id, saved.activeStorer);
         return;
       } catch (e) {
@@ -1372,12 +1399,35 @@
         await window.sceAuthSignOut();
         throw new Error('비활성화된 계정입니다. 관리자에게 문의하세요.');
       }
-      if (window.RETURN_CORE) window.RETURN_CORE.setRdtPassword(pw);
+      if (typeof window.sceClaimSingleSession === 'function') {
+        let claim = await window.sceClaimSingleSession(false);
+        if (claim && claim.ok === false && claim.code === 'ALREADY_ACTIVE') {
+          const ago = window.sceFormatIdleAgo ? window.sceFormatIdleAgo(claim.idle_minutes) : (claim.idle_minutes + '분 전');
+          const dev = claim.device_info ? ` / ${claim.device_info}` : '';
+          const ok = confirm(
+            `[${u.display_name} (${u.login_id})] 계정이 다른 PC에서 사용 중입니다.\n` +
+            `(최근 활동: ${ago}${dev})\n\n` +
+            `기존 PC를 로그아웃하고 이 PC로 전환하시겠습니까?`
+          );
+          if (!ok) {
+            await window.sceAuthSignOut();
+            showLoginAlert('다른 PC에서 사용 중이어서 로그인을 취소했습니다.', 'warn');
+            return;
+          }
+          claim = await window.sceClaimSingleSession(true, claim.session_id);
+        }
+        if (claim && claim.ok === false) {
+          await window.sceAuthSignOut();
+          throw new Error(claim.message || '세션 등록에 실패했습니다.');
+        }
+      } else {
+        await window.sceFetch('app_users?id=eq.' + u.id, {
+          method: 'PATCH',
+          body: JSON.stringify({ last_login_at: new Date().toISOString() })
+        }).catch(() => {});
+      }
 
-      await window.sceFetch('app_users?id=eq.' + u.id, {
-        method: 'PATCH',
-        body: JSON.stringify({ last_login_at: new Date().toISOString() })
-      }).catch(() => {});
+      if (window.RETURN_CORE) window.RETURN_CORE.setRdtPassword(pw);
 
       await hydrateSession(u.login_id, null, remember);
       document.getElementById('login-pw').value = '';
@@ -1441,7 +1491,8 @@
     navigate(initialPage);
   }
 
-  function logout(reasonMsg) {
+  function logout(reasonMsg, opts) {
+    const isForced = !!(opts && opts.forced);
     if (typeof window.cleanupOsoTimers === 'function') window.cleanupOsoTimers();
     if (typeof window.cleanupLaborTimers === 'function') window.cleanupLaborTimers();
     if (typeof window.cleanupPtlTimers === 'function') window.cleanupPtlTimers();
@@ -1450,7 +1501,16 @@
     if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
     if (window.sceClearActivity) window.sceClearActivity();
     window.clearSceSession();
-    if (window.sceAuthSignOut) window.sceAuthSignOut();
+
+    // 정상 로그아웃 시에만 DB 단일 세션 해제 후 Auth 로그아웃 (강제 튕김 시 새 PC 세션 보존)
+    if (!isForced && typeof window.sceReleaseSingleSession === 'function') {
+      window.sceReleaseSingleSession().finally(() => {
+        if (window.sceAuthSignOut) window.sceAuthSignOut();
+      });
+    } else if (window.sceAuthSignOut) {
+      window.sceAuthSignOut();
+    }
+
     state.user = null;
     state.currentPage = 'HOME';
     document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open'));

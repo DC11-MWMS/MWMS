@@ -1930,6 +1930,19 @@
     var PDA_WORK_STATE_KEY = 'DC11_PDA_WORK_STATE_V1';
     var PDA_WORK_STATE_TTL_MS = 12 * 60 * 60 * 1000;
 
+    function syncPdaWorkStateToDb(payloadOrNull) {
+      if (!window.sceHasAuthToken || !window.sceHasAuthToken()) return;
+      var sid = window.sceGetSessionId ? window.sceGetSessionId() : '';
+      window.sceFetch('rpc/mwms_save_pda_work_state', {
+        method: 'POST',
+        _skipSessionVerify: true,
+        body: JSON.stringify({
+          p_session_id: sid,
+          p_work_state: payloadOrNull
+        })
+      }).catch(function() {});
+    }
+
     function savePdaWorkState(stateObj) {
       if (!authUser || !authUser.login_id) return;
       try {
@@ -1938,29 +1951,48 @@
           savedAt: Date.now()
         }, stateObj || {});
         localStorage.setItem(PDA_WORK_STATE_KEY, JSON.stringify(payload));
+        authUser.pda_work_state = payload;
+        syncPdaWorkStateToDb(payload);
       } catch (e) {}
+    }
+
+    function normalizeValidPdaWorkState(obj) {
+      if (!obj || typeof obj !== 'object' || !obj.mode) return null;
+      if (obj.loginId && authUser && authUser.login_id) {
+        if (String(obj.loginId).trim().toUpperCase() !== String(authUser.login_id).trim().toUpperCase()) return null;
+      }
+      var ts = Number(obj.savedAt) || 0;
+      if (!ts || (Date.now() - ts) > PDA_WORK_STATE_TTL_MS) return null;
+      return obj;
     }
 
     function loadPdaWorkState() {
       if (!authUser || !authUser.login_id) return null;
+      var localSt = null;
       try {
         var raw = localStorage.getItem(PDA_WORK_STATE_KEY);
-        if (!raw) return null;
-        var obj = JSON.parse(raw);
-        if (!obj || !obj.mode) return null;
-        if (String(obj.loginId || '').trim().toUpperCase() !== String(authUser.login_id).trim().toUpperCase()) return null;
-        if (!obj.savedAt || (Date.now() - Number(obj.savedAt)) > PDA_WORK_STATE_TTL_MS) {
-          localStorage.removeItem(PDA_WORK_STATE_KEY);
-          return null;
+        if (raw) {
+          localSt = normalizeValidPdaWorkState(JSON.parse(raw));
+          if (!localSt) localStorage.removeItem(PDA_WORK_STATE_KEY);
         }
-        return obj;
       } catch (e) {
-        return null;
+        localSt = null;
       }
+
+      var dbSt = normalizeValidPdaWorkState(authUser.pda_work_state);
+      if (dbSt && (!localSt || (Number(dbSt.savedAt) || 0) >= (Number(localSt.savedAt) || 0))) {
+        try { localStorage.setItem(PDA_WORK_STATE_KEY, JSON.stringify(dbSt)); } catch (e) {}
+        return dbSt;
+      }
+      return localSt;
     }
 
-    function clearPdaWorkState() {
+    function clearPdaWorkState(localOnly) {
       try { localStorage.removeItem(PDA_WORK_STATE_KEY); } catch (e) {}
+      if (!localOnly && authUser) {
+        authUser.pda_work_state = null;
+        syncPdaWorkStateToDb(null);
+      }
     }
 
     function saveOsoPickingState() {
@@ -2018,6 +2050,17 @@
       }
 
       if (st.mode === 'OSO_PICKING' && st.wavekey && st.sheetName && Array.isArray(st.selectedZones) && st.selectedZones.length > 0) {
+        try {
+          var alivePick = await window.sceFetch(
+            'oso_tasks?wavekey=eq.' + encodeURIComponent(st.wavekey) +
+            '&sheet_name=eq.' + encodeURIComponent(st.sheetName) +
+            '&is_archived=eq.false&select=id&limit=1'
+          );
+          if (!alivePick || !alivePick.length) {
+            clearPdaWorkState(false);
+            return false;
+          }
+        } catch (e) {}
         selectedWavekey = st.wavekey;
         selectedSheet = st.sheetName;
         selectedZones = st.selectedZones.slice();
@@ -2043,6 +2086,17 @@
       }
 
       if (st.mode === 'OSO_SORTING' && st.wavekey && st.sheetName) {
+        try {
+          var aliveSort = await window.sceFetch(
+            'oso_tasks?wavekey=eq.' + encodeURIComponent(st.wavekey) +
+            '&sheet_name=eq.' + encodeURIComponent(st.sheetName) +
+            '&is_archived=eq.false&select=id&limit=1'
+          );
+          if (!aliveSort || !aliveSort.length) {
+            clearPdaWorkState(false);
+            return false;
+          }
+        } catch (e) {}
         if (typeof st.sortTtsEnabled === 'boolean') sortTtsEnabled = st.sortTtsEnabled;
         document.getElementById('autoWorkerLabel').textContent = worker;
         await enterOsoSorting(st.wavekey, st.sheetName);
@@ -2154,6 +2208,16 @@
         });
       }
 
+      if (typeof window.sceInitSessionGuard === 'function') {
+        window.sceInitSessionGuard({
+          isLoggedIn: function() { return !!authUser; },
+          onKicked: function(info) {
+            var dev = (info && info.device_info) ? (' (' + info.device_info + ')') : '';
+            pdaLogout('다른 PDA' + dev + '에서 로그인되어 현재 기기가 자동 로그아웃되었습니다.', { forced: true });
+          }
+        });
+      }
+
       var saved = loadPdaSession();
       if (saved && saved.login_id) {
         // PC 공용 동 계정(PTL1~8)으로 남아 있는 경우 작업자 ID 재로그인 유도
@@ -2161,7 +2225,7 @@
           clearPdaSession();
           if (window.sceClearAuthState) window.sceClearAuthState();
         } else if (window.sceIsIdleExpired && window.sceIsIdleExpired()) {
-          clearPdaWorkState();
+          clearPdaWorkState(true);
           clearPdaSession();
           if (window.sceClearActivity) window.sceClearActivity();
           if (window.sceAuthSignOut) window.sceAuthSignOut();
@@ -2178,6 +2242,24 @@
         } else {
           try {
             await window.sceEnsureAuthToken();
+            if (typeof window.sceVerifySingleSession === 'function') {
+              var vRes = await window.sceVerifySingleSession(true);
+              if (vRes && vRes.valid === false && (vRes.code === 'SESSION_REPLACED' || vRes.code === 'INACTIVE')) {
+                clearPdaWorkState(true);
+                clearPdaSession();
+                if (window.sceClearActivity) window.sceClearActivity();
+                if (window.sceAuthSignOut) window.sceAuthSignOut();
+                showOnlyView('authView');
+                var dev = vRes.device_info ? (' (' + vRes.device_info + ')') : '';
+                showAuthAlert(
+                  vRes.code === 'INACTIVE'
+                    ? '비활성화된 계정입니다. 관리자에게 문의하세요.'
+                    : ('다른 PDA' + dev + '에서 로그인되어 현재 기기가 자동 로그아웃되었습니다.')
+                );
+                setTimeout(function() { document.getElementById('pdaLoginId').focus(); }, 100);
+                return;
+              }
+            }
             await hydratePdaSession(saved.login_id);
             return;
           } catch (e) {
@@ -2459,17 +2541,44 @@
           if (window.sceAuthSignOut) await window.sceAuthSignOut();
           throw new Error('비활성화된 계정입니다. 관리자에게 문의하세요.');
         }
-        if (window.RETURN_CORE) window.RETURN_CORE.setRdtPassword(pw);
-
-        window.sceFetch('app_users?id=eq.' + u.id, {
-          method: 'PATCH',
-          body: JSON.stringify({ last_login_at: new Date().toISOString() })
-        }).catch(function(){});
-
         if (window.PTL_CORE && window.PTL_CORE.detectFixedZoneId(u.login_id)) {
           if (window.sceAuthSignOut) await window.sceAuthSignOut();
           throw new Error('PTL1~8은 전광판 전용 공용 계정입니다. 작업자 본인 아이디로 로그인해 주세요.');
         }
+
+        if (typeof window.sceClaimSingleSession === 'function') {
+          var claim = await window.sceClaimSingleSession(false);
+          if (claim && claim.ok === false && claim.code === 'ALREADY_ACTIVE') {
+            var ago = window.sceFormatIdleAgo ? window.sceFormatIdleAgo(claim.idle_minutes) : (claim.idle_minutes + '분 전');
+            var devTxt = claim.device_info ? (' / ' + claim.device_info) : '';
+            var takeOver = await showModal(
+              'confirm',
+              '중복 로그인 확인',
+              '[' + (u.display_name || u.login_id) + ' (' + u.login_id + ')] 계정이\n다른 PDA에서 사용 중입니다.\n(최근 활동: ' + ago + devTxt + ')\n\n기존 PDA를 로그아웃하고\n이 PDA로 작업을 이어받으시겠습니까?'
+            );
+            if (!takeOver) {
+              if (window.sceAuthSignOut) await window.sceAuthSignOut();
+              showAuthAlert('다른 PDA에서 사용 중이어서 로그인을 취소했습니다.');
+              if (idEl) idEl.value = '';
+              if (pwEl) pwEl.value = '';
+              setTimeout(function() { if (idEl) idEl.focus(); }, 80);
+              return;
+            }
+            claim = await window.sceClaimSingleSession(true, claim.session_id);
+          }
+          if (claim && claim.ok === false) {
+            if (window.sceAuthSignOut) await window.sceAuthSignOut();
+            throw new Error(claim.message || '세션 등록에 실패했습니다.');
+          }
+        } else {
+          window.sceFetch('app_users?id=eq.' + u.id, {
+            method: 'PATCH',
+            body: JSON.stringify({ last_login_at: new Date().toISOString() })
+          }).catch(function(){});
+        }
+
+        if (window.RETURN_CORE) window.RETURN_CORE.setRdtPassword(pw);
+
         savePdaSession({ login_id: u.login_id, activeStorer: u.default_storerkey || 'HMOMNI' });
         if (pwEl) pwEl.value = '';
         await hydratePdaSession(u.login_id);
@@ -2572,30 +2681,64 @@
       showOnlyView('homeView');
     }
 
-    function pdaLogout(reasonMsg) {
+    function pdaLogout(reasonMsg, opts) {
+      var isForced = !!(opts && opts.forced);
       var logoutWid = (authUser && authUser.login_id) ? authUser.login_id : '';
-      // OSO 피킹 진행 중이었으면 선점 로케이션 해제
-      if (selectedWavekey && selectedSheet && worker && document.getElementById('pdaView').style.display === 'block') {
-        rpcCall('oso_pda_release_reservations', {
-          p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker
-        }).catch(function(){});
-      }
+
+      // 로컬 스캔 큐 즉시 차단 (중복 로그인 튕김 시 잔여 전송 방지)
+      task = null;
+      prefetchQueue = [];
+      pickSaveQueue = [];
+      sortVerifyQueue = [];
+      isSavingPick = false;
+      isVerifyingSort = false;
+      waitingForServerTask = false;
+      if (sortDebounceTimer) { clearTimeout(sortDebounceTimer); sortDebounceTimer = null; }
+
       clearSortDelayTimer();
       stopTTS();
       if (typeof ptlFireEngine !== 'undefined' && ptlFireEngine.stop) ptlFireEngine.stop();
-      clearPdaWorkState();
-      leavePtlZonePresence();
-      if (window.RETURN_PDA && typeof window.RETURN_PDA.logoutRdt === 'function') {
-        window.RETURN_PDA.logoutRdt(logoutWid);
-      } else if (window.RETURN_PDA) {
-        window.RETURN_PDA.leave();
-      }
-      if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
-      if (window.sceClearActivity) window.sceClearActivity();
-      clearPdaSession();
-      setTimeout(function() {
+
+      if (isForced) {
+        // 다른 PDA로 전환되어 강제 로그아웃된 경우:
+        // 새 PDA가 작업을 그대로 이어받을 수 있도록 DB 선점·작업상태·PTL 투입·세션은 절대 지우지 않고 로컬만 정리
+        beep(false);
+        vibratePattern('err');
+        clearPdaWorkState(true);
+        ptlState.zoneId = '';
+        ptlState.batch = null;
+        if (window.RETURN_PDA) window.RETURN_PDA.leave();
+        if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
+        if (window.sceClearActivity) window.sceClearActivity();
+        clearPdaSession();
         if (window.sceAuthSignOut) window.sceAuthSignOut();
-      }, 600);
+      } else {
+        // 정상 로그아웃 / 2시간 무활동 만료: DB 선점·작업상태·세션 정상 정리
+        if (selectedWavekey && selectedSheet && worker && document.getElementById('pdaView').style.display === 'block') {
+          rpcCall('oso_pda_release_reservations', {
+            p_wavekey: selectedWavekey, p_sheet_name: selectedSheet, p_worker_name: worker
+          }).catch(function(){});
+        }
+        clearPdaWorkState(false);
+        leavePtlZonePresence();
+        if (window.RETURN_PDA && typeof window.RETURN_PDA.logoutRdt === 'function') {
+          window.RETURN_PDA.logoutRdt(logoutWid);
+        } else if (window.RETURN_PDA) {
+          window.RETURN_PDA.leave();
+        }
+        if (window.RETURN_CORE) window.RETURN_CORE.clearRdtPassword();
+        if (window.sceClearActivity) window.sceClearActivity();
+        clearPdaSession();
+        var releasePromise = (typeof window.sceReleaseSingleSession === 'function')
+          ? window.sceReleaseSingleSession()
+          : Promise.resolve();
+        releasePromise.finally(function() {
+          setTimeout(function() {
+            if (window.sceAuthSignOut) window.sceAuthSignOut();
+          }, 500);
+        });
+      }
+
       authUser = null;
       worker = '';
       var idEl = document.getElementById('pdaLoginId');
